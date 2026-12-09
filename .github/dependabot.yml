@@ -12,6 +12,12 @@ updates:
     groups:
       cargo-minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # visioncortex 0.9 cambia el resultado de la vectorización: fallan las pruebas golden de
+      # tlaku-trace (golden::spline_svg_matches_golden y traced_paths_match_golden). Subirla a
+      # mano revisando el trazado y regenerando esas referencias (PR #32, cerrado el 2026-12-09).
+      - dependency-name: "visioncortex"
+        versions: [">= 0.9"]
   - package-ecosystem: npm
     directory: "/apps/desktop"
     schedule:
