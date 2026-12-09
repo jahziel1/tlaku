@@ -173,6 +173,10 @@ fn ensure_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         // Si otro componente ya instaló uno, `install_default` devuelve error y no pasa nada.
+        // rustls 0.23.48 marca `ring` como obsoleto porque no trae intercambio de claves
+        // poscuántico. Lo mantenemos: es el mismo proveedor que usa el actualizador y evita
+        // compilar aws-lc-rs (C y CMake). Cambiar los dos juntos cuando el actualizador lo haga.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
