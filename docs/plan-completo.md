@@ -268,6 +268,10 @@ Queda de la 6D (lo hacen otros frentes en paralelo, no se cuentan aquí): accesi
 
 ## Ola 7: asistente con IA (opcional)
 
+> **2026-12-09:** en lugar de un asistente dentro de la app, se propone un servidor MCP para que el
+> agente que cada quien ya usa diseñe en Tlaku con las mismas reglas de abajo. Plan en
+> [plan-mcp-y-tablet.md](plan-mcp-y-tablet.md), junto con el diseño con tablet y lápiz.
+
 Agregada a pedido del usuario (2026-10-13), para después de publicar la beta. Tlaku funciona
 completo sin IA; el asistente se activa a mano.
 
