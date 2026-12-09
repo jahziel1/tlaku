@@ -194,7 +194,7 @@ const noLetters = (text: string): boolean =>
 const NOMBRES = new Set(
   [
     // firmware y marcas
-    'grbl', 'grblhal', 'fluidnc', 'marlin', 'smoothieware', 'smoothie', 'falcon2', 'pro', 'creality', 'tlaku', 'lightburn',
+    'grbl', 'grblhal', 'fluidnc', 'marlin', 'smoothieware', 'smoothie', 'falcon2', 'pro', 'creality', 'tlaku', 'lightburn', 'claude', 'desktop', 'code', 'cursor',
     // formatos y códigos
     'qr', 'data', 'matrix', 'code', 'ean', 'upc', 'svg', 'dxf', 'pdf', 'png', 'jpg', 'bmp', 'dpi', 'tlakuprefs',
     // cognados exactos

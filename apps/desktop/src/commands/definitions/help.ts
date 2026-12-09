@@ -14,6 +14,7 @@ export const helpCommands: CommandDef[] = [
   { id: 'help.shareMachine', label: 'help.cmd.shareMachine', category: 'panels', run: () => useHelpUi.getState().open('shareMachine') },
   { id: 'help.shareMaterial', label: 'help.cmd.shareMaterial', category: 'panels', run: () => useHelpUi.getState().openShareMaterial(null) },
   { id: 'help.donate', label: 'help.cmd.donate', category: 'panels', run: () => useHelpUi.getState().open('donate') },
+  { id: 'help.mcp', label: 'help.cmd.mcp', category: 'panels', run: () => useHelpUi.getState().open('mcp') },
   { id: 'help.jobLog', label: 'help.cmd.jobLog', category: 'panels', run: () => useHelpUi.getState().open('jobLog') },
   { id: 'help.about', label: 'help.cmd.about', category: 'panels', run: () => useHelpUi.getState().open('about') },
 ];

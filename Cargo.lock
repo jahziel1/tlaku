@@ -5779,6 +5779,7 @@ dependencies = [
  "tlaku-grbl",
  "tlaku-i18n",
  "tlaku-lhymicro",
+ "tlaku-mcp",
  "tlaku-nest",
  "tlaku-parts",
  "tlaku-pipeline",

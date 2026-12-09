@@ -83,6 +83,7 @@ fn calls() -> Vec<Call> {
         c("list_templates", json!({}), Ok),
         c("remote_status", json!({}), Ok),
         c("paths_exist", json!({ "paths": ["/no/existe"] }), Ok),
+        c("mcp_launch_info", json!({}), Ok),
         c(
             "camera_marks",
             json!({ "bed": [300.0, 200.0], "count": 4 }),

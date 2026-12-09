@@ -46,6 +46,7 @@ const HELP_MENU: ShellMenu = {
     { kind: 'command', id: 'help.report' },
     { kind: 'command', id: 'help.shareMachine' },
     { kind: 'command', id: 'help.shareMaterial' },
+    { kind: 'command', id: 'help.mcp' },
     { kind: 'command', id: 'help.donate' },
     { kind: 'separator' },
     { kind: 'command', id: 'help.about' },

@@ -19,13 +19,25 @@ Aun así, **revisa siempre el resultado antes de enviarlo**: el agente puede equ
 
 ## Ponerlo en marcha
 
-1. **Consigue el comando `tlaku`.** El servidor se lanza con el subcomando `tlaku mcp`. Hoy ese comando **no viene en los instaladores de la app**: se compila desde el código (`cargo build --release -p tlaku-cli`, queda en `target/release/tlaku`). En la configuración de tu cliente usa la **ruta completa** al archivo.
-2. **Elige una carpeta de trabajo**, por ejemplo `~/Tlaku`. Ahí leerá los diseños e imágenes que le des y guardará lo que haga. Puedes pasar varias veces `--allow-dir`.
-3. **Conecta tu cliente** (secciones siguientes). El comando completo es:
+1. **Abre Tlaku una vez** y ve a **Ayuda > Conectar un agente de IA (MCP)…**. El servidor MCP viene **dentro de la app**: el mismo programa que abres atiende `mcp` como subcomando, sin abrir ventana, así que no hay nada que compilar ni instalar aparte. El diálogo te deja **elegir la carpeta de trabajo** y te muestra los bloques ya escritos (con la ruta correcta de esta instalación) para **Claude Desktop, Claude Code, Cursor y VS Code**, cada uno con su botón **Copiar**.
+2. **Elige una carpeta de trabajo**, por ejemplo `~/Tlaku`. Ahí leerá los diseños e imágenes que le des y guardará lo que haga. Puedes pasar varias veces `--allow-dir` si editas el comando a mano.
+3. **Pega el bloque en tu cliente** (secciones siguientes). El comando completo es el programa de Tlaku más `mcp --allow-dir <carpeta>`:
 
 ```
-tlaku mcp --allow-dir /Users/tu-usuario/Tlaku
+<programa de Tlaku> mcp --allow-dir /Users/tu-usuario/Tlaku
 ```
+
+En los ejemplos de abajo, `/ruta/a/tlaku` es **la ruta del programa de Tlaku de tu instalación**: el diálogo la escribe por ti. Como referencia, las rutas típicas son:
+
+| Instalación | Programa (`command`) |
+|---|---|
+| macOS (`.dmg`) | `/Applications/Tlaku.app/Contents/MacOS/tlaku-desktop`. **Abre la app una vez** antes de conectar el cliente: así macOS (Gatekeeper) ya la dejó ejecutar. |
+| Windows (instalador `.exe`, por usuario) | `%LOCALAPPDATA%\Tlaku\tlaku-desktop.exe` (con el `.msi`: `C:\Program Files\Tlaku\tlaku-desktop.exe`). En JSON se escriben las barras invertidas dobles; el diálogo ya lo hace. |
+| Linux, paquete `.deb` | `/usr/bin/tlaku-desktop` |
+| Linux, AppImage | La ruta del propio archivo `.AppImage` (el diálogo la toma de la variable `APPIMAGE`; no sirve la ruta temporal con la que se monta). |
+| Linux, Flatpak | `flatpak run io.github.jahziel1.tlaku mcp --allow-dir ~/Documents/Tlaku` (el comando es `flatpak` y los argumentos empiezan por `run io.github.jahziel1.tlaku`). El agente solo ve lo que Flatpak deja ver a Tlaku: **Documentos** y **Descargas** (y **Imágenes** solo para leer), así que la carpeta de trabajo debe estar dentro de una de ellas. |
+
+El nombre del ejecutable puede variar un poco según el instalador: **confía en lo que muestra el diálogo**. Quien compila Tlaku desde el código también puede usar el programa de línea de comandos: `tlaku mcp --allow-dir …` (`cargo build --release -p tlaku-cli`, queda en `target/release/tlaku`); acepta las mismas opciones.
 
 Opciones:
 
@@ -51,7 +63,7 @@ Abre el archivo de configuración (en Claude Desktop: **Ajustes > Desarrollador 
 }
 ```
 
-Reinicia Claude Desktop por completo. En Windows escribe las barras invertidas dobles (`"C:\\Tlaku\\tlaku.exe"`).
+Reinicia Claude Desktop por completo. En Windows las barras invertidas van dobles (`"C:\\Users\\tu-usuario\\AppData\\Local\\Tlaku\\tlaku-desktop.exe"`).
 
 ### Claude Code
 
@@ -96,7 +108,7 @@ Las herramientas MCP solo las usa el chat de Copilot en modo **Agent**.
 
 ### Antigravity
 
-Antigravity (el editor de Google) acepta servidores MCP por stdio, pero **no pudimos comprobar el formato exacto ni la ruta de su archivo de configuración**. Lo esperable es el mismo bloque `mcpServers` de Claude Desktop y Cursor, y que se edite desde el panel del agente (**Manage MCP Servers**, y ahí **View raw config**). Si la pantalla que ves pide otra forma, usa la de tu versión con estos mismos datos: `command` = la ruta a `tlaku`, `args` = `mcp`, `--allow-dir`, tu carpeta. Si lo pruebas, cuéntanos qué formato pidió.
+Antigravity (el editor de Google) acepta servidores MCP por stdio, pero **no pudimos comprobar el formato exacto ni la ruta de su archivo de configuración**. Lo esperable es el mismo bloque `mcpServers` de Claude Desktop y Cursor, y que se edite desde el panel del agente (**Manage MCP Servers**, y ahí **View raw config**). Si la pantalla que ves pide otra forma, usa la de tu versión con estos mismos datos: `command` = la ruta al programa de Tlaku, `args` = `mcp`, `--allow-dir`, tu carpeta. Si lo pruebas, cuéntanos qué formato pidió.
 
 ## Las herramientas
 
@@ -175,7 +187,7 @@ Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspecc
 
 ## Si algo falla
 
-- **El cliente no ve las herramientas:** revisa la ruta a `tlaku` (debe ser completa y el archivo ejecutable), reinicia el cliente y mira su registro de MCP. Prueba el comando a mano: `tlaku mcp --allow-dir ~/Tlaku` debe quedarse esperando sin escribir nada en la salida estándar (esa vía es solo del protocolo; los avisos van a stderr).
+- **El cliente no ve las herramientas:** vuelve a copiar el bloque desde **Ayuda > Conectar un agente de IA (MCP)…** (la ruta debe ser completa y el archivo ejecutable; en macOS, abre la app una vez antes), reinicia el cliente y mira su registro de MCP. Prueba el comando a mano en una terminal: `<programa de Tlaku> mcp --allow-dir ~/Tlaku` debe quedarse esperando sin escribir nada en la salida estándar (esa vía es solo del protocolo; los avisos van a stderr).
 - **«Path … is outside the allowed folders»:** el archivo no está dentro de ninguna carpeta de `--allow-dir`. Cópialo ahí o agrega otra carpeta.
 - **Un error del agente** siempre dice qué falló y cómo corregirlo; los lotes de `apply_ops` o se aplican completos o no cambian nada.
 

@@ -212,6 +212,20 @@ export type JobLayerSummary = PreviewLayer;
 
 export type Point = [number, number];
 
+/**
+ * Cómo lanzar el servidor MCP con esta instalación (`mcp_launch_info`, `src-tauri/src/mcp_launch.rs`):
+ * el cliente de IA ejecuta `command` + `args_prefix` + `['mcp', '--allow-dir', carpeta]`.
+ */
+export interface McpLaunchInfo {
+  command: string;
+  /** Argumentos antes de `mcp` (vacío salvo en Flatpak: `['run', '<id>']`). */
+  args_prefix: string[];
+  /** `dev` = compilación de depuración: la ruta solo sirve en esta máquina. */
+  kind: 'app' | 'appimage' | 'flatpak' | 'dev';
+  /** Aviso que la interfaz traduce (`help.mcp.note.<note>`). */
+  note: 'flatpak_folders' | 'dev_build' | null;
+}
+
 /** Resultado de un toque de sonda (M48). Las posiciones son donde quedó el cabezal al tocar. */
 export interface ProbeTouch {
   /** El pin de la sonda cambió dentro del recorrido; `false` = no tocó nada. */
