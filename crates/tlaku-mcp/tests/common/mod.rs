@@ -194,3 +194,23 @@ impl Client {
             .to_string()
     }
 }
+
+/// PNG de `size` x `size` px, blanco con un círculo negro de radio `r` px en el centro.
+pub fn circle_png(size: u32, r: f32) -> Vec<u8> {
+    use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Transform};
+    let mut pixmap = Pixmap::new(size, size).unwrap();
+    pixmap.fill(Color::WHITE);
+    let c = size as f32 / 2.0;
+    let path = PathBuilder::from_circle(c, c, r).unwrap();
+    let mut paint = Paint::default();
+    paint.set_color(Color::BLACK);
+    paint.anti_alias = true;
+    pixmap.fill_path(
+        &path,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    pixmap.encode_png().unwrap()
+}

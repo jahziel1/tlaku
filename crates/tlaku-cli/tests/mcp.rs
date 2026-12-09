@@ -97,7 +97,16 @@ fn mcp_over_stdio_designs_and_exports_inside_the_allowed_folder() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     assert!(
-        names.contains(&"tlaku_apply_ops") && names.contains(&"tlaku_render_view"),
+        [
+            "tlaku_apply_ops",
+            "tlaku_render_view",
+            "tlaku_trace_image",
+            "tlaku_check_design",
+            "tlaku_measure",
+            "tlaku_import_image"
+        ]
+        .iter()
+        .all(|n| names.contains(n)),
         "{names:?}"
     );
 
@@ -115,6 +124,10 @@ fn mcp_over_stdio_designs_and_exports_inside_the_allowed_folder() {
     );
     assert_eq!(edit["isError"], false, "{edit}");
     assert_eq!(edit["structuredContent"]["revision"], 1);
+
+    let check = s.call("tlaku_check_design", json!({"doc_id": doc}));
+    assert_eq!(check["isError"], false, "{check}");
+    assert_eq!(check["structuredContent"]["ok"], true, "{check}");
 
     let exp = s.call("tlaku_export", json!({"doc_id": doc, "path": "placa.svg"}));
     assert_eq!(exp["isError"], false, "{exp}");

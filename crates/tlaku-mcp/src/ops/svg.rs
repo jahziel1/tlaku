@@ -57,13 +57,13 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
             let file = dir.join(format!("in-{n}.svg"));
             std::fs::write(&file, text)
                 .map_err(|e| ToolError::new(format!("Cannot write the temporary SVG: {e}")))?;
-            let res = tlaku_pipeline::import_file(&file);
+            let res = crate::project::import_untrusted(&file);
             let _ = std::fs::remove_file(&file);
             res
         }
         (None, Some(path)) => {
             let file = b.allowed.resolve_read(path, &["svg"])?;
-            tlaku_pipeline::import_file(&file)
+            crate::project::import_untrusted(&file)
         }
         _ => fail!("Give exactly one of svg (the markup) or path (a file in an allowed folder)."),
     }

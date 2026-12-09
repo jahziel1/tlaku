@@ -877,6 +877,203 @@
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
+      "title": "Check that the design can be cut"
+    },
+    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), tiny segments, and contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean. Minimum width uses bounding boxes, not the true narrowest part; see `limitations` in the reply.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "ids": {
+          "description": "Check only these object or group ids. Default: every visible object.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kerf_mm": {
+          "description": "Width of the material the laser removes along the cut, in mm (typically 0.1 to 0.3). Makes\nthe size checks count the cut: pieces end up smaller and holes bigger by this amount.",
+          "type": "number"
+        },
+        "material_thickness_mm": {
+          "description": "Thickness of the material in mm. With it, pieces narrower than 1x the thickness and holes\nnarrower than 1.5x are reported.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_check_design",
+    "outputSchema": {
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "errors": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "infos": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issues": {
+          "description": "Errors first, then warnings, then notes. At most 100.",
+          "items": {
+            "properties": {
+              "code": {
+                "description": "Stable code: `open_contour`, `duplicate`, `shared_edge`, `island`, `outside_bed`, `too_small`,\n`tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.",
+                "type": "string"
+              },
+              "fix": {
+                "description": "What to do about it, in words.",
+                "type": "string"
+              },
+              "fix_op": {
+                "description": "The same fix as a ready-to-send operation, when one exists.",
+                "properties": {
+                  "fit_into": {
+                    "description": "For `transform`: fit into `[x, y, w, h]` mm.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "move_mm": {
+                    "description": "For `transform`: move by `[dx, dy]` mm.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "op": {
+                    "description": "`close`, `delete` or `transform`.",
+                    "type": "string"
+                  },
+                  "tolerance_mm": {
+                    "description": "For `close`: the largest gap in mm it will close.",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              "layer": {
+                "description": "Layer name, when the issue belongs to one layer.",
+                "type": "string"
+              },
+              "location_mm": {
+                "description": "Where to look `[x, y]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              },
+              "objects": {
+                "description": "Objects involved.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "info"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "message",
+              "objects"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "issues_truncated": {
+          "description": "`true` if there were more issues than the 100 returned.",
+          "type": "boolean"
+        },
+        "layers_checked": {
+          "description": "Layers whose geometry was checked.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "limitations": {
+          "description": "What this check cannot see or skipped.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objects_checked": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ok": {
+          "description": "`true` when there are no errors (warnings and notes do not block).",
+          "type": "boolean"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "ok",
+        "errors",
+        "warnings",
+        "infos",
+        "objects_checked",
+        "layers_checked",
+        "issues",
+        "issues_truncated",
+        "limitations"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
       "title": "Document summary"
     },
     "description": "Summary of an open document: revision, bed size, layers with their mode, speed and power, object count, overall bounding box in mm and whether it has unsaved changes.",
@@ -1467,6 +1664,142 @@
   {
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Import a raster image"
+    },
+    "description": "Put a bitmap in the document as a raster image object, to engrave it (photos, shaded art). Give the file (path, inside an allowed folder; png, jpg, jpeg, bmp, webp, tif, tiff, gif, tga), the real size with width_mm OR height_mm (the other follows the proportions) and the position (at, bottom-left corner in mm). It goes to an image-mode layer by default. Undoable with tlaku_undo. To turn a drawing into cuttable outlines use tlaku_trace_image instead.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "Bottom-left corner `[x, y]` in mm. Default `[0, 0]`.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "base_revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "height_mm": {
+          "description": "Height in mm; the width follows the image proportions.",
+          "type": "number"
+        },
+        "id": {
+          "description": "Id of the new object. Default `image_1`, `image_2`...",
+          "type": "string"
+        },
+        "label": {
+          "description": "Short description for tlaku_undo and the change history.",
+          "type": "string"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Layer for the image (name, `#rrggbb` or index). Default: the first image-mode layer\n(created if the document has none)."
+        },
+        "path": {
+          "description": "Image file inside an allowed folder (`.png`, `.jpg`, `.jpeg`, `.bmp`, `.webp`, `.tif`,\n`.tiff`, `.gif`, `.tga`).",
+          "type": "string"
+        },
+        "width_mm": {
+          "description": "Width in mm; the height follows the image proportions. Give this or height_mm.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_import_image",
+    "outputSchema": {
+      "properties": {
+        "bbox_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "image_px": {
+          "description": "Size of the file in pixels `[w, h]`.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "layer_mode": {
+          "description": "Mode of that layer (`image` engraves the raster; `line` or `fill` ignore it).",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "id",
+        "layer",
+        "layer_mode",
+        "size_mm",
+        "bbox_mm",
+        "image_px",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
@@ -1814,6 +2147,260 @@
       },
       "required": [
         "generators"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Measure sizes, areas and distances"
+    },
+    "description": "Measure the design (read only): for each object or group the bounding box, size, center, material area in mm2 (holes subtracted) and cut length in mm; totals for the whole set; and the distance between two points or objects (`from`, `to`: a point [x, y] or an object id) including the smallest gap between their outlines. Also estimates how long the document would take to run on a generic machine profile (estimate_time, default true); nothing is sent anywhere. Use it to verify real sizes, spacing between parts and whether pieces fit the material.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "estimate_time": {
+          "description": "Also estimate how long the whole document would take to run, using a generic machine\nprofile (nothing is sent anywhere). Default true.",
+          "type": "boolean"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Start of a distance: a point `[x, y]` or an object id."
+        },
+        "ids": {
+          "description": "Measure these object or group ids (each one and the whole set). Default, when `from` and\n`to` are not given: every visible object (at most 50 are listed).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "End of a distance: a point `[x, y]` or an object id."
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_measure",
+    "outputSchema": {
+      "properties": {
+        "distance": {
+          "properties": {
+            "distance_mm": {
+              "description": "Straight distance between those two points.",
+              "type": "number"
+            },
+            "dx_mm": {
+              "type": "number"
+            },
+            "dy_mm": {
+              "type": "number"
+            },
+            "from_mm": {
+              "description": "Where the distance starts and ends `[x, y]` mm (object ids use their box center).",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "gap_mm": {
+              "description": "Smallest gap between the outlines (0 if they touch or cross). Absent when neither end is an\nobject, or the shapes are too complex to compare.",
+              "type": "number"
+            },
+            "to_mm": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "from_mm",
+            "to_mm",
+            "distance_mm",
+            "dx_mm",
+            "dy_mm"
+          ],
+          "type": "object"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "notes": {
+          "description": "Why something was left out, and caveats.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objects": {
+          "items": {
+            "properties": {
+              "area_mm2": {
+                "description": "Material area in mm2 (holes subtracted); absent if the object has no closed contour.",
+                "type": "number"
+              },
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "center_mm": {
+                "description": "Center of the box.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              },
+              "perimeter_mm": {
+                "description": "Total length of all its outlines in mm (the cut length).",
+                "type": "number"
+              },
+              "size_mm": {
+                "description": "`[width, height]` of the box in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "layer",
+              "perimeter_mm"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "objects_truncated": {
+          "description": "`true` if more than 50 objects matched and only the first 50 are listed.",
+          "type": "boolean"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "time": {
+          "properties": {
+            "basis": {
+              "description": "What the estimate assumes.",
+              "type": "string"
+            },
+            "seconds": {
+              "type": "number"
+            },
+            "text": {
+              "description": "For example `12 min 30 s`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "seconds",
+            "text",
+            "basis"
+          ],
+          "type": "object"
+        },
+        "total": {
+          "properties": {
+            "area_mm2": {
+              "description": "Material area of the whole set (holes of objects that sit inside others are subtracted).",
+              "type": "number"
+            },
+            "bbox_mm": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "objects": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "perimeter_mm": {
+              "type": "number"
+            },
+            "size_mm": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "objects",
+            "perimeter_mm"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "objects",
+        "objects_truncated",
+        "notes"
       ],
       "type": "object"
     }
@@ -2342,6 +2929,243 @@
         "layer",
         "created",
         "changed"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Trace an image into vector shapes"
+    },
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "Bottom-left corner `[x, y]` in mm where the result is placed. Default `[0, 0]`.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "base_revision": {
+          "description": "Revision you based the call on; if the document moved on, the call fails with a conflict.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "blur_px": {
+          "description": "Blur radius in pixels applied first to smooth noisy edges (0 to 50). Default 0.",
+          "type": "number"
+        },
+        "corner_threshold_deg": {
+          "description": "Angle in degrees (0 to 180) from which a turn counts as a sharp corner (spline). Default 60.",
+          "type": "number"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "height_mm": {
+          "description": "Height of the traced result in mm; the width follows the image proportions.",
+          "type": "number"
+        },
+        "id": {
+          "description": "Base id of the created objects (one shape keeps it; several become `<id>_1`, `<id>_2`...\nin the group `<id>`). Default: `trace`.",
+          "type": "string"
+        },
+        "invert": {
+          "description": "Trace the light areas instead of the dark ones. Default false.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "Short description for tlaku_undo and the change history.",
+          "type": "string"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Layer for the result (name, `#rrggbb` or index; created if missing). Default: the first\nlayer."
+        },
+        "mode": {
+          "description": "`spline` (default) or `polygon`.",
+          "oneOf": [
+            {
+              "const": "spline",
+              "description": "Smooth cubic curves (default; fewer nodes, best for organic shapes).",
+              "type": "string"
+            },
+            {
+              "const": "polygon",
+              "description": "Straight segments only.",
+              "type": "string"
+            }
+          ]
+        },
+        "object_id": {
+          "description": "Id of an image object already in the document (its file must be inside an allowed\nfolder). Give this or path.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Image file inside an allowed folder (`.png`, `.jpg`, `.jpeg`, `.bmp`). Give this or\nobject_id.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Also return a small image with the trace drawn over the original. Default true.",
+          "type": "boolean"
+        },
+        "region_px": {
+          "description": "Trace only this part of the image: `[x, y, w, h]` in pixels from the top-left corner.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "smoothing": {
+          "description": "0 to 1: higher gives fewer nodes and longer curves. Default 0.2.",
+          "type": "number"
+        },
+        "speckle_px": {
+          "description": "Drop specks smaller than this side in pixels. Default 4.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threshold": {
+          "description": "Brightness threshold 0 to 1: darker pixels are ink. Default 0.5.",
+          "type": "number"
+        },
+        "width_mm": {
+          "description": "Width of the traced result in mm; the height follows the image proportions. Give this or\nheight_mm. Ask the user for the real size if you do not know it.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_trace_image",
+    "outputSchema": {
+      "properties": {
+        "bbox_mm": {
+          "description": "Box of the result in mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "contours": {
+          "description": "Number of closed contours (outer outlines and holes).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created": {
+          "description": "Ids of the objects created (one per traced shape).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "group": {
+          "description": "Group id when several objects were created; use it as an id in apply_ops to move or scale\nthem together.",
+          "type": "string"
+        },
+        "image_px": {
+          "description": "Size in pixels of the whole image `[w, h]`.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "mm_per_px": {
+          "description": "Millimeters per image pixel.",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Number of nodes in total.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "preview_png_path": {
+          "description": "Where the preview PNG (trace in red over the original) was saved.",
+          "type": "string"
+        },
+        "region_px": {
+          "description": "Pixels of the part of the image that was traced `[x, y, w, h]`.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "revision": {
+          "description": "Revision after the call.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shapes": {
+          "description": "Number of shapes (objects) created.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "created",
+        "layer",
+        "shapes",
+        "contours",
+        "nodes",
+        "bbox_mm",
+        "size_mm",
+        "region_px",
+        "image_px",
+        "mm_per_px",
+        "warnings"
       ],
       "type": "object"
     }

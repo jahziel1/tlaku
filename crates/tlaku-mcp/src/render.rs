@@ -234,3 +234,69 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
         layers,
     })
 }
+
+/// Vista del calco: la imagen original (aclarada) con los contornos y el relleno del calco en rojo.
+///
+/// `size_mm` es el tamaño con que se calcó; `max_px` el lado mayor del PNG.
+pub fn trace_overlay(
+    original: &image::DynamicImage,
+    paths: &[tlaku_core::bezpath::BezPath],
+    size_mm: [f64; 2],
+    max_px: u32,
+) -> Result<Vec<u8>, String> {
+    let scale = f64::from(max_px.clamp(32, 4096)) / size_mm[0].max(size_mm[1]);
+    let (w, h) = (
+        (size_mm[0] * scale).ceil().max(1.0) as u32,
+        (size_mm[1] * scale).ceil().max(1.0) as u32,
+    );
+    let small = original
+        .resize_exact(w, h, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let mut pixmap = Pixmap::new(w, h).ok_or("Cannot allocate the image.")?;
+    // Sobre blanco y aclarada al 40 % para que el rojo se distinga.
+    let (rgba, _) = pixmap.data_mut().as_chunks_mut::<4>();
+    for (dst, src) in rgba.iter_mut().zip(small.pixels()) {
+        let a = f32::from(src.0[3]) / 255.0;
+        for (d, s) in dst.iter_mut().zip(src.0).take(3) {
+            let on_white = f32::from(s) * a + 255.0 * (1.0 - a);
+            *d = (on_white * 0.6 + 255.0 * 0.4).round().clamp(0.0, 255.0) as u8;
+        }
+        dst[3] = 255;
+    }
+    let t = Transform::from_row(
+        scale as f32,
+        0.0,
+        0.0,
+        -scale as f32,
+        0.0,
+        (size_mm[1] * scale) as f32,
+    );
+    let px_mm = 1.0 / scale;
+    let mut pb = PathBuilder::new();
+    for p in paths {
+        add_polylines(&mut pb, &p.flatten((0.4 * px_mm).max(0.002)), false);
+    }
+    if let Some(path) = pb.finish() {
+        pixmap.fill_path(
+            &path,
+            &paint(Color::from_rgba8(220, 0, 0, 60)),
+            FillRule::EvenOdd,
+            t,
+            None,
+        );
+        let stroke = Stroke {
+            width: (1.5 * px_mm) as f32,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(
+            &path,
+            &paint(Color::from_rgba8(220, 0, 0, 255)),
+            &stroke,
+            t,
+            None,
+        );
+    }
+    pixmap
+        .encode_png()
+        .map_err(|e| format!("PNG encoding failed: {e}"))
+}

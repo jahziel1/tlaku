@@ -18,6 +18,8 @@ getrandom = "0.4"
 # Datos de trayectoria SVG (`d`) de `add_shape`; ya lo usa `usvg`.
 svgtypes = "0.16"
 tiny-skia = "0.12"
+# Decodificar y recortar la imagen que se calca; solo los formatos que lee `tlaku-trace`.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 tlaku-core = { version = "0.1.0", path = "../tlaku-core" }
 tlaku-doc = { version = "0.1.0", path = "../tlaku-doc" }
 tlaku-export = { version = "0.1.0", path = "../tlaku-export" }
@@ -26,6 +28,7 @@ tlaku-i18n = { version = "0.1.0", path = "../tlaku-i18n" }
 tlaku-parts = { version = "0.1.0", path = "../tlaku-parts" }
 tlaku-pipeline = { version = "0.1.0", path = "../tlaku-pipeline" }
 tlaku-text = { version = "0.1.0", path = "../tlaku-text" }
+tlaku-trace = { version = "0.1.0", path = "../tlaku-trace" }
 
 [dev-dependencies]
 # Validación de cada respuesta contra su `outputSchema` (solo pruebas).

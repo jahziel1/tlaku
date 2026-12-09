@@ -239,6 +239,37 @@ async fn every_reply_matches_its_output_schema() {
         .await;
     check("tlaku_list_fonts", &r);
 
+    std::fs::write(dir.join("c.png"), common::circle_png(120, 45.0)).unwrap();
+    let r = c
+        .call(
+            "tlaku_import_image",
+            json!({"doc_id": doc, "path": "c.png", "width_mm": 20, "at": [200, 100]}),
+        )
+        .await;
+    check("tlaku_import_image", &r);
+    let r = c
+        .call(
+            "tlaku_trace_image",
+            json!({"doc_id": doc, "path": "c.png", "width_mm": 20, "at": [230, 100], "layer": "Corte"}),
+        )
+        .await;
+    check("tlaku_trace_image", &r);
+    assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
+    let r = c
+        .call(
+            "tlaku_check_design",
+            json!({"doc_id": doc, "material_thickness_mm": 3, "kerf_mm": 0.2}),
+        )
+        .await;
+    check("tlaku_check_design", &r);
+    let r = c
+        .call(
+            "tlaku_measure",
+            json!({"doc_id": doc, "ids": ["base"], "from": "base", "to": [10, 10]}),
+        )
+        .await;
+    check("tlaku_measure", &r);
+
     let r = c.call("tlaku_render_view", json!({"doc_id": doc})).await;
     check("tlaku_render_view", &r);
     assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
@@ -264,6 +295,52 @@ async fn every_reply_matches_its_output_schema() {
         missing.is_empty(),
         "herramientas sin probar en el escenario: {missing:?}"
     );
+}
+
+/// Las instrucciones cuentan el flujo recomendado y solo nombran herramientas que existen.
+#[tokio::test]
+async fn server_instructions_describe_the_workflow_with_real_tools() {
+    let mut c = Client::connect(&[]).await;
+    let init = c
+        .request(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "pruebas", "version": "0"}
+            }),
+        )
+        .await;
+    let text = init["result"]["instructions"].as_str().unwrap().to_string();
+    for needle in [
+        "never controls a machine",
+        "bottom-left",
+        "millimeters",
+        "tlaku_trace_image",
+        "tlaku_check_design",
+        "tlaku_render_view",
+        "--allow-dir",
+    ] {
+        assert!(
+            text.contains(needle),
+            "las instrucciones no dicen '{needle}'"
+        );
+    }
+    c.notify("notifications/initialized", json!({})).await;
+    let names: Vec<String> = c
+        .list_tools()
+        .await
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    for word in text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_')) {
+        if word.starts_with("tlaku_") {
+            assert!(
+                names.iter().any(|n| n == word),
+                "nombra '{word}', que no existe"
+            );
+        }
+    }
 }
 
 #[tokio::test]

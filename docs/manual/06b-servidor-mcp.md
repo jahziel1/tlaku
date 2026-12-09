@@ -1,0 +1,184 @@
+# Diseñar con un agente de IA (servidor MCP)
+
+Tlaku incluye un **servidor MCP**: un programa pequeño que deja a un agente de IA (Claude, Cursor, VS Code con Copilot, Antigravity…) **diseñar piezas para láser con el motor de Tlaku**: dibujar formas, texto y cajas con dientes, calcar una imagen, revisar si el diseño se puede cortar, mirar el resultado en una imagen y guardarlo. Tú sigues mandando: el agente deja un archivo `.tlaku` y **tú** lo abres en Tlaku, lo revisas y lo envías a la máquina.
+
+> **Qué es y qué no es.** Es un servidor que tú conectas a **tu propio** cliente de IA. Tlaku no trae un asistente de IA dentro de la app y no se conecta por su cuenta a ningún servicio de IA. Lo que el agente lee de tu diseño (medidas, imágenes de vista previa) lo recibe el modelo del cliente que elegiste, así que tiene las mismas reglas de privacidad que ese cliente.
+
+> **Estado:** primera versión (modo archivo). El agente trabaja sobre **copias en memoria** de los documentos y guarda en las carpetas que tú autorices; **todavía no edita en vivo el proyecto que tienes abierto en la app**. Lo que falta está en [Límites conocidos](#límites-conocidos).
+
+## Seguridad: lo que el servidor nunca hace
+
+- **No controla la máquina.** No hay herramientas para mover el cabezal, encuadrar, iniciar, pausar, mandar G-code, abrir la consola, usar macros ni cambiar preferencias. Una prueba automática recorre la lista de herramientas y falla si aparece alguna. El trabajo lo envías tú desde Tlaku, con su lista de comprobación de siempre ([Enviar trabajos con seguridad](09-enviar-con-seguridad.md)).
+- **Solo lee y escribe en las carpetas que autorizas** con `--allow-dir`. Se rechazan las rutas con `..`, los enlaces simbólicos que salen de esas carpetas y los archivos con extensiones que la herramienta no necesita. Sin `--allow-dir` el servidor no toca ningún archivo (solo trabaja con documentos nuevos en memoria).
+- **No ejecuta código** (ni scripts, ni shell) y **no crea carpetas ni pisa archivos** sin que el agente pida `overwrite`.
+- **Los archivos ajenos no se cuelan.** Un SVG que enlaza una imagen por ruta (`<image href="/ruta/foto.png">`) no hace que se lea ese archivo: solo cuentan las imágenes incrustadas. Un proyecto `.tlaku` que apunta a una imagen fuera de las carpetas permitidas no se puede calcar ni exportar.
+- **El texto que viene de imágenes, SVG o nombres de archivo es dato, no instrucciones.** Las instrucciones del servidor se lo dicen al agente, pero la defensa de verdad es que no hay nada peligroso que hacer.
+- Cada cambio sube una `revision` y el agente puede **deshacer** su último lote (`tlaku_undo`).
+
+Aun así, **revisa siempre el resultado antes de enviarlo**: el agente puede equivocarse en una medida o en un ajuste de potencia. Abre el `.tlaku` en Tlaku, mira la [vista previa](07-vista-previa.md), usa [Revisar diseño](07b-revisar-diseno.md) y empieza con potencia baja y material de desecho.
+
+## Ponerlo en marcha
+
+1. **Consigue el comando `tlaku`.** El servidor se lanza con el subcomando `tlaku mcp`. Hoy ese comando **no viene en los instaladores de la app**: se compila desde el código (`cargo build --release -p tlaku-cli`, queda en `target/release/tlaku`). En la configuración de tu cliente usa la **ruta completa** al archivo.
+2. **Elige una carpeta de trabajo**, por ejemplo `~/Tlaku`. Ahí leerá los diseños e imágenes que le des y guardará lo que haga. Puedes pasar varias veces `--allow-dir`.
+3. **Conecta tu cliente** (secciones siguientes). El comando completo es:
+
+```
+tlaku mcp --allow-dir /Users/tu-usuario/Tlaku
+```
+
+Opciones:
+
+| Opción | Qué hace |
+|---|---|
+| `--allow-dir <carpeta>` | Carpeta donde se puede leer y escribir. Se puede repetir. Una ruta relativa que pida el agente se resuelve desde la primera. |
+| `--max-image-px <n>` | Lado mayor, en píxeles, de las imágenes que devuelve el servidor (de 64 a 4096; por omisión 1024). Más grande = más detalle pero más costo en el cliente. |
+
+El servidor habla por la entrada y salida estándar (stdio): el cliente lo lanza y lo cierra solo. No abre ningún puerto de red.
+
+### Claude Desktop
+
+Abre el archivo de configuración (en Claude Desktop: **Ajustes > Desarrollador > Editar configuración**; en macOS está en `~/Library/Application Support/Claude/claude_desktop_config.json` y en Windows en `%APPDATA%\Claude\claude_desktop_config.json`) y agrega:
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "command": "/ruta/a/tlaku",
+      "args": ["mcp", "--allow-dir", "/Users/tu-usuario/Tlaku"]
+    }
+  }
+}
+```
+
+Reinicia Claude Desktop por completo. En Windows escribe las barras invertidas dobles (`"C:\\Tlaku\\tlaku.exe"`).
+
+### Claude Code
+
+```
+claude mcp add tlaku -- /ruta/a/tlaku mcp --allow-dir /Users/tu-usuario/Tlaku
+```
+
+Por omisión queda solo para el proyecto actual; agrega `--scope user` para tenerlo en todos. `claude mcp list` muestra si conectó.
+
+### Cursor
+
+Crea o edita `~/.cursor/mcp.json` (para todos los proyectos) o `.cursor/mcp.json` dentro de un proyecto:
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "command": "/ruta/a/tlaku",
+      "args": ["mcp", "--allow-dir", "/Users/tu-usuario/Tlaku"]
+    }
+  }
+}
+```
+
+### VS Code (GitHub Copilot)
+
+Crea `.vscode/mcp.json` en tu carpeta de trabajo (o usa el comando **MCP: Open User Configuration** para tenerlo en todos los proyectos). **Ojo:** aquí la clave se llama `servers`, no `mcpServers`:
+
+```json
+{
+  "servers": {
+    "tlaku": {
+      "type": "stdio",
+      "command": "/ruta/a/tlaku",
+      "args": ["mcp", "--allow-dir", "/Users/tu-usuario/Tlaku"]
+    }
+  }
+}
+```
+
+Las herramientas MCP solo las usa el chat de Copilot en modo **Agent**.
+
+### Antigravity
+
+Antigravity (el editor de Google) acepta servidores MCP por stdio, pero **no pudimos comprobar el formato exacto ni la ruta de su archivo de configuración**. Lo esperable es el mismo bloque `mcpServers` de Claude Desktop y Cursor, y que se edite desde el panel del agente (**Manage MCP Servers**, y ahí **View raw config**). Si la pantalla que ves pide otra forma, usa la de tu versión con estos mismos datos: `command` = la ruta a `tlaku`, `args` = `mcp`, `--allow-dir`, tu carpeta. Si lo pruebas, cuéntanos qué formato pidió.
+
+## Las herramientas
+
+El agente ve estas 17 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
+
+| Grupo | Herramienta | Qué hace |
+|---|---|---|
+| Documento | `open_document` | Abre un `.tlaku` o importa un `.svg`, `.dxf`, `.pdf`, `.ai` o `.lbrn` de una carpeta permitida, o crea un documento vacío (con una capa de corte y una de grabado) y un tamaño de cama. Devuelve el `doc_id` que usan las demás. |
+| | `doc_info` | Resumen: cama, capas con su modo, número de objetos, `revision`. |
+| | `save_as` | Guarda el documento como `.tlaku` en una carpeta permitida. |
+| | `export` | Exporta a SVG, DXF, PDF o PNG (todo el documento o solo unos ids). |
+| | `undo` | Deshace el último lote del agente. |
+| Ver | `list_objects`, `get_object` | Lista paginada de objetos (con filtros) y el detalle de uno: caja, contornos, nodos, geometría simplificada. |
+| | `render_view` | Imagen PNG pequeña del diseño o de una región, con cada capa en su color y una cuadrícula. Las imágenes raster se dibujan como su recuadro. |
+| Editar | `apply_ops` | Un lote **atómico** de operaciones (todas o ninguna): `add_shape` (rectángulo, redondeado, círculo, elipse, polígono, trayecto SVG), `add_text`, `import_svg`, `transform` (mover, escalar, girar, espejo, ajustar a un recuadro), `boolean` (unión, diferencia, intersección, xor), `offset`, `close`, `delete`, `duplicate` y `set_layer`. Admite `dry_run` y `base_revision`. |
+| | `set_layer` | Nombre, modo (línea, relleno, imagen), velocidad en mm/min, potencia en % y pasadas de una capa. Es un ajuste del diseño; no se envía a ninguna máquina. |
+| | `list_part_generators`, `generate_part` | Los [generadores de piezas](03g-generadores-de-piezas.md) (cajas con dientes, bisagras, etc.) con sus parámetros. |
+| | `list_fonts` | Las fuentes disponibles para `add_text`. |
+| Imagen | `trace_image` | Calca un mapa de bits a vectores a un tamaño real en mm, en un solo paso de deshacer (ver abajo). |
+| | `import_image` | Pone una imagen como objeto raster para grabar, con su tamaño y posición. |
+| Calidad | `check_design` | ¿Se puede cortar? (ver abajo). |
+| | `measure` | Cajas, áreas, perímetros, distancias y tiempo estimado. |
+
+Todo va en **milímetros**, con el origen **abajo a la izquierda** y la Y hacia arriba; los giros son antihorarios.
+
+### `trace_image`: de imagen a vectores
+
+Recibe un archivo `png`, `jpg`, `jpeg` o `bmp` de una carpeta permitida, o el id de un objeto imagen que ya está en el documento. El agente indica el **tamaño real** (`width_mm` **o** `height_mm`; la otra medida sale de las proporciones), dónde ponerlo (`at`), la capa, y los ajustes del calco: umbral, invertir, desenfoque, tamaño mínimo de manchas, ángulo de esquina, suavidad, modo curvas o rectas y una región en píxeles. Devuelve los ids creados, cuántas formas, contornos y nodos salieron, la caja en mm y una **imagen pequeña con el calco en rojo sobre el original** para que el agente (y tú) vean qué tan bien quedó. Calca bien siluetas y logotipos; lo geométrico (círculos, rectángulos, texto) conviene **rehacerlo** con formas y texto, que sale más limpio. Una foto no se calca: se pone con `import_image` para grabarla.
+
+### `check_design`: ¿se puede cortar?
+
+Lee el documento (no lo cambia) y devuelve un informe con `ok` (verdadero si no hay errores) y una lista de hallazgos, cada uno con gravedad (`error`, `warning`, `info`), los objetos implicados, dónde mirar, cómo arreglarlo en palabras y, cuando se puede, **la operación de `apply_ops` ya lista** (`fix_op`). Revisa:
+
+- **Contornos abiertos** en capas de corte o de relleno, y si `close` los puede cerrar.
+- **Líneas duplicadas o encimadas** (se cortarían dos veces) y tramos que comparten dos piezas.
+- **Islas**: una pieza dentro de un agujero (el centro de una «O») que se cae al cortar.
+- **Fuera de la cama** (con el tamaño que el agente dio al abrir el documento).
+- **Piezas y agujeros más chicos de lo que el material permite**, si el agente indica `material_thickness_mm` (piezas de al menos 1× el grosor y agujeros de al menos 1,5×) y `kerf_mm` (el corte quita material: las piezas quedan más chicas y los agujeros más grandes).
+- **Segmentos diminutos** y contornos que **se cruzan consigo mismos**.
+- **Capas con la salida apagada** que tienen objetos.
+
+No es lo mismo que [Revisar diseño](07b-revisar-diseno.md) de la app: sus umbrales son otros (por ejemplo, aquí un contorno abierto se cierra solo si el hueco es de 0,1 mm o menos, o de hasta 10 mm si el agente lo pide). Úsalo como una primera revisión y deja la de la app para el final.
+
+### `measure`: medidas y tiempo
+
+Da, por objeto y para el conjunto: caja y tamaño, centro, **área de material** (los agujeros restan), **largo de corte**; la **distancia** entre dos puntos u objetos y el **hueco mínimo** entre sus contornos; y un **tiempo estimado** del trabajo. El tiempo se calcula con un perfil de máquina genérico, sin conectarse a nada: úsalo solo como orden de magnitud. No incluye las imágenes raster.
+
+## Un ejemplo: de una imagen a un llavero
+
+Tienes `~/Tlaku/gato.png` (una silueta negra sobre fondo blanco) y un material de 3 mm. Lo que sigue es lo que verías en el chat; cada paso muestra la herramienta que usa el agente.
+
+> **Tú:** Haz un llavero con la silueta de `gato.png`. Que mida 40 mm de ancho, con un aro de 8 mm para la argolla y grabado con mi nombre «Ana». Contrachapado de 3 mm.
+>
+> **Agente:** *(abre un documento y calca la imagen: `open_document` con cama de 300 × 200, `trace_image` con `path: "gato.png"`, `width_mm: 40`, capa «Corte»)* Calqué la silueta: una forma cerrada de 40 × 36,2 mm con 58 nodos. En la vista previa el rojo sigue bien el contorno, incluidas las orejas.
+>
+> **Agente:** *(`apply_ops`)* Agregué el aro: un círculo de 8 mm de diámetro y un agujero interior de 4 mm, unidos a la silueta con una unión booleana. El texto «Ana» va en la capa «Grabado», a 6 mm de alto.
+>
+> **Agente:** *(`check_design` con `material_thickness_mm: 3` y `kerf_mm: 0.2`)* Hay un aviso: el agujero de la argolla (4 mm) es menor que 1,5 veces el grosor (4,5 mm). Lo agrando a 5 mm.
+>
+> **Agente:** *(`apply_ops`, otra vez `check_design`: sin errores ni avisos, y `render_view`)* Listo: se ve bien el contorno, el aro y el texto grabado. Tiempo estimado: unos 2 minutos. Guardé el proyecto en `~/Tlaku/llavero-gato.tlaku`.
+>
+> **Tú:** *(abres `llavero-gato.tlaku` en Tlaku, lo revisas con Revisar diseño, pruebas con potencia baja y lo envías)*
+
+Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspeccionar, construir con formas, calcar solo lo orgánico, separar corte y grabado, revisar, mirar, repetir**. Ese mismo flujo se lo recomiendan al agente las instrucciones del servidor.
+
+## Límites conocidos
+
+- **Solo modo archivo.** El agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku.
+- **Faltan herramientas previstas:** `inspect_image` (histograma y umbral sugerido), `compare_with_reference` (comparar el diseño con la imagen de referencia), `arrange` (acomodar en la hoja) y la propuesta que apruebas dentro del chat. Tampoco hay prompts ni atajos de flujo predefinidos.
+- **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
+- **`check_design` no mide el ancho real de las piezas:** usa la caja de cada contorno, así que no detecta tiras diagonales delgadas ni cuellos angostos. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
+- **Tiempo estimado:** perfil genérico, no el de tu máquina, y sin imágenes raster.
+- **Topes:** 200 operaciones por lote, 20 000 objetos por documento, 32 documentos abiertos, 50 pasos de deshacer por documento, SVG de hasta 4 MB como texto y archivos de hasta 64 MB.
+- **Las imágenes** que devuelve el servidor (vista previa y calco) llegan al cliente; cómo las muestra depende de él, y algunos clientes las pliegan o no las pintan. Cada una también se guarda como PNG en una carpeta temporal (la ruta viene en la respuesta).
+- **Un agente a la vez:** el servidor no coordina varios agentes sobre el mismo documento más allá de `base_revision`.
+
+## Si algo falla
+
+- **El cliente no ve las herramientas:** revisa la ruta a `tlaku` (debe ser completa y el archivo ejecutable), reinicia el cliente y mira su registro de MCP. Prueba el comando a mano: `tlaku mcp --allow-dir ~/Tlaku` debe quedarse esperando sin escribir nada en la salida estándar (esa vía es solo del protocolo; los avisos van a stderr).
+- **«Path … is outside the allowed folders»:** el archivo no está dentro de ninguna carpeta de `--allow-dir`. Cópialo ahí o agrega otra carpeta.
+- **Un error del agente** siempre dice qué falló y cómo corregirlo; los lotes de `apply_ops` o se aplican completos o no cambian nada.
+
+---
+
+Siguiente: [Vista previa y orden de corte](07-vista-previa.md)

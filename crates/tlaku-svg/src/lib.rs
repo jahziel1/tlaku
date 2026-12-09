@@ -74,8 +74,32 @@ pub struct SvgDocument {
 }
 
 /// `tolerance_mm` es el error máximo permitido al aproximar curvas con rectas.
+///
+/// Las imágenes que el SVG enlaza por ruta (`<image href="/ruta/foto.png">`) se leen del disco,
+/// como hace usvg por omisión. Para un SVG que no es de fiar, usa [`import_svg_sandboxed`].
 pub fn import_svg(data: &[u8], tolerance_mm: f64) -> Result<SvgDocument, usvg::Error> {
+    import_svg_with(data, tolerance_mm, true)
+}
+
+/// Como [`import_svg`] pero **sin leer ningún archivo** que el SVG nombre: las imágenes enlazadas
+/// por ruta (absoluta o relativa, `file:` incluido) se ignoran y solo cuentan las incrustadas
+/// (`data:`). Es lo que usa el servidor MCP, donde el SVG puede venir de un agente o de una web.
+pub fn import_svg_sandboxed(data: &[u8], tolerance_mm: f64) -> Result<SvgDocument, usvg::Error> {
+    import_svg_with(data, tolerance_mm, false)
+}
+
+fn import_svg_with(
+    data: &[u8],
+    tolerance_mm: f64,
+    read_linked_files: bool,
+) -> Result<SvgDocument, usvg::Error> {
     let mut opt = usvg::Options::default();
+    if !read_linked_files {
+        opt.image_href_resolver = usvg::ImageHrefResolver {
+            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_string: Box::new(|_href, _opts| None),
+        };
+    }
     opt.fontdb_mut().load_system_fonts();
     let tree = usvg::Tree::from_data(data, &opt)?;
     let mut paths = Vec::new();

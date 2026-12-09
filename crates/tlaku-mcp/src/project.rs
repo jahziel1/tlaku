@@ -9,6 +9,17 @@ use std::io::Write as _;
 use std::path::Path;
 use tlaku_doc::Document;
 
+/// Importa un archivo de otro formato (SVG, DXF, imagen...) **sin leer nada más del disco** que
+/// el archivo mismo: un SVG puede enlazar imágenes por ruta (`<image href="/etc/...">`), y el
+/// agente o la web de donde salió no deben poder usarlo para leer archivos ajenos.
+pub fn import_untrusted(path: &Path) -> Result<tlaku_doc::ImportResult, String> {
+    tlaku_pipeline::import_file_untrusted(
+        path,
+        &tlaku_pipeline::ImportOptions::default(),
+        &tlaku_pipeline::ImportExtras::default(),
+    )
+}
+
 pub fn load(path: &Path) -> ToolResult<Document> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| ToolError::new(format!("{}: {e}", path.display())))?;

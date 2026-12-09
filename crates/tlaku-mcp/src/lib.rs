@@ -16,7 +16,9 @@
 //! - `ops/`: el lenguaje de `tlaku_apply_ops` (una operación = un struct documentado).
 //! - `state.rs`: documentos abiertos, `revision` y deshacer.
 //! - `paths.rs`: carpetas permitidas. `project.rs`: leer y escribir `.tlaku`.
-//! - `render.rs`: la vista PNG. `describe.rs`: cajas, nodos y capas para el agente.
+//! - `render.rs`: la vista PNG y el calco sobre el original. `describe.rs`: cajas, nodos y capas
+//!   para el agente.
+//! - `quality.rs`: `tlaku_check_design`. `measure.rs`: `tlaku_measure`.
 //!
 //! El plan completo (modo en vivo con la app, imagen a pieza, calidad) está en
 //! `docs/plan-mcp-y-tablet.md`, sección 1.
@@ -25,9 +27,11 @@ mod config;
 mod describe;
 mod error;
 mod layers;
+mod measure;
 mod ops;
 mod paths;
 mod project;
+mod quality;
 mod render;
 mod schema;
 mod server;

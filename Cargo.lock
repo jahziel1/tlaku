@@ -5911,6 +5911,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
+ "image",
  "jsonschema",
  "rmcp",
  "schemars 1.2.3",
@@ -5926,6 +5927,7 @@ dependencies = [
  "tlaku-parts",
  "tlaku-pipeline",
  "tlaku-text",
+ "tlaku-trace",
  "tokio",
 ]
 

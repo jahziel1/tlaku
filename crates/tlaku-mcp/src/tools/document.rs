@@ -282,7 +282,7 @@ them. Units are mm, origin bottom-left, Y up.",
                     if ext == "tlaku" {
                         (project::load(&file)?, Some(file), "tlaku")
                     } else {
-                        let imported = tlaku_pipeline::import_file(&file)?;
+                        let imported = crate::project::import_untrusted(&file)?;
                         warnings = imported.warnings;
                         let doc = Document {
                             objects: imported.objects,
@@ -462,6 +462,27 @@ This writes a design file; it never sends anything to a machine.",
                 None => None,
             };
             let sel = sel.as_deref();
+            // Un SVG, PDF o PNG incrusta los archivos de las imágenes del documento: un `.tlaku`
+            // ajeno puede apuntar a cualquier archivo, así que solo se leen los de carpetas
+            // permitidas.
+            if format != ExportFormat::Dxf {
+                for o in &d.doc.objects {
+                    if let tlaku_doc::ObjectKind::Image(img) = &o.kind
+                        && sel.is_none_or(|s| s.contains(&o.id))
+                        && let Err(e) = self.shared.allowed.resolve_read(
+                            &img.source_path,
+                            &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "gif", "tga"],
+                        )
+                    {
+                        fail!(
+                            "Image object '{}' cannot be exported: its file is not readable here ({}). \
+                             Copy the image into an allowed folder and import it again, or export without that object (ids).",
+                            o.id,
+                            e.message()
+                        );
+                    }
+                }
+            }
             let export = match format {
                 ExportFormat::Svg => tlaku_export::export_svg(
                     &d.doc,

@@ -1,6 +1,6 @@
 //! `tlaku_render_view`: una imagen pequeña del diseño, más su ruta en disco y las métricas.
 
-use super::{finish, reply};
+use super::{file_uri, finish, next_counter, prune, reply};
 use crate::describe::{BBox, bbox_of, r3};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
@@ -16,11 +16,6 @@ use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// PNG que se conservan en la carpeta temporal.
-const KEEP_RENDERS: usize = 30;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -75,48 +70,6 @@ pub struct RenderOutput {
     pub doc_bbox_mm: Option<BBox>,
     /// Layers present in the view with the colors they are drawn in.
     pub layers: Vec<RenderedLayer>,
-}
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// `file:///ruta` con los caracteres especiales codificados.
-fn file_uri(path: &Path) -> String {
-    let s = path.to_string_lossy().replace('\\', "/");
-    let mut out = String::from("file://");
-    if !s.starts_with('/') {
-        out.push('/');
-    }
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~' | b':') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
-/// Deja como mucho `KEEP_RENDERS` archivos en la carpeta (borra los más viejos).
-fn prune(dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = rd
-        .flatten()
-        .filter_map(|e| {
-            let p = e.path();
-            (p.extension().is_some_and(|x| x == "png"))
-                .then(|| e.metadata().ok()?.modified().ok().map(|m| (m, p)))
-                .flatten()
-        })
-        .collect();
-    if files.len() <= KEEP_RENDERS {
-        return;
-    }
-    files.sort();
-    for (_, p) in &files[..files.len() - KEEP_RENDERS] {
-        let _ = std::fs::remove_file(p);
-    }
 }
 
 fn view_of(b: tlaku_core::Bounds) -> [f64; 4] {
@@ -235,7 +188,7 @@ impl TlakuServer {
                     std::fs::create_dir_all(&self.shared.render_dir).map_err(|e| {
                         ToolError::new(format!("Cannot create the temporary render folder: {e}"))
                     })?;
-                    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+                    let n = next_counter();
                     let p = self
                         .shared
                         .render_dir
