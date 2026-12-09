@@ -238,6 +238,7 @@ se desactualiza; para regenerarla (en este archivo y en el inglés), `npm run re
 | Herramientas | Seleccionar | `V` o `Esc` |
 |  | Editar nodos | `N` |
 |  | Dibujar línea | `L` |
+|  | Dibujo a mano | `D` |
 |  | Rectángulo | `R` |
 |  | Elipse | `E` |
 |  | Polígono | `G` |

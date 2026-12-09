@@ -264,6 +264,7 @@ fn build_app(context: tauri::Context) -> tauri::App {
             edit::parts::generate_part,
             edit::design::warp_objects,
             edit::design::hull_outline,
+            edit::freehand::freehand_fit,
             edit::design::tangent_circles,
             edit::trace::trace_image,
             edit::trace::vectors_to_bitmap,

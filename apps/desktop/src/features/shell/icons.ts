@@ -1,7 +1,7 @@
 import {
   Circle, Crosshair, FilePlus, FileDown, FileUp, FolderOpen, Hand, Layers, MousePointer2, Moon, Pause,
   Play, Redo2, Ruler, Save, Slash, Square, SquareStop, Sun, Terminal, Type, Undo2, Waypoints, Cpu, Eye, ScanLine,
-  Clipboard, ClipboardPaste, Copy, Grid3x3, Hexagon, History, Keyboard, Magnet, Scissors, SquareDashed, Star, ArrowRightFromLine, Eraser, Link2, StickyNote, Grid2x2, CornerUpRight,
+  Clipboard, ClipboardPaste, Copy, Grid3x3, Hexagon, History, Keyboard, Magnet, Scissors, SquareDashed, Star, ArrowRightFromLine, Eraser, Link2, StickyNote, Grid2x2, CornerUpRight, Pencil,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -23,6 +23,7 @@ export const COMMAND_ICONS: Record<string, LucideIcon> = {
   'tool.select': MousePointer2,
   'tool.nodes': Waypoints,
   'tool.line': Slash,
+  'tool.freehand': Pencil,
   'tool.rect': Square,
   'tool.ellipse': Circle,
   'tool.polygon': Hexagon,

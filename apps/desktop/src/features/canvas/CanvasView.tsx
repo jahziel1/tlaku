@@ -17,6 +17,8 @@ import { formatSize, unitSymbol } from '@/lib/units';
 import { selectHeadDoc } from '@/store/machine';
 import './canvas-overlay.css';
 import { FilletBar } from './FilletBar';
+import { FreehandBar } from './FreehandBar';
+import { usePointerPolicy } from './pointerPolicy';
 import { WarpBar } from './WarpBar';
 import { CanvasTip } from './CanvasTip';
 import { CANVAS_DESC_ID, CanvasSummary } from './CanvasSummary';
@@ -145,6 +147,7 @@ function buildScene(s: AppState, palette: CanvasPalette, dpr: number): Scene {
 export function CanvasView() {
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  usePointerPolicy(areaRef, canvasRef);
   useViewportControls(areaRef);
   useCanvasTools(areaRef, canvasRef);
 
@@ -245,6 +248,7 @@ export function CanvasView() {
         <QuickBar />
         <WarpBar />
         <FilletBar />
+        <FreehandBar />
         <ShapeProps />
         <PartsBar />
         <MeasureReadout />

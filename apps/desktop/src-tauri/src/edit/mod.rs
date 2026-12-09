@@ -7,6 +7,7 @@ pub mod components;
 pub mod design;
 pub mod devices;
 pub mod files;
+pub mod freehand;
 pub mod geometry;
 pub mod imaging;
 pub mod materials;

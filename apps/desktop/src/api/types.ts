@@ -1098,6 +1098,33 @@ export interface HullArgs {
   layer?: string | null;
 }
 
+/** Opciones de `freehand_fit` (mm; 0 apaga el cierre o la unión). */
+export interface FreehandOptions {
+  /** Error máximo entre el trazo y el camino; la interfaz lo saca del zoom. */
+  tolerance: number;
+  close_tolerance: number;
+  join_tolerance: number;
+  /** Endereza a 0, 45 o 90° los trazos casi rectos. */
+  snap_angles: boolean;
+}
+
+export interface FreehandArgs {
+  /** Puntos del trazo en mm de documento, ya suavizados. */
+  points: Point[];
+  /** Objetos a cuyos extremos abiertos se puede unir el trazo (vacío si no se une). */
+  neighbors: DesignObject[];
+  options: FreehandOptions;
+}
+
+/** Camino limpio de línea central que devuelve `freehand_fit`. */
+export interface FreehandFit {
+  path: BezPath;
+  closed: boolean;
+  joined_start: boolean;
+  joined_end: boolean;
+  nodes: number;
+}
+
 export interface TangentArgs {
   /** Dos o tres operandos (un grupo viaja como un solo objeto). */
   objects: DesignObject[];
