@@ -103,6 +103,17 @@ pub enum Command {
         #[command(subcommand)]
         action: Box<crate::galvo::GalvoCommand>,
     },
+    /// Servidor MCP por stdio: deja que un agente de IA (Claude, Cursor, VS Code...) diseñe en
+    /// Tlaku sobre archivos. No controla ninguna máquina. Solo lee y escribe en las carpetas que
+    /// des con --allow-dir; los registros van a stderr.
+    Mcp {
+        /// Carpeta donde el agente puede leer y escribir archivos (repite la opción para varias)
+        #[arg(long = "allow-dir", value_name = "CARPETA")]
+        allow_dir: Vec<PathBuf>,
+        /// Lado mayor, en píxeles, de las imágenes que devuelve el servidor (64 a 4096)
+        #[arg(long, default_value_t = tlaku_mcp::DEFAULT_MAX_RENDER_PX, value_parser = clap::value_parser!(u32).range(64..=4096))]
+        max_image_px: u32,
+    },
     /// Lista los puertos serie disponibles
     Ports,
     /// Lee la versión ($I) y la configuración ($$) de una máquina GRBL sin moverla
@@ -458,6 +469,21 @@ pub fn run(cli: Cli) -> Result<(), String> {
         Command::Ruida { action } => crate::ruida::run(action),
         Command::K40 { action } => crate::k40::run(action),
         Command::Galvo { action } => crate::galvo::run(*action),
+        Command::Mcp {
+            allow_dir,
+            max_image_px,
+        } => {
+            // stdout es del protocolo: todo mensaje propio va a stderr.
+            if allow_dir.is_empty() {
+                eprintln!(
+                    "tlaku mcp: sin --allow-dir el servidor no lee ni escribe archivos (solo documentos nuevos en memoria)."
+                );
+            }
+            tlaku_mcp::run_stdio(tlaku_mcp::Config {
+                allow_dirs: allow_dir,
+                max_render_px: max_image_px,
+            })
+        }
         Command::Ports => {
             for p in serial::list_ports().map_err(|e| e.to_string())? {
                 println!("{p}");

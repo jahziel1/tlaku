@@ -1,0 +1,329 @@
+//! Pruebas de contrato: la lista de herramientas no cambia sin que alguien lo decida, cada
+//! respuesta cumple su `outputSchema`, nada toca la máquina y las dos versiones del protocolo
+//! funcionan.
+
+mod common;
+
+use common::{Client, TempDir};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/tools.json");
+
+/// Lo que se fija de cada herramienta: nombre, descripción, esquemas y anotaciones, en el orden
+/// en que el servidor las publica.
+fn capture(tools: &[Value]) -> Value {
+    Value::Array(
+        tools
+            .iter()
+            .map(|t| {
+                json!({
+                    "name": t["name"],
+                    "description": t["description"],
+                    "inputSchema": t["inputSchema"],
+                    "outputSchema": t["outputSchema"],
+                    "annotations": t["annotations"],
+                })
+            })
+            .collect(),
+    )
+}
+
+#[tokio::test]
+async fn tools_list_matches_the_golden_capture() {
+    let mut c = Client::start(&[]).await;
+    let captured = capture(&c.list_tools().await);
+    let text = serde_json::to_string_pretty(&captured).unwrap() + "\n";
+    if std::env::var_os("TLAKU_BLESS").is_some() {
+        std::fs::create_dir_all(std::path::Path::new(GOLDEN).parent().unwrap()).unwrap();
+        std::fs::write(GOLDEN, &text).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(GOLDEN).unwrap_or_else(|_| {
+        panic!("falta {GOLDEN}: genéralo con TLAKU_BLESS=1 cargo test -p tlaku-mcp --test contract")
+    });
+    assert!(
+        expected == text,
+        "La lista de herramientas (nombres, descripciones o esquemas) cambió. Si es a propósito, \
+         regenera la captura con: TLAKU_BLESS=1 cargo test -p tlaku-mcp --test contract"
+    );
+}
+
+#[tokio::test]
+async fn every_tool_has_input_and_output_schemas_and_a_stable_order() {
+    let mut c = Client::start(&[]).await;
+    let tools = c.list_tools().await;
+    assert!(tools.len() >= 13, "faltan herramientas: {}", tools.len());
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        names, sorted,
+        "el orden de tools/list debe ser fijo (alfabético)"
+    );
+    for t in &tools {
+        let name = t["name"].as_str().unwrap();
+        assert!(name.starts_with("tlaku_"), "{name} sin prefijo tlaku_");
+        assert_eq!(t["inputSchema"]["type"], "object", "{name}");
+        assert_eq!(t["outputSchema"]["type"], "object", "{name}");
+        assert!(
+            t["description"].as_str().is_some_and(|d| d.len() > 40),
+            "{name} sin descripción"
+        );
+        assert!(
+            t["annotations"]["readOnlyHint"].is_boolean(),
+            "{name} sin anotaciones"
+        );
+        // Sin referencias: algunos clientes no las resuelven.
+        let flat = t.to_string();
+        assert!(
+            !flat.contains("$ref") && !flat.contains("$defs"),
+            "{name} usa $ref"
+        );
+    }
+}
+
+/// Sin herramientas de máquina: ni por el nombre ni por lo que dice la descripción.
+#[tokio::test]
+async fn no_tool_controls_a_machine() {
+    // Palabras que nombran una acción de máquina. En los nombres de herramienta están prohibidas
+    // todas; en las descripciones, las que no significan nada en un editor de diseño ("move" y
+    // "frame" sí pueden aparecer ahí: «move, scale, rotate» describe el editor).
+    const NAME_WORDS: &[&str] = &[
+        "move",
+        "jog",
+        "frame",
+        "start",
+        "home",
+        "gcode",
+        "console",
+        "macro",
+        "pause",
+        "resume",
+        "stop",
+        "run",
+        "send",
+        "connect",
+        "fire",
+        "laser",
+        "machine",
+        "serial",
+        "port",
+        "job",
+        "preferences",
+        "settings",
+        "script",
+        "exec",
+        "shell",
+        "eval",
+    ];
+    const DESC_WORDS: &[&str] = &[
+        "jog", "gcode", "g-code", "console", "macro", "serial", "firmware", "grbl", "ruida",
+        "shell", "script", "execute",
+    ];
+    let mut c = Client::start(&[]).await;
+    for t in c.list_tools().await {
+        let name = t["name"].as_str().unwrap();
+        for token in name.split('_') {
+            assert!(
+                !NAME_WORDS.contains(&token),
+                "la herramienta {name} parece de máquina o de ejecución de código ('{token}')"
+            );
+        }
+        let desc = t["description"].as_str().unwrap().to_lowercase();
+        let words: Vec<&str> = desc
+            .split(|c: char| !(c.is_alphanumeric() || c == '-'))
+            .collect();
+        for w in DESC_WORDS {
+            assert!(
+                !words.contains(w),
+                "la descripción de {name} menciona '{w}'"
+            );
+        }
+    }
+}
+
+/// Un escenario que usa todas las herramientas con éxito y valida cada respuesta contra su
+/// `outputSchema`.
+#[tokio::test]
+async fn every_reply_matches_its_output_schema() {
+    let dir = TempDir::new("schema");
+    let mut c = Client::start(&[dir.path()]).await;
+    let schemas: HashMap<String, Value> = c
+        .list_tools()
+        .await
+        .into_iter()
+        .map(|t| {
+            (
+                t["name"].as_str().unwrap().to_string(),
+                t["outputSchema"].clone(),
+            )
+        })
+        .collect();
+
+    let mut covered = Vec::new();
+    let mut check = |name: &str, reply: &common::ToolReply| {
+        assert!(!reply.is_error(), "{name}: {}", reply.text());
+        let schema = &schemas[name];
+        let validator = jsonschema::validator_for(schema).expect("outputSchema válido");
+        if let Err(e) = validator.validate(reply.structured()) {
+            panic!(
+                "{name} no cumple su outputSchema: {e}\n{}",
+                reply.structured()
+            );
+        }
+        assert!(!reply.text().is_empty(), "{name} sin resumen en texto");
+        covered.push(name.to_string());
+    };
+
+    let r = c
+        .call("tlaku_open_document", json!({"bed_mm": [300, 200]}))
+        .await;
+    check("tlaku_open_document", &r);
+    let doc = r.structured()["doc_id"].as_str().unwrap().to_string();
+
+    let r = c.call("tlaku_doc_info", json!({"doc_id": doc})).await;
+    check("tlaku_doc_info", &r);
+
+    let r = c
+        .call(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "label": "base", "ops": [
+                {"op": "add_shape", "id": "base", "shape": "rounded_rect", "w_mm": 50, "h_mm": 30, "r_mm": 4},
+                {"op": "add_text", "id": "nombre", "text": "Ana", "size_mm": 8, "at": [25, 6], "align": "center", "layer": "Grabado"}
+            ]}),
+        )
+        .await;
+    check("tlaku_apply_ops", &r);
+
+    let r = c.call("tlaku_list_objects", json!({"doc_id": doc})).await;
+    check("tlaku_list_objects", &r);
+    let r = c
+        .call(
+            "tlaku_get_object",
+            json!({"doc_id": doc, "id": "base", "detail": "full"}),
+        )
+        .await;
+    check("tlaku_get_object", &r);
+
+    let r = c
+        .call(
+            "tlaku_set_layer",
+            json!({"doc_id": doc, "layer": "Corte", "speed_mm_min": 400, "power_pct": 80}),
+        )
+        .await;
+    check("tlaku_set_layer", &r);
+
+    let r = c.call("tlaku_list_part_generators", json!({})).await;
+    check("tlaku_list_part_generators", &r);
+    let r = c
+        .call(
+            "tlaku_list_part_generators",
+            json!({"generator": "box", "detail": "full"}),
+        )
+        .await;
+    check("tlaku_list_part_generators", &r);
+    let r = c
+        .call(
+            "tlaku_generate_part",
+            json!({"doc_id": doc, "generator": "box"}),
+        )
+        .await;
+    check("tlaku_generate_part", &r);
+
+    let r = c
+        .call(
+            "tlaku_list_fonts",
+            json!({"query": "hershey roman", "limit": 5}),
+        )
+        .await;
+    check("tlaku_list_fonts", &r);
+
+    let r = c.call("tlaku_render_view", json!({"doc_id": doc})).await;
+    check("tlaku_render_view", &r);
+    assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
+
+    let r = c
+        .call("tlaku_export", json!({"doc_id": doc, "path": "salida.svg"}))
+        .await;
+    check("tlaku_export", &r);
+    let r = c
+        .call(
+            "tlaku_save_as",
+            json!({"doc_id": doc, "path": "proyecto.tlaku"}),
+        )
+        .await;
+    check("tlaku_save_as", &r);
+
+    let r = c.call("tlaku_undo", json!({"doc_id": doc})).await;
+    check("tlaku_undo", &r);
+
+    let mut missing: Vec<&String> = schemas.keys().filter(|n| !covered.contains(n)).collect();
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "herramientas sin probar en el escenario: {missing:?}"
+    );
+}
+
+#[tokio::test]
+async fn classic_protocol_version_negotiates_and_works() {
+    let mut c = Client::connect(&[]).await;
+    let init = c
+        .request(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "viejo", "version": "0"}
+            }),
+        )
+        .await;
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18", "{init}");
+    assert!(
+        init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("millimeters")
+    );
+    c.notify("notifications/initialized", json!({})).await;
+    let doc = c.open_empty().await;
+    assert!(doc.starts_with("doc_"));
+}
+
+#[tokio::test]
+async fn stateless_2026_protocol_works_without_initialize() {
+    let mut c = Client::connect(&[]).await;
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "nuevo", "version": "0"},
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    let list = c.request("tools/list", json!({"_meta": meta})).await;
+    assert!(
+        list["result"]["tools"].as_array().unwrap().len() >= 13,
+        "{list}"
+    );
+    let call = c
+        .request(
+            "tools/call",
+            json!({"name": "tlaku_open_document", "arguments": {}, "_meta": meta}),
+        )
+        .await;
+    assert_eq!(call["result"]["isError"], false, "{call}");
+    assert!(call["result"]["structuredContent"]["doc_id"].is_string());
+}
+
+#[tokio::test]
+async fn bad_arguments_and_runtime_failures_are_is_error() {
+    let mut c = Client::start(&[]).await;
+    // Argumento inventado: rmcp lo rechaza al deserializar y lo devuelve como isError (el agente
+    // lo ve y puede corregirlo), nunca como error de protocolo.
+    let text = c
+        .err("tlaku_doc_info", json!({"doc_id": "x", "colour": 1}))
+        .await;
+    assert!(text.contains("colour"), "{text}");
+    // Documento que no existe: fallo de ejecución con isError y cómo corregirlo.
+    let text = c.err("tlaku_doc_info", json!({"doc_id": "doc_nada"})).await;
+    assert!(text.contains("tlaku_open_document"), "{text}");
+}

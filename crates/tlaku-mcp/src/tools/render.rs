@@ -1,0 +1,315 @@
+//! `tlaku_render_view`: una imagen pequeña del diseño, más su ruta en disco y las métricas.
+
+use super::{finish, reply};
+use crate::describe::{BBox, bbox_of, r3};
+use crate::error::{ToolError, ToolResult};
+use crate::fail;
+use crate::project::write_atomic;
+use crate::render::{RenderRequest, render};
+use crate::schema::schema_of;
+use crate::server::TlakuServer;
+use base64::Engine as _;
+use rmcp::ErrorData;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock, Resource};
+use rmcp::{tool, tool_router};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// PNG que se conservan en la carpeta temporal.
+const KEEP_RENDERS: usize = 30;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenderInput {
+    pub doc_id: String,
+    /// Show only these object or group ids (the view fits them). Default: everything visible.
+    pub ids: Option<Vec<String>>,
+    /// Zoom into this region `[x_min, y_min, x_max, y_max]` in mm. Default: fit the content
+    /// (or the selected ids) with a small margin.
+    pub region_mm: Option<[f64; 4]>,
+    /// Longest side of the image in pixels (default and maximum 1024 unless the server was
+    /// started with a higher --max-image-px).
+    pub max_px: Option<u32>,
+    /// Draw a light grid; its spacing is reported in grid_mm. Default true.
+    pub grid: Option<bool>,
+    /// Draw the outline of the bed (from the origin to bed_mm). Default false.
+    pub show_bed: Option<bool>,
+    /// Also save the PNG to this path inside an allowed folder. Default: a temporary folder.
+    pub save_to: Option<String>,
+    /// Replace save_to if it exists. Default false.
+    pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RenderedLayer {
+    pub name: String,
+    /// `#rrggbb`, the color the layer is drawn with.
+    pub color: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RenderOutput {
+    pub doc_id: String,
+    pub revision: u64,
+    /// Where the PNG was saved.
+    pub png_path: String,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub bytes: usize,
+    /// What the image shows, `[x_min, y_min, x_max, y_max]` in mm. A pixel (px, py) from the
+    /// top-left is at x = x_min + px / px_per_mm, y = y_max - py / px_per_mm.
+    pub view_mm: [f64; 4],
+    pub px_per_mm: f64,
+    /// Grid spacing in mm, if drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grid_mm: Option<f64>,
+    /// Objects drawn.
+    pub objects_visible: usize,
+    pub objects_total: usize,
+    /// Bounding box of the whole document in mm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doc_bbox_mm: Option<BBox>,
+    /// Layers present in the view with the colors they are drawn in.
+    pub layers: Vec<RenderedLayer>,
+}
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// `file:///ruta` con los caracteres especiales codificados.
+fn file_uri(path: &Path) -> String {
+    let s = path.to_string_lossy().replace('\\', "/");
+    let mut out = String::from("file://");
+    if !s.starts_with('/') {
+        out.push('/');
+    }
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~' | b':') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Deja como mucho `KEEP_RENDERS` archivos en la carpeta (borra los más viejos).
+fn prune(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            (p.extension().is_some_and(|x| x == "png"))
+                .then(|| e.metadata().ok()?.modified().ok().map(|m| (m, p)))
+                .flatten()
+        })
+        .collect();
+    if files.len() <= KEEP_RENDERS {
+        return;
+    }
+    files.sort();
+    for (_, p) in &files[..files.len() - KEEP_RENDERS] {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+fn view_of(b: tlaku_core::Bounds) -> [f64; 4] {
+    let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
+    let margin = (w.max(h) * 0.05).max(2.0);
+    let mut v = [
+        b.min.x - margin,
+        b.min.y - margin,
+        b.max.x + margin,
+        b.max.y + margin,
+    ];
+    // Un contenido plano (una línea) todavía necesita área para dibujarse.
+    if v[2] - v[0] < 1.0 {
+        v[0] -= 0.5;
+        v[2] += 0.5;
+    }
+    if v[3] - v[1] < 1.0 {
+        v[1] -= 0.5;
+        v[3] += 0.5;
+    }
+    v
+}
+
+#[tool_router(router = render_router, vis = "pub(crate)")]
+impl TlakuServer {
+    #[tool(
+        name = "tlaku_render_view",
+        description = "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of \
+the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and \
+an optional grid. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, \
+grid spacing, number of visible objects and the document box. Use it after edits to check the result.",
+        input_schema = schema_of::<RenderInput>(),
+        output_schema = schema_of::<RenderOutput>(),
+        annotations(
+            title = "Render a view",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn render_view(
+        &self,
+        Parameters(input): Parameters<RenderInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        finish(self.render_view_impl(&input))
+    }
+}
+
+impl TlakuServer {
+    fn render_view_impl(&self, input: &RenderInput) -> ToolResult<CallToolResult> {
+        let ceiling = self.shared.max_render_px;
+        let max_px = input.max_px.unwrap_or(ceiling.min(1024));
+        if !(32..=ceiling).contains(&max_px) {
+            fail!("max_px must be between 32 and {ceiling} (got {max_px}).");
+        }
+        let save_to = match &input.save_to {
+            Some(p) => Some(self.shared.allowed.resolve_write(
+                p,
+                &["png"],
+                input.overwrite.unwrap_or(false),
+            )?),
+            None => None,
+        };
+        self.with_doc(&input.doc_id, |d| {
+            let only: Option<HashSet<usize>> = match &input.ids {
+                Some(ids) => {
+                    let mut set = HashSet::new();
+                    for r in ids {
+                        let mut found = false;
+                        for (i, o) in d.doc.objects.iter().enumerate() {
+                            if o.id == *r || o.group.as_deref() == Some(r.as_str()) {
+                                set.insert(i);
+                                found = true;
+                            }
+                        }
+                        if !found {
+                            fail!("No object or group with id '{r}'. Use tlaku_list_objects to see the ids.");
+                        }
+                    }
+                    Some(set)
+                }
+                None => None,
+            };
+            let content_box = match &only {
+                Some(set) => set
+                    .iter()
+                    .filter_map(|i| d.doc.objects[*i].bounds())
+                    .reduce(tlaku_doc::union),
+                None => d.doc.bounds(),
+            };
+            let view = match input.region_mm {
+                Some(r) => {
+                    if r.iter().any(|v| !v.is_finite()) || r[2] <= r[0] || r[3] <= r[1] {
+                        fail!("region_mm must be [x_min, y_min, x_max, y_max] with max above min.");
+                    }
+                    r
+                }
+                None => match content_box {
+                    Some(b) => view_of(b),
+                    None => [0.0, 0.0, d.bed_mm[0], d.bed_mm[1]],
+                },
+            };
+            let rendered = render(&RenderRequest {
+                doc: &d.doc,
+                only: only.as_ref(),
+                view,
+                max_px,
+                grid: input.grid.unwrap_or(true),
+                bed_mm: input.show_bed.unwrap_or(false).then_some(d.bed_mm),
+            })?;
+            // Dónde queda el PNG.
+            let path = match save_to {
+                Some(p) => p,
+                None => {
+                    std::fs::create_dir_all(&self.shared.render_dir).map_err(|e| {
+                        ToolError::new(format!("Cannot create the temporary render folder: {e}"))
+                    })?;
+                    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+                    let p = self
+                        .shared
+                        .render_dir
+                        .join(format!("render-{}-r{}-{n}.png", d.id, d.revision));
+                    prune(&self.shared.render_dir);
+                    p
+                }
+            };
+            write_atomic(&path, &rendered.png)?;
+            let out = RenderOutput {
+                doc_id: d.id.clone(),
+                revision: d.revision,
+                png_path: path.display().to_string(),
+                width_px: rendered.width_px,
+                height_px: rendered.height_px,
+                bytes: rendered.png.len(),
+                view_mm: [r3(view[0]), r3(view[1]), r3(view[2]), r3(view[3])],
+                px_per_mm: rendered.px_per_mm,
+                grid_mm: rendered.grid_mm,
+                objects_visible: rendered.visible,
+                objects_total: d.doc.objects.len(),
+                doc_bbox_mm: d.doc.bounds().map(|b| bbox_of(&b)),
+                layers: rendered
+                    .layers
+                    .iter()
+                    .map(|(name, color)| RenderedLayer {
+                        name: name.clone(),
+                        color: color.clone(),
+                    })
+                    .collect(),
+            };
+            let text = format!(
+                "Rendered {} rev {}: {}x{} px ({} px/mm) showing [{}, {}, {}, {}] mm; {} of {} object(s) visible; \
+document box {}; grid {}; layers in view: {}. PNG saved at {}.",
+                out.doc_id,
+                out.revision,
+                out.width_px,
+                out.height_px,
+                out.px_per_mm,
+                out.view_mm[0],
+                out.view_mm[1],
+                out.view_mm[2],
+                out.view_mm[3],
+                out.objects_visible,
+                out.objects_total,
+                out.doc_bbox_mm
+                    .map_or("empty".to_string(), |b| format!("[{}, {}, {}, {}] mm", b[0], b[1], b[2], b[3])),
+                out.grid_mm.map_or("off".to_string(), |g| format!("every {g} mm")),
+                if out.layers.is_empty() {
+                    "none".to_string()
+                } else {
+                    out.layers
+                        .iter()
+                        .map(|l| format!("{} ({})", l.name, l.color))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+                out.png_path
+            );
+            let mut result = reply(text, &out)?;
+            result.content.push(ContentBlock::image(
+                base64::engine::general_purpose::STANDARD.encode(&rendered.png),
+                "image/png",
+            ));
+            result.content.push(ContentBlock::resource_link(
+                Resource::new(
+                    file_uri(&path),
+                    path.file_name()
+                        .map_or_else(|| "render.png".to_string(), |n| n.to_string_lossy().into_owned()),
+                )
+                .with_mime_type("image/png")
+                .with_size(rendered.png.len() as u64),
+            ));
+            Ok(result)
+        })
+    }
+}
