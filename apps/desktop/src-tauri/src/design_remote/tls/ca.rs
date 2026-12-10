@@ -123,6 +123,11 @@ impl RootCa {
         self.key.serialize_pem()
     }
 
+    /// Fin de la validez del certificado, leído de su DER (el que se guardó, no el de los parámetros).
+    pub fn not_after(&self) -> Option<OffsetDateTime> {
+        cert_not_after(&self.cert_der)
+    }
+
     /// Huella SHA-256 del certificado.
     pub fn fingerprint(&self) -> [u8; 32] {
         Sha256::digest(&self.cert_der).into()
@@ -285,6 +290,55 @@ fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
 pub(super) fn cert_has_public_key(cert_der: &[u8], key: &KeyPair) -> bool {
     let spki = key.subject_public_key_info();
     !spki.is_empty() && cert_der.windows(spki.len()).any(|w| w == spki.as_slice())
+}
+
+/// Lee un elemento DER: `(etiqueta, contenido, resto)`.
+fn der_next(buf: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, rest) = buf.split_first()?;
+    let (&first, rest) = rest.split_first()?;
+    let (len, rest) = if first < 0x80 {
+        (usize::from(first), rest)
+    } else {
+        let n = usize::from(first & 0x7f);
+        if n == 0 || n > 4 || rest.len() < n {
+            return None;
+        }
+        let len = rest[..n]
+            .iter()
+            .fold(0usize, |a, b| (a << 8) | usize::from(*b));
+        (len, &rest[n..])
+    };
+    (rest.len() >= len).then(|| (tag, &rest[..len], &rest[len..]))
+}
+
+/// `notAfter` de un certificado X.509 en DER (`UTCTime` o `GeneralizedTime`).
+pub(super) fn cert_not_after(cert_der: &[u8]) -> Option<OffsetDateTime> {
+    let (_, cert, _) = der_next(cert_der)?; // Certificate
+    let (_, mut tbs, _) = der_next(cert)?; // tbsCertificate
+    // [0] version (opcional), serie, algoritmo, emisor, validez.
+    let (tag, _, rest) = der_next(tbs)?;
+    tbs = if tag == 0xA0 { rest } else { tbs };
+    for _ in 0..3 {
+        tbs = der_next(tbs)?.2; // serie, algoritmo, emisor
+    }
+    let (_, validity, _) = der_next(tbs)?;
+    let after = der_next(validity)?.2; // se salta notBefore
+    let (tag, text, _) = der_next(after)?;
+    let text = std::str::from_utf8(text).ok()?.strip_suffix('Z')?;
+    let (year, rest) = match tag {
+        0x17 => {
+            let yy: i32 = text.get(..2)?.parse().ok()?;
+            (if yy >= 50 { 1900 + yy } else { 2000 + yy }, text.get(2..)?)
+        }
+        0x18 => (text.get(..4)?.parse().ok()?, text.get(4..)?),
+        _ => return None,
+    };
+    let field = |i: usize| -> Option<u8> { rest.get(i * 2..i * 2 + 2)?.parse().ok() };
+    let date =
+        time::Date::from_calendar_date(year, time::Month::try_from(field(0)?).ok()?, field(1)?)
+            .ok()?;
+    let clock = time::Time::from_hms(field(2)?, field(3)?, field(4)?).ok()?;
+    Some(date.with_time(clock).assume_utc())
 }
 
 /// Serie aleatoria de 128 bits, positiva y de 16 bytes.

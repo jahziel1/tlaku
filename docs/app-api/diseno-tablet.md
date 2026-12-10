@@ -17,7 +17,8 @@ Los llama el diálogo Ayuda > «Diseñar desde una tablet…». **No están en l
 | Comando | Argumentos | Devuelve |
 |---|---|---|
 | `design_remote_status` | — | `DesignRemoteStatus` |
-| `design_remote_configure` | `config: {enabled, ip}` | `DesignRemoteStatus` (enciende, apaga o mueve a otra IP; apagar o mover borra todas las sesiones) |
+| `design_remote_configure` | `config: {enabled, ip, tls?}` | `DesignRemoteStatus` (enciende, apaga o mueve a otra IP o de modo; apagar, mover o cambiar de modo borra todas las sesiones). `tls` es `true` (HTTPS, **por omisión**) o `false` (HTTP sin cifrar). Si no se puede cargar o crear la raíz, no arranca y `error` lo dice: no hay vuelta silenciosa a HTTP |
+| `design_remote_tls_regenerate` | — | `DesignRemoteStatus` (T3-2). Borra la raíz, crea otra, expulsa todas las sesiones y reinicia el servidor con la misma configuración; con el servidor apagado solo cambia la raíz. Falla (promesa rechazada con el texto) si no se pudo crear la raíz; en ese caso no cambia nada. Las tablets deben instalar la raíz nueva (`root_regenerated`) |
 | `design_remote_new_code` | — | `DesignRemoteStatus` con un código nuevo (el anterior deja de valer) |
 | `design_remote_kick` | `id` | `DesignRemoteStatus` (expulsa una tablet y libera su candado) |
 | `design_remote_reply` | `req: number`, `reply: {result?, error?: {code, message, data?}}` | — (la ventana principal contesta una petición de documento de la tablet; ver abajo) |
@@ -28,22 +29,39 @@ Los llama el diálogo Ayuda > «Diseñar desde una tablet…». **No están en l
 `editor` (la tablet con la conexión abierta, o `null` = libre), `sessions[]` (`id`, `label`, `ip`,
 `since_ms`, `editor`, `connected`), `error`, `addrs[]`.
 
+Desde T3-2 también: `tls` (modo de la última configuración; apagado, el que se usará al encender; `url` y
+`pair_url` salen con `https://` o `http://` según el modo), `root_fingerprint` (SHA-256 de la raíz, `AB:CD:…`),
+`root_not_after` (fin de su validez, ms desde 1970) y `root_regenerated` (la raíz es nueva: se regeneró o la
+guardada faltaba o no servía; dura hasta apagar el servidor). Los tres últimos solo con el servidor encendido
+en HTTPS (`null`/`false` si no). La raíz vive en `<app_local_data_dir>/design_remote/tls/`. Los campos de la
+instalación en la tablet (`setup_url`, `setup_qr_svg`) llegan en T3-3.
+
 ## HTTP
 
 | Ruta | Auth | Qué hace |
 |---|---|---|
 | `GET /`, `GET /<archivo>` | no | La interfaz embebida (`asset_resolver`). 404 si el archivo no existe |
-| `POST /design/pair` | código | `{"code": "<hex>"}` → cookie `tlaku_design` (`HttpOnly`, `SameSite=Strict`) y `{ok, protocol, session}`. 401 `bad_code`; 429 `locked` con `Retry-After`. Exige `X-Requested-With` |
+| `GET /diag.html` | no | Página de diagnóstico de la interfaz (estática, sin sesión; la única otra página `.html` que se sirve) |
+| `POST /design/pair` | código | `{"code": "<hex>"}` → cookie `tlaku_design` (`HttpOnly`, `SameSite=Strict`; en HTTPS `__Host-tlaku_design` con `Secure`) y `{ok, protocol, session}`. 401 `bad_code`; 429 `locked` con `Retry-After`. Exige `X-Requested-With` |
 | `GET /design/ws` | cookie | Abre el canal de edición (WebSocket) |
 
-Todas pasan por los filtros de `remote/` (par local, `Host` IP, `Origin` propio). Cabeceras y CSP en
+Todas pasan por los filtros de red (par local, `Host` IP, `Origin` propio). Cabeceras y CSP en
 la sección 2 del diseño.
+
+### HTTPS (T3-2)
+
+Con `tls: true` el mismo puerto habla TLS 1.2 y 1.3 con ALPN solo `http/1.1` (`axum-server` + `rustls`).
+Cambia: el `Origin` válido es solo `https://<host>`; la CSP usa `connect-src 'self' wss://<host>`; la cookie es
+`__Host-tlaku_design` con `Secure`, `Path=/` y sin `Domain`. `.webmanifest` sale como
+`application/manifest+json` y `sw.js` como `text/javascript` con `Cache-Control: no-cache`. La hoja del servidor
+(30 días, por IP) se renueva sola, en caliente y sin cortar conexiones. Código: `design_remote/tls/serve.rs`.
 
 ## WebSocket (protocolo v1)
 
 Cliente a servidor: `{"id": n, "cmd": "<comando>", "args": {…}}`. Servidor a cliente:
 `{"id", "ok": true, "result"}` o `{"id", "ok": false, "error": {"code", "message"}}`, y eventos
-`hello`, `unauthorized` (cierre 4401), `busy` (cierre 4409) y `closed`. Tabla completa en la sección 3
+`hello` (incluye `build`: versión y commit corto de la app, `0.1.4-ab12cd3`, la misma fórmula que
+`__TLAKU_BUILD__` de la interfaz), `unauthorized` (cierre 4401), `busy` (cierre 4409) y `closed`. Tabla completa en la sección 3
 del diseño.
 
 Comandos permitidos (lista cerrada; el resto responde `forbidden`): `freehand_fit`, `geometry_op`,

@@ -233,6 +233,7 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             remote::remote_start_result,
             design_remote::design_remote_status,
             design_remote::design_remote_configure,
+            design_remote::design_remote_tls_regenerate,
             design_remote::design_remote_new_code,
             design_remote::design_remote_kick,
             design_remote::design_remote_reply,

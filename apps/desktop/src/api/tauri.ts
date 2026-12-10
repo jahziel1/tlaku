@@ -49,6 +49,7 @@ export function createTauriApi(): LaserApi {
     designRemoteStatus: () => call('designRemoteStatus'),
     designRemoteNewCode: () => call('designRemoteNewCode'),
     designRemoteKick: (a) => call('designRemoteKick', a),
+    designRemoteTlsRegenerate: () => call('designRemoteTlsRegenerate'),
     designRemoteReply: (a) => call('designRemoteReply', a),
     designRemoteDocumentChanged: (a) => call('designRemoteDocumentChanged', a),
     connect: (a) => call('connect', a),

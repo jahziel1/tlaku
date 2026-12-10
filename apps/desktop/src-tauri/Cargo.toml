@@ -49,7 +49,7 @@ base64 = "0.23"
 # proyecto. Mismas versiones y funciones que ya trae el actualizador (reqwest 0.13 con rustls y `ring`,
 # raíces del sistema), así que no suma dependencias nuevas al árbol; `deny.toml` ya las admite.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Historial de versiones: cada versión se guarda comprimida con gzip (MIT o Apache-2.0; ya la usa tlaku-export).
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
@@ -74,6 +74,9 @@ interprocess = "2"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 sha2 = "0.11"
 time = "0.3"
+# Servidor HTTPS de la tablet (`design_remote/server.rs`, T3-2): acepta conexiones TLS de `rustls` y las
+# entrega a `axum` (MIT; `tls-rustls-ring` usa el mismo proveedor `ring` que ya tenemos, no `aws-lc-rs`).
+axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-ring"] }
 
 # Actualizaciones automáticas (ver docs/publicar.md). Sin `pubkey` ni endpoints en tauri.conf.json el
 # actualizador no se registra y la interfaz avisa que no está configurado. Ambos son MIT o Apache-2.0.

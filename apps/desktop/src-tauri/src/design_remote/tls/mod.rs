@@ -8,9 +8,11 @@
 //! - [`ca`]: la raíz, las restricciones, las hojas y la huella. Puro: el tiempo entra como parámetro.
 //! - [`store`]: guardar, cargar y regenerar la raíz en una carpeta que recibe quien llama.
 //!
-//! El servidor TLS que las usa es la etapa T3-2; hasta entonces nada de esto se llama desde fuera.
+//! - [`serve`]: lo que el servidor HTTPS usa de ellas (T3-2): hoja intercambiable en caliente,
+//!   configuración de `rustls`, renovación y cuenta de apretones rechazados.
 
 pub mod ca;
+pub mod serve;
 pub mod store;
 
 #[cfg(test)]
