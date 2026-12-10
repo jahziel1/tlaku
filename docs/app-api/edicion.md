@@ -39,6 +39,7 @@ interface TextObject {                // ObjectKind "text"
 | `geometry_op` | `{ op: "union" \| "difference" \| "intersection" \| "xor" \| "weld" \| "offset", objects: DesignObject[], distance?: number, join?: "round" \| "miter" \| "bevel" }` | `DesignObject[]` (resultado en coordenadas de documento, transform identidad) |
 | `shape_op` | `{ op: "trim" \| "break_apart" \| "optimize" \| "fillet" \| "cut_shapes" \| "resize_slots", objects: DesignObject[], params?: ShapeParams }` | `{ objects: DesignObject[], stats: ShapeStats }` (misma convención de resultado que `join`/`close`/`dedupe`) |
 | `freehand_fit` | `{ points: [number, number][], neighbors: DesignObject[], options: { tolerance: number, close_tolerance?: number, join_tolerance?: number, snap_angles?: boolean } }` | `FreehandFit \| null`: `{ path: BezPath, closed: boolean, joined_start: boolean, joined_end: boolean, nodes: number }`; `null` si el trazo es un punto (menos de 2 puntos distintos o un recorrido menor que dos tolerancias) |
+| `recognize_shape` | `{ points: [number, number][], options?: { max_rel_error?: number } }` | `RecognizedShape \| null`: `{ kind: 'line' \| 'circle' \| 'ellipse' \| 'rect' \| 'polygon', error_mm, rel_error, center: [x, y], rx, ry, rotation_deg, vertices: [x, y][], closed }`; `null` si el trazo es demasiado corto (menos de 8 puntos o diagonal menor de 2 mm) o ninguna forma queda bajo `max_rel_error` (0,06 por omisión). Cálculo puro; entra en la lista blanca de la tablet |
 | `review_design` | `{ doc: Document, bed: [number, number], options?: ReviewOptions }` | `Finding[]` (lo grave primero; solo lee, no cambia nada) |
 | `list_generators` | | `GeneratorInfo[]`: `{ id: 'box' \| 'hinge' \| 'fit_test' \| 'joints' \| 'rounded_box', params: ParamSpec[], defaults: { [clave]: unknown } }` (formulario de cada generador de piezas y sus valores de fábrica; ver abajo) |
 | `generate_part` | `{ generator: string, params: { [clave]: unknown }, max_width_mm?: number \| null, gap_mm?: number \| null }` (snake_case: lleva `rename_all`) | `GenerateResult`: `{ parts: PlacedPart[], warnings: string[], width: number, height: number, error: { field: string \| null, message: string } \| null }` |
@@ -246,6 +247,23 @@ historial (herramienta «Dibujo a mano», atajo `D`).
   su `transform`. Con `join_tolerance` en 0 se ignoran (la interfaz manda lista vacía).
 - **Resultado**: un solo subtrayecto de rectas y cúbicas de Bézier, con las esquinas del trazo como
   nodos y `Close` si se cerró. Un trazo que es un punto devuelve `null` y no hay nada que agregar.
+
+### Reconocer formas (`recognize_shape`)
+
+Dado el trazo de un lápiz que se sostiene quieto al final, devuelve la forma limpia que quiso dibujar. El
+cálculo es `tlaku_geom::recognize_shape` (algoritmo, umbrales y límites en
+[../diseno-tablet-t4.md](../diseno-tablet-t4.md)).
+
+- **`points`**: igual que en `freehand_fit` (mm de documento, Y hacia arriba). **`options.max_rel_error`**:
+  el error RMS de los puntos a la forma, dividido entre la diagonal de la caja del trazo, por encima del cual
+  no se reconoce nada.
+- **Resultado**: `kind` es `line`, `circle`, `ellipse`, `rect` o `polygon`. `center`: centro (circle, ellipse,
+  rect) o centroide de los vértices (line, polygon). `rx`, `ry`: radio (circle, `rx = ry`), semiejes
+  (ellipse, `rx` el mayor) o semilados del rectángulo a lo largo del eje girado y del perpendicular (0 en line
+  y polygon). `rotation_deg`: giro antihorario del eje de `rx`; en ellipse va en [0, 180) y en rect en [0, 90).
+  `vertices`: los 2 extremos (line), las 4 esquinas (rect) o los 3 a 8 vértices antihorarios (polygon); vacío
+  en circle y ellipse. `closed`: false solo en line.
+- Un trazo abierto (el final a más del 15 % de la diagonal del inicio) solo puede ser `line` o `null`.
 
 ### Acomodo, varias hojas y retazos (`nest_start`, `nest_poll`, `nest_cancel`, `load_remnants`, `save_remnants`)
 

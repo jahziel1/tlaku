@@ -39,6 +39,7 @@ use tlaku_i18n::tr;
 /// Comandos de Tauri que puede llamar un cliente de diseño. Cerrada: ver la nota del módulo.
 pub const ALLOWED: &[&str] = &[
     "freehand_fit",
+    "recognize_shape",
     "geometry_op",
     "shape_op",
     "warp_objects",
@@ -136,6 +137,13 @@ struct FreehandArgs {
     #[serde(default)]
     neighbors: Vec<DesignObject>,
     options: edit::freehand::FreehandFitOptions,
+}
+
+#[derive(Deserialize)]
+struct RecognizeArgs {
+    points: Vec<[f64; 2]>,
+    #[serde(default)]
+    options: Option<edit::recognize::RecognizeShapeOptions>,
 }
 
 #[derive(Deserialize)]
@@ -238,6 +246,12 @@ pub async fn dispatch(cmd: &str, args: Value) -> Result<Value, CmdError> {
         "freehand_fit" => {
             call(cmd, args, |a: FreehandArgs| {
                 edit::freehand::freehand_fit(a.points, a.neighbors, a.options)
+            })
+            .await
+        }
+        "recognize_shape" => {
+            call(cmd, args, |a: RecognizeArgs| {
+                edit::recognize::recognize_shape(a.points, a.options)
             })
             .await
         }
@@ -374,6 +388,7 @@ pub(crate) mod tests {
             ALLOWED,
             [
                 "freehand_fit",
+                "recognize_shape",
                 "geometry_op",
                 "shape_op",
                 "warp_objects",
@@ -609,6 +624,24 @@ pub(crate) mod tests {
         ))
         .unwrap();
         assert!(out.get("path").is_some(), "{out}");
+        let circle: Vec<[f64; 2]> = (0..80)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 80.0;
+                [30.0 + 12.0 * a.cos(), 20.0 + 12.0 * a.sin()]
+            })
+            .collect();
+        let out = block_on(dispatch("recognize_shape", json!({ "points": circle }))).unwrap();
+        assert_eq!(out["kind"], "circle", "{out}");
+        let out = block_on(dispatch(
+            "recognize_shape",
+            json!({ "points": circle, "options": { "max_rel_error": 0.000001 } }),
+        ))
+        .unwrap();
+        assert!(out.is_null(), "{out}");
+        let out = block_on(dispatch("recognize_shape", json!({ "points": [[0, 0]] }))).unwrap();
+        assert!(out.is_null());
+        let out = block_on(dispatch("recognize_shape", json!({ "puntos": [] }))).unwrap_err();
+        assert_eq!(out.code, "bad_args");
         let out = block_on(dispatch(
             "generate_part",
             json!({ "generator": "no_existe", "params": {} }),
