@@ -150,7 +150,7 @@ Raíz (`rcgen`, `IsCa::Ca(BasicConstraints::Constrained(0))`, `KeyCertSign` y `C
 Hoja (se firma con la raíz, `rcgen::CertificateParams::signed_by`):
 
 - **SAN: solo `iPAddress`**, con todas las IP privadas de la PC en ese momento (`net::local_addrs()`), y
-  `CN = "Tlaku"` (nunca una IP ni un nombre de host: algunos verificadores tratan el CN como nombre).
+  `CN = "Tlaku design server"` (con espacios, nunca una IP ni algo con forma de host: LibreSSL compara un CN con forma de host contra las restricciones `dNSName` y rechazaba «Tlaku» a secas).
 - ECDSA P-256 nueva en cada generación; `KeyUsage = digitalSignature` (obligatorio en iOS 18.4 para ECDHE) y
   `ExtendedKeyUsage = serverAuth`; no es CA.
 - **Validez 30 días**, con `notBefore` un día atrás (relojes de tablets mal puestos). Con 31 días totales queda

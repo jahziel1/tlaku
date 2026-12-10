@@ -244,7 +244,11 @@ fn leaf_has_only_ip_san_cn_tlaku_and_server_auth() {
     let root = RootCa::generate(PC, now).unwrap();
     let leaf = root.issue_leaf(&[ip("192.168.1.20")], now).unwrap();
     let der = &leaf.cert_der;
-    assert!(contains(der, b"Tlaku"));
+    assert!(contains(der, super::ca::LEAF_CN.as_bytes()));
+    assert!(
+        super::ca::LEAF_CN.contains(' '),
+        "el CN no debe parecer un nombre de host"
+    );
     // SAN (2.5.29.17): una sola IP de 4 bytes ([7]) y ningún dNSName ([2]).
     assert!(contains(der, &[0x06, 0x03, 0x55, 0x1D, 0x11]));
     assert!(contains(der, &[0x30, 0x06, 0x87, 0x04, 192, 168, 1, 20]));

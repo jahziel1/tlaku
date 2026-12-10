@@ -28,6 +28,8 @@ use time::{Duration, OffsetDateTime};
 
 /// Vigencia de la raíz, en días (5 años; renovar obliga a reinstalar en la tablet).
 pub const ROOT_VALID_DAYS: i64 = 5 * 365;
+/// Nombre común de la hoja: con espacios para que ningún verificador lo tome por un nombre de host.
+pub(crate) const LEAF_CN: &str = "Tlaku design server";
 /// Vigencia de una hoja, en días, sin contar el margen hacia atrás.
 pub const LEAF_VALID_DAYS: i64 = 30;
 /// Cuánto se adelanta el `notBefore` de las hojas (tablets con el reloj atrasado).
@@ -161,9 +163,11 @@ impl RootCa {
         }
         let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)?;
         let mut params = CertificateParams::default();
-        // CN fijo: nunca una IP ni un nombre de host (algunos verificadores tratan el CN como nombre).
+        // CN fijo que no parece un nombre de host (lleva espacios). Algunos verificadores (LibreSSL, el
+        // `curl` de macOS) comparan un CN con forma de host contra las restricciones `dNSName` de la raíz,
+        // y «Tlaku» a secas fallaba contra `tlaku.invalid` aunque la conexión fuera por IP.
         let mut dn = DistinguishedName::new();
-        dn.push(DnType::CommonName, "Tlaku");
+        dn.push(DnType::CommonName, LEAF_CN);
         params.distinguished_name = dn;
         params.subject_alt_names = sans;
         params.not_before = now - Duration::days(LEAF_BACKDATE_DAYS);

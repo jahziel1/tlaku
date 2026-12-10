@@ -28,13 +28,19 @@ impl Assets for FakeAssets {
             "assets/app-1.js" => (b"console.log(1)".to_vec(), "text/javascript"),
             "favicon.svg" => (b"<svg/>".to_vec(), "image/svg+xml"),
             "diag.html" => (b"<!doctype html><title>Diag</title>".to_vec(), "text/html"),
-            // Tipos «equivocados» a propósito: el servidor debe fijar los suyos (T3-2).
-            "manifest.webmanifest" => (br#"{"name":"Tlaku"}"#.to_vec(), "application/octet-stream"),
+            // Tipos «equivocados» a propósito: el servidor debe fijar los suyos (T3-2). El de Tauri
+            // real no conoce `.webmanifest` y lo da como `text/html` (visto en la app compilada).
+            "manifest.webmanifest" => (br#"{"name":"Tlaku"}"#.to_vec(), "text/html"),
             "sw.js" => (
                 b"self.addEventListener('fetch',()=>{})".to_vec(),
                 "application/javascript",
             ),
             "icons/icon-192.png" => (b"\x89PNG".to_vec(), "image/png"),
+            // Como Tauri: los bytes de `index.html`, con el tipo adivinado por la ruta pedida.
+            _ if path.ends_with(".js") => (
+                b"<!doctype html><title>Tlaku</title>".to_vec(),
+                "text/javascript",
+            ),
             _ => (b"<!doctype html><title>Tlaku</title>".to_vec(), "text/html"),
         };
         Some(Asset {

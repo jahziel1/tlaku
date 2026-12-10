@@ -273,9 +273,17 @@ fn serve_asset(sh: &Shared, path: &str) -> Response {
     let has_ext = key.rsplit('/').next().is_some_and(|f| f.contains('.'));
     let found = sh.assets.get(key).filter(|a| {
         // El motor de archivos de Tauri cae en `index.html` para rutas que no existen: un script
-        // o una fuente que falta no debe responder con la página.
-        // `diag.html` (página de diagnóstico, T3-6) es la única otra página real: estática, sin sesión.
-        matches!(key, "index.html" | "diag.html") || !has_ext || !a.mime.starts_with("text/html")
+        // o una fuente que falta no debe responder con la página. Se reconoce porque devuelve los
+        // mismos bytes que `index.html`. El tipo no sirve para saberlo (visto en la app compilada):
+        // Tauri lo adivina por la ruta pedida (`text/javascript` para un `.js` que falta) y da
+        // `text/html` a extensiones que no conoce, como `.webmanifest`. `diag.html` (T3-6) es la otra
+        // página real; las rutas sin extensión son de la app y sí reciben la página.
+        if matches!(key, "index.html" | "diag.html") || !has_ext {
+            return true;
+        }
+        sh.assets
+            .get("index.html")
+            .is_none_or(|index| index.bytes != a.bytes)
     });
     match found {
         Some(a) => {
