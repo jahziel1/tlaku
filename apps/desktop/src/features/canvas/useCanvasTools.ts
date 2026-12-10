@@ -405,6 +405,12 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
     // Mientras hay una polilínea, Enter la termina y Retroceso quita el último punto, sin importar
     // dónde esté el foco. Va en fase de captura para anticiparse al comando "Eliminar".
     const onKeyCapture = (e: KeyboardEvent) => {
+      // Esc con una forma reconocida a la vista: vuelve a la tinta (y no cancela el trazo ni cambia de herramienta).
+      if (e.key === 'Escape' && freehandTool.revertShape()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!state.poly || isEditableTarget(e.target)) return;
       if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();

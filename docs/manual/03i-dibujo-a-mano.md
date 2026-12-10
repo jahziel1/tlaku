@@ -19,7 +19,7 @@ Un toque sin arrastrar, o un trazo diminuto, no crea nada.
 
 ## Opciones de la barra
 
-La barra que aparece sobre el lienzo tiene cuatro botones de dos estados:
+La barra que aparece sobre el lienzo tiene cinco botones de dos estados:
 
 | Opción | Qué hace |
 |---|---|
@@ -27,6 +27,17 @@ La barra que aparece sobre el lienzo tiene cuatro botones de dos estados:
 | **Unir a extremos cercanos** | Si el inicio o el final queda a menos de unos 10 píxeles del extremo de otro camino **abierto** de la misma capa, el extremo se pega exactamente a él. El otro objeto no se toca; después puedes fundirlos con **Unir** (en el menú Organizar). |
 | **Ángulos de 0, 45 y 90°** | Endereza un trazo casi recto (a menos de 6° de esos ángulos) para que quede exacto. Solo actúa sobre trazos que son una sola recta. |
 | **Dibujar con el dedo** | Por omisión el dedo no dibuja (ver abajo). Con esta opción también deja trazos. |
+| **Reconocer formas al sostener** (encendida de fábrica) | Ver «Sostener para reconocer formas», abajo. |
+
+## Sostener para reconocer formas
+
+Si, **sin soltar, dejas quieto el lápiz o el ratón medio segundo** (se tolera un temblor de unos 4 píxeles), el motor busca la forma de lo que trazaste. Si encuentra un **círculo**, una **elipse**, un **rectángulo** (girado o enderezado si estaba a menos de 4° de recto), una **línea** o un **polígono** de 3 a 8 lados, la tinta se reemplaza por la forma limpia como vista previa. Entonces:
+
+- **Mover** sin soltar cambia el tamaño desde el centro (círculo, elipse, rectángulo y polígono) o mueve el extremo más cercano (línea).
+- **Soltar** crea la forma: círculo, elipse y rectángulo salen como formas con sus campos editables en las propiedades de forma; la línea y el polígono, como caminos. Es **un solo paso de historial**, «Forma reconocida: <tipo>».
+- **`Esc`** con la forma a la vista vuelve a la tinta, y ese trazo ya no intenta reconocer: al soltar queda el trazo ajustado de siempre.
+
+Si no hay forma que se parezca lo bastante, la tinta sigue como estaba. Se apaga con el botón **Reconocer formas al sostener** de la barra; la elección se recuerda. El cálculo lo hace el motor (`recognize_shape`).
 
 ## Lápiz, dedos y ratón
 
@@ -39,7 +50,7 @@ La barra que aparece sobre el lienzo tiene cuatro botones de dos estados:
 
 ## Lo que falta o es distinto
 
-- **No reconoce formas** (círculo, rectángulo, línea) al sostener el lápiz, ni ajusta a la cuadrícula: es el trazo ajustado, nada más. Para formas exactas usa las herramientas de formas.
+- **No ajusta a la cuadrícula**: el trazo ajustado no se pega a ella. Las formas reconocidas al sostener tampoco (ver arriba).
 - **Probado con eventos sintéticos y con el ratón**; todavía **no con una Wacom, una Surface ni un iPad reales**. Si lo pruebas con alguno, cuenta qué tal fue.
 - Los eventos fusionados del lápiz (`getCoalescedEvents`) se usan cuando el navegador los ofrece; en conexiones no seguras los trazos pueden llegar con menos puntos.
 - Es una herramienta del escritorio: editar desde una tableta por la red local es un trabajo futuro.

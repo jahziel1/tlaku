@@ -144,14 +144,15 @@ describe('Barra del Dibujo a mano y atajo', () => {
     useStore.setState({ activeTool: 'freehand' });
     const m = await mount(<FreehandBar />);
     const buttons = [...m.host.querySelectorAll('button')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['Cerrar solo', 'Unir a extremos cercanos', 'Ángulos de 0, 45 y 90°', 'Dibujar con el dedo']);
-    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['Cerrar solo', 'Unir a extremos cercanos', 'Ángulos de 0, 45 y 90°', 'Dibujar con el dedo', 'Reconocer formas al sostener']);
+    expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'true']);
     await click(buttons[1]!);
     await click(buttons[3]!);
     await click(buttons[0]!);
+    await click(buttons[4]!);
     const st = useFreehandTool.getState();
-    expect([st.autoClose, st.joinNear, st.snapAngles, st.fingerDraws]).toEqual([false, true, false, true]);
-    expect([...m.host.querySelectorAll('button')].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'true']);
+    expect([st.autoClose, st.joinNear, st.snapAngles, st.fingerDraws, st.recognizeShapes]).toEqual([false, true, false, true, false]);
+    expect([...m.host.querySelectorAll('button')].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'true', 'false']);
   });
 
   it('la tecla D activa la herramienta y no choca con ningún otro comando', () => {

@@ -1,17 +1,18 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { t } from '@/i18n';
 import { fmt } from '@/lib/platform';
 import { formatLength, MM_PER_INCH, type LengthUnit } from '@/lib/units';
 import { usePref, useStore } from '@/store';
 import { useInteraction, type Measurement } from './interaction';
 import { measureBetween, measureShape, type ShapeInfo } from './measure';
+import { ScaleToMeasure } from './ScaleToMeasure';
 
 /** Longitud en la unidad elegida en preferencias (3 decimales en mm, 4 en pulgadas). */
 const len = (v: number, unit: LengthUnit) => formatLength(v, unit, { digits: unit === 'in' ? 4 : 3 });
 const area = (v: number, unit: LengthUnit) => (unit === 'in' ? `${fmt(v / (MM_PER_INCH * MM_PER_INCH), 4)} in²` : `${fmt(v, 3)} mm²`);
 
 /** Lo que muestra el panel: la medición y, si se hizo clic en una forma, sus datos. */
-export function MeasureView({ measure, info, unit = 'mm' }: { measure: Measurement | null; info: ShapeInfo | null; unit?: LengthUnit }) {
+export function MeasureView({ measure, info, unit = 'mm', scale }: { measure: Measurement | null; info: ShapeInfo | null; unit?: LengthUnit; scale?: ReactNode }) {
   if (!measure) {
     return (
       <div className="measure-readout" role="status">
@@ -51,6 +52,7 @@ export function MeasureView({ measure, info, unit = 'mm' }: { measure: Measureme
           <dd className="num">{v}</dd>
         </div>
       ))}
+      {scale && !measure.objectId && <div className="measure-readout__actions">{scale}</div>}
     </dl>
   );
 }
@@ -64,5 +66,5 @@ export function MeasureReadout() {
   const obj = useMemo(() => (measure?.objectId ? objects.find((o) => o.id === measure.objectId) : undefined), [measure, objects]);
   const info = useMemo(() => (obj ? measureShape(obj) : null), [obj]);
   if (tool !== 'measure') return null;
-  return <MeasureView measure={measure} info={info} unit={unit} />;
+  return <MeasureView measure={measure} info={info} unit={unit} scale={<ScaleToMeasure unit={unit} />} />;
 }
