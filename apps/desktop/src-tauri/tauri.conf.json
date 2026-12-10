@@ -58,6 +58,17 @@
       "appimage"
     ],
     "category": "GraphicsAndDesign",
+    "fileAssociations": [
+      {
+        "ext": [
+          "tlaku"
+        ],
+        "name": "Tlaku project",
+        "description": "Tlaku project",
+        "mimeType": "application/x-tlaku",
+        "role": "Editor"
+      }
+    ],
     "publisher": "tlaku contributors",
     "copyright": "© 2026 tlaku contributors",
     "license": "MIT",

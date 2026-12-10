@@ -1,6 +1,78 @@
 [
   {
     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Tlaku app status"
+    },
+    "description": "Is the Tlaku desktop app open with its live connection on, and which tabs does it have? Returns each tab's id, name, file, revision, whether it is the active one and whether a running task blocks it. Use it first to choose between live mode (tlaku_open_document with app: true edits the design the user is looking at) and file mode. It does not fail when the app is closed: live is false and note says what to do.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "tlaku_app_status",
+    "outputSchema": {
+      "properties": {
+        "live": {
+          "description": "Tlaku is open and its live connection is on.",
+          "type": "boolean"
+        },
+        "note": {
+          "description": "Why it is not live, and what to do (absent when live).",
+          "type": "string"
+        },
+        "tabs": {
+          "description": "Open tabs of the app (empty when not live).",
+          "items": {
+            "properties": {
+              "active": {
+                "description": "The tab the user is looking at.",
+                "type": "boolean"
+              },
+              "job_running": {
+                "description": "A job is running from this tab: it cannot be changed until it ends.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "description": "File of the tab, if it was saved or opened from one.",
+                "type": "string"
+              },
+              "revision": {
+                "description": "Revision of the tab in the app; it goes up with every change (also the user's).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "tab_id": {
+                "description": "Tab id: pass it as tab_id to tlaku_open_document (app: true).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tab_id",
+              "name",
+              "revision",
+              "active",
+              "job_running"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "live",
+        "tabs"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": false,
@@ -1170,6 +1242,30 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "linked": {
+          "description": "The app tab this document follows (live mode only).",
+          "properties": {
+            "app_revision": {
+              "description": "Revision of the tab in the app after the last exchange (not the same number as the\ndocument's own `revision`).",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tab_id": {
+              "description": "Tab id in the Tlaku app.",
+              "type": "string"
+            },
+            "tab_name": {
+              "description": "Tab name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "tab_id",
+            "tab_name",
+            "app_revision"
+          ],
+          "type": "object"
         },
         "object_count": {
           "minimum": 0,
@@ -2413,10 +2509,14 @@
       "readOnlyHint": false,
       "title": "Open or create a document"
     },
-    "description": "Open a design document and get its doc_id, or create an empty one. Opens a .tlaku project or imports an .svg, .dxf, .pdf, .ai or .lbrn file from an allowed folder; with no path it creates an empty document with a cut layer and an engrave layer. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
+    "description": "Open a design document and get its doc_id, or create an empty one. Opens a .tlaku project or imports an .svg, .dxf, .pdf, .ai or .lbrn file from an allowed folder; with no path it creates an empty document with a cut layer and an engrave layer. With app: true it loads the design of a tab of the running Tlaku app (live mode; see tlaku_app_status) and links the document to that tab: the edits you make are applied there too. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "app": {
+          "description": "Live mode: open the design of a tab of the running Tlaku app instead of a file (do not\ncombine with path). The document is linked to that tab: every batch you apply is also\nsent to the app as one undoable step, and a conflict (the user changed the design) is\nreported instead of overwriting. Check tlaku_app_status first. Default false.",
+          "type": "boolean"
+        },
         "bed_mm": {
           "description": "Bed size `[width, height]` in mm. Default `[400, 400]`. It frames the render and tells you\nwhat does not fit; it is not stored in the file.",
           "items": {
@@ -2428,6 +2528,10 @@
         },
         "path": {
           "description": "File to open, inside an allowed folder: `.tlaku` project, or an `.svg`, `.dxf`, `.pdf`,\n`.ai` or `.lbrn`/`.lbrn2` drawing to import. Omit it to create an empty document with\ntwo layers (cut and engrave).",
+          "type": "string"
+        },
+        "tab_id": {
+          "description": "With app: id of the tab to open (from tlaku_app_status). Default: the active tab.",
           "type": "string"
         }
       },
@@ -2516,6 +2620,30 @@
           },
           "type": "array"
         },
+        "linked": {
+          "description": "The app tab this document follows (live mode only).",
+          "properties": {
+            "app_revision": {
+              "description": "Revision of the tab in the app after the last exchange (not the same number as the\ndocument's own `revision`).",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tab_id": {
+              "description": "Tab id in the Tlaku app.",
+              "type": "string"
+            },
+            "tab_name": {
+              "description": "Tab name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "tab_id",
+            "tab_name",
+            "app_revision"
+          ],
+          "type": "object"
+        },
         "object_count": {
           "minimum": 0,
           "type": "integer"
@@ -2530,7 +2658,7 @@
           "type": "integer"
         },
         "source": {
-          "description": "`new` (empty document), `tlaku` (project file) or `import` (SVG, DXF, PDF, LBRN).",
+          "description": "`new` (empty document), `tlaku` (project file), `import` (SVG, DXF, PDF, LBRN) or `app`\n(a tab of the running Tlaku app).",
           "type": "string"
         },
         "warnings": {
@@ -2548,6 +2676,65 @@
         "object_count",
         "layers",
         "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Open a design in the Tlaku app"
+    },
+    "description": "Show a design in the open Tlaku app and bring its window to the front, so the user can look at it. With doc_id: if that document is live (opened with app: true) it is already in a tab, so it only focuses the window; otherwise it saves the document as a .tlaku file (inside an allowed folder; it uses save_as, or the document's own file, or a new file in the first allowed folder) and opens that file in a new tab. With path: opens a file from an allowed folder. A document opened this way is a separate copy in the app: to keep editing live, open that tab with tlaku_open_document (app: true, tab_id). Fails with a clear message if the app is not open or its live connection is off.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "description": "A document from tlaku_open_document to show in the app. It is saved first if it has\nunsaved changes. Give doc_id OR path.",
+          "type": "string"
+        },
+        "path": {
+          "description": "A file inside an allowed folder to open in a new tab (.tlaku, .svg, .dxf, .pdf, .ai,\n.lbrn). Give doc_id OR path.",
+          "type": "string"
+        },
+        "save_as": {
+          "description": "Only with doc_id, when the document was never saved: the .tlaku file to save it to, inside\nan allowed folder. Default: a new file in the first allowed folder.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tlaku_open_in_app",
+    "outputSchema": {
+      "properties": {
+        "focused": {
+          "description": "The window was brought to the front.",
+          "type": "boolean"
+        },
+        "note": {
+          "description": "What to do next, if anything.",
+          "type": "string"
+        },
+        "path": {
+          "description": "File that was opened in the app (absent when the document was already live in a tab).",
+          "type": "string"
+        },
+        "saved": {
+          "description": "The document was saved to `path` before opening.",
+          "type": "boolean"
+        },
+        "tab_id": {
+          "description": "Tab where the design is open in the app.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tab_id",
+        "saved",
+        "focused"
       ],
       "type": "object"
     }
@@ -3178,7 +3365,7 @@
       "readOnlyHint": false,
       "title": "Undo last batch"
     },
-    "description": "Undo the last batch of changes made through tlaku_apply_ops, tlaku_generate_part or tlaku_set_layer on this document. Call it repeatedly to go further back (up to 50 batches). The revision still goes up.",
+    "description": "Undo the last batch of changes made through tlaku_apply_ops, tlaku_generate_part or tlaku_set_layer on this document. Call it repeatedly to go further back (up to 50 batches). The revision still goes up. On a live document (linked to an app tab) the previous state is sent to the app as a new undoable step; if the user changed the design in the meantime it reports a conflict instead of overwriting.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

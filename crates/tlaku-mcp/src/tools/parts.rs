@@ -300,7 +300,7 @@ rejected with the parameter name and the allowed range. Use tlaku_list_part_gene
         &self,
         Parameters(input): Parameters<GeneratePartInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        finish(self.with_doc(&input.doc_id, |d| {
+        finish(self.edit_doc(&input.doc_id, |d| {
             d.check_base(input.base_revision)?;
             let all = tlaku_parts::list();
             let Some(info) = all.iter().find(|i| i.id == input.generator) else {
@@ -515,6 +515,6 @@ rejected with the parameter name and the allowed range. Use tlaku_list_part_gene
                 text.push_str(&format!("\nWarning: {w}"));
             }
             reply(text, &out)
-        }))
+        }).await)
     }
 }

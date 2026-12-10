@@ -4,5 +4,5 @@ export { Modal } from './Modal';
 export { PromptHost } from './PromptHost';
 export { baseName } from './paths';
 export { useRecents } from './recent';
-export { openRecent } from './files';
+export { openPathInTab, openRecent } from './files';
 export { useCloseGuard, useFileDrop, useWindowTitle } from './windowEvents';

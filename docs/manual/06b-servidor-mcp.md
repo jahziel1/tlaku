@@ -4,7 +4,7 @@ Tlaku incluye un **servidor MCP**: un programa pequeño que deja a un agente de 
 
 > **Qué es y qué no es.** Es un servidor que tú conectas a **tu propio** cliente de IA. Tlaku no trae un asistente de IA dentro de la app y no se conecta por su cuenta a ningún servicio de IA. Lo que el agente lee de tu diseño (medidas, imágenes de vista previa) lo recibe el modelo del cliente que elegiste, así que tiene las mismas reglas de privacidad que ese cliente.
 
-> **Estado:** primera versión (modo archivo). El agente trabaja sobre **copias en memoria** de los documentos y guarda en las carpetas que tú autorices; **todavía no edita en vivo el proyecto que tienes abierto en la app**. Lo que falta está en [Límites conocidos](#límites-conocidos).
+> **Estado:** primera versión (modo archivo). El agente trabaja sobre **copias en memoria** de los documentos y guarda en las carpetas que tú autorices; **para que edite en vivo el proyecto que tienes abierto en la app, enciende la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto)** (apagada de fábrica). Lo que falta está en [Límites conocidos](#límites-conocidos).
 
 ## Seguridad: lo que el servidor nunca hace
 
@@ -110,9 +110,32 @@ Las herramientas MCP solo las usa el chat de Copilot en modo **Agent**.
 
 Antigravity (el editor de Google) acepta servidores MCP por stdio, pero **no pudimos comprobar el formato exacto ni la ruta de su archivo de configuración**. Lo esperable es el mismo bloque `mcpServers` de Claude Desktop y Cursor, y que se edite desde el panel del agente (**Manage MCP Servers**, y ahí **View raw config**). Si la pantalla que ves pide otra forma, usa la de tu versión con estos mismos datos: `command` = la ruta al programa de Tlaku, `args` = `mcp`, `--allow-dir`, tu carpeta. Si lo pruebas, cuéntanos qué formato pidió.
 
+## Conexión en vivo: que el agente trabaje en el diseño que tienes abierto
+
+Por omisión el agente trabaja en **modo archivo**: sobre copias en memoria y archivos de su carpeta. Con la **conexión en vivo** puede además **ver y editar el diseño que tienes abierto en la ventana de Tlaku**, sin pasar por archivos sueltos.
+
+**Cómo encenderla.** Ayuda > **Conectar un agente de IA (MCP)…** y marca **Dejar que un agente de IA edite el diseño que tengo abierto**. Está apagada de fábrica; mientras esté apagada, Tlaku no abre ninguna conexión local. Un paquete de preferencias (`.tlakuprefs`) ajeno nunca la enciende. Al apagarla, el agente pierde la conexión al instante.
+
+**Qué puede hacer el agente.**
+
+- Ver las pestañas abiertas y leer el diseño de cualquiera de ellas.
+- **Reemplazar el diseño de una pestaña** con una versión nueva. Cada lote de cambios aparece en el historial como **un solo paso** («Agente: …») y Tlaku te avisa con un mensaje discreto.
+- Abrir un archivo (`.tlaku` o un diseño importable) en una pestaña nueva, con el flujo normal de la app y sin diálogos.
+- Traer la ventana de Tlaku al frente.
+
+**Qué no puede hacer, nunca.** Conectar, mover ni enviar nada a la máquina, ni iniciar, pausar o detener trabajos, ni tocar tus preferencias: esas operaciones **no existen** en la conexión en vivo y el servidor las rechaza aunque el agente las pidiera. Tampoco cambia la pestaña desde la que corre un trabajo en curso: si lo intenta, recibe un error y el diseño no se toca.
+
+**Deshacer.** Si algo no te gusta, **Deshacer** (Cmd/Ctrl+Z) quita el lote completo del agente de una vez, y **Rehacer** lo vuelve a poner. En el panel Historial se ven con la etiqueta «Agente: …».
+
+**Si tú cambias algo mientras el agente trabaja.** Cada pestaña lleva un contador de cambios. Si editas, deshaces o abres otro documento mientras el agente prepara su propuesta, su cambio se rechaza como **conflicto** en vez de pisar el tuyo: el agente vuelve a leer el diseño y rehace su propuesta.
+
+**Límites de la conexión en vivo.** Un solo agente a la vez, solo desde este mismo equipo (la conexión es un socket local, no la red) y solo con la ventana principal (las ventanas extra no la tienen). Tlaku debe estar abierto. Si ya hay otra copia de Tlaku usando la conexión, esta no arranca y el diálogo lo dice. Lo que el agente ve del diseño se lo envías, de hecho, al modelo del cliente que elegiste: aplica la misma regla de privacidad de arriba.
+
+**Abrir archivos `.tlaku` con Tlaku.** Desde esta versión, hacer doble clic en un `.tlaku` (o «Abrir con» Tlaku) lo abre en una pestaña nueva de la ventana que ya tienes abierta, en lugar de abrir una segunda copia de la app.
+
 ## Las herramientas
 
-El agente ve estas 17 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
+El agente ve estas 19 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
 
 | Grupo | Herramienta | Qué hace |
 |---|---|---|
@@ -131,6 +154,7 @@ El agente ve estas 17 herramientas (todas empiezan con `tlaku_`). Las que devuel
 | | `import_image` | Pone una imagen como objeto raster para grabar, con su tamaño y posición. |
 | Calidad | `check_design` | ¿Se puede cortar? (ver abajo). |
 | | `measure` | Cajas, áreas, perímetros, distancias y tiempo estimado. |
+| En vivo | `app_status`, `open_in_app` | Solo con la app abierta y la conexión en vivo encendida: ver [El agente en vivo](#el-agente-en-vivo-trabajar-en-la-pestaña-abierta). `open_document` también acepta `app: true`. |
 
 Todo va en **milímetros**, con el origen **abajo a la izquierda** y la Y hacia arriba; los giros son antihorarios.
 
@@ -176,7 +200,7 @@ Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspecc
 
 ## Límites conocidos
 
-- **Solo modo archivo.** El agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku.
+- **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
 - **Faltan herramientas previstas:** `inspect_image` (histograma y umbral sugerido), `compare_with_reference` (comparar el diseño con la imagen de referencia), `arrange` (acomodar en la hoja) y la propuesta que apruebas dentro del chat. Tampoco hay prompts ni atajos de flujo predefinidos.
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
 - **`check_design` no mide el ancho real de las piezas:** usa la caja de cada contorno, así que no detecta tiras diagonales delgadas ni cuellos angostos. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
@@ -190,6 +214,40 @@ Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspecc
 - **El cliente no ve las herramientas:** vuelve a copiar el bloque desde **Ayuda > Conectar un agente de IA (MCP)…** (la ruta debe ser completa y el archivo ejecutable; en macOS, abre la app una vez antes), reinicia el cliente y mira su registro de MCP. Prueba el comando a mano en una terminal: `<programa de Tlaku> mcp --allow-dir ~/Tlaku` debe quedarse esperando sin escribir nada en la salida estándar (esa vía es solo del protocolo; los avisos van a stderr).
 - **«Path … is outside the allowed folders»:** el archivo no está dentro de ninguna carpeta de `--allow-dir`. Cópialo ahí o agrega otra carpeta.
 - **Un error del agente** siempre dice qué falló y cómo corregirlo; los lotes de `apply_ops` o se aplican completos o no cambian nada.
+
+## El agente en vivo: trabajar en la pestaña abierta
+
+Con Tlaku abierto y la **conexión en vivo** encendida (**Ayuda > Conectar un agente de IA (MCP)…**), el agente puede trabajar sobre el diseño que estás viendo en lugar de sobre un archivo. No hay que configurar nada más en el cliente: es el mismo servidor `tlaku mcp`, que encuentra la app por sí solo. Las carpetas permitidas (`--allow-dir`) siguen mandando para todo lo que lea o escriba en el disco.
+
+**Herramientas**
+
+| Herramienta | Qué hace |
+|---|---|
+| `app_status` | ¿Está Tlaku abierto y en vivo? Devuelve las pestañas: id, nombre, archivo, revisión, cuál es la activa y si un trabajo en curso la bloquea. Si la app está cerrada o el interruptor apagado **no falla**: dice `live: false` y qué hacer. |
+| `open_document` con `{"app": true}` (y `tab_id` si no es la pestaña activa) | Carga el diseño de esa pestaña en un `doc_id` **vinculado**. Desde ahí, cada cambio del agente se aplica en la copia del servidor y también en la pestaña. |
+| `open_in_app` con `doc_id` o `path` | Muestra un diseño en la app y la trae al frente. Con un `doc_id` que no está vinculado, lo guarda antes como `.tlaku` (en una carpeta permitida; `save_as` elige el archivo) y lo abre en una pestaña nueva. Con un `doc_id` ya vinculado solo trae la ventana al frente. |
+
+**Qué pasa con cada lote**
+
+- `apply_ops`, `generate_part`, `trace_image`, `import_image` y `set_layer` se aplican en la copia del agente y, si la app los acepta, quedan en la pestaña como **una sola entrada de historial** llamada «Agente: …» (con la etiqueta del lote). **Deshacer** en Tlaku quita el lote entero.
+- Si **cambiaste el diseño mientras el agente trabajaba**, el lote se rechaza: la app dice que hay un conflicto, el cambio **no** queda en ninguna parte y el agente recibe un error que lo explica. Su copia se vuelve a leer de la app, así que ve tus cambios antes de reintentar. Nada se sobrescribe a ciegas.
+- Si la pestaña es el origen de un **trabajo en curso**, no se puede cambiar: el agente recibe un error y no se toca nada.
+- `undo` en un documento vinculado envía el estado anterior como un lote nuevo (en la app aparece como «Agente: undo: …», y también se puede deshacer). Si cambiaste algo en medio, da conflicto en vez de pisarlo. Tú también puedes deshacer en la app cuando quieras.
+- Si la app se cierra o se apaga la conexión a media sesión, el agente recibe un mensaje claro («Tlaku is not open…» o «Live connection is off…»); el siguiente intento reconecta solo.
+
+**Seguridad.** El puente solo sabe leer y reemplazar documentos, abrir un archivo y traer la ventana al frente. Ni este modo ni ninguna herramienta nueva conecta, mueve, enmarca ni envía nada a la máquina: sigues siendo tú quien revisa y envía el trabajo desde la app.
+
+**Ejemplo: «diséñalo y déjamelo abierto en Tlaku»**
+
+> **Tú:** Hazme una placa de 60 × 40 mm con mi nombre grabado y déjamela abierta en Tlaku.
+>
+> **Agente:** *(`app_status`)* Tlaku está abierto, con una pestaña activa «Sin título». *(`open_document` con `app: true`)* Abierta. *(`apply_ops`)* Añadí la placa y el texto. *(`check_design`, `render_view`)* Todo cerrado y dentro de la cama; así se ve. Ya está en tu pestaña: míralo y, si no te gusta, deshaz una vez («Agente: placa con nombre»).
+>
+> **Tú:** Hazle dos agujeros para colgarla.
+>
+> **Agente:** *(`apply_ops`, otro lote pequeño)* Listo.
+
+Si Tlaku no está abierto, el agente puede igual diseñar en modo archivo, guardar el `.tlaku` y, cuando abras la app, usar `open_in_app` para mostrártelo; si no puede, te dirá cómo abrirla y encender la conexión.
 
 ---
 

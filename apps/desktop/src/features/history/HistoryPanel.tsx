@@ -66,7 +66,7 @@ export function HistoryPanel() {
       {total === 0 && <p className="panel-empty">{t('history.panel.empty')}</p>}
       <ul ref={listRef} className="histpanel__list" onKeyDown={onKey}>
         {rows.map((row) => {
-          const label = t(row.label);
+          const label = t(row.label, row.params);
           return (
             <li key={row.position}>
               <button

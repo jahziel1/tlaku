@@ -1,5 +1,6 @@
 //! Documentos: abrir o crear, resumen, guardar, exportar y deshacer.
 
+use super::live::LinkedInfo;
 use super::{finish, reply};
 use crate::describe::{BBox, LayerInfo, doc_bbox, fmt_bbox, layer_infos};
 use crate::error::{ToolError, ToolResult};
@@ -35,6 +36,13 @@ pub struct OpenInput {
     /// Bed size `[width, height]` in mm. Default `[400, 400]`. It frames the render and tells you
     /// what does not fit; it is not stored in the file.
     pub bed_mm: Option<[f64; 2]>,
+    /// Live mode: open the design of a tab of the running Tlaku app instead of a file (do not
+    /// combine with path). The document is linked to that tab: every batch you apply is also
+    /// sent to the app as one undoable step, and a conflict (the user changed the design) is
+    /// reported instead of overwriting. Check tlaku_app_status first. Default false.
+    pub app: Option<bool>,
+    /// With app: id of the tab to open (from tlaku_app_status). Default: the active tab.
+    pub tab_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -43,8 +51,12 @@ pub struct OpenOutput {
     pub doc_id: String,
     /// Starts at 0 and goes up with each change.
     pub revision: u64,
-    /// `new` (empty document), `tlaku` (project file) or `import` (SVG, DXF, PDF, LBRN).
+    /// `new` (empty document), `tlaku` (project file), `import` (SVG, DXF, PDF, LBRN) or `app`
+    /// (a tab of the running Tlaku app).
     pub source: String,
+    /// The app tab this document follows (live mode only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linked: Option<LinkedInfo>,
     /// File that was opened, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -98,6 +110,9 @@ pub struct DocInfoOutput {
     pub unsaved_changes: bool,
     /// How many batches tlaku_undo can still revert.
     pub undo_depth: usize,
+    /// The app tab this document follows (live mode only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linked: Option<LinkedInfo>,
 }
 
 pub(crate) fn layers_text(layers: &[LayerInfo]) -> String {
@@ -238,14 +253,39 @@ pub(crate) fn selection(doc: &Document, ids: &[String]) -> ToolResult<Vec<String
     Ok(out)
 }
 
+impl TlakuServer {
+    /// Con `app: true`, el documento de la pestaña pedida (o la activa) de la app abierta.
+    async fn read_app_tab(
+        &self,
+        input: &OpenInput,
+    ) -> ToolResult<Option<crate::bridge::AppDocument>> {
+        if !input.app.unwrap_or(false) {
+            if input.tab_id.is_some() {
+                fail!("tab_id only applies with app: true.");
+            }
+            return Ok(None);
+        }
+        if input.path.is_some() {
+            fail!("Give either path (file mode) or app: true (live mode), not both.");
+        }
+        let bridge = &self.shared.bridge;
+        let tab = match &input.tab_id {
+            Some(wanted) => Some(bridge.resolve_tab(wanted).await?.tab_id),
+            None => None,
+        };
+        Ok(Some(bridge.get_document(tab.as_ref()).await?))
+    }
+}
+
 #[tool_router(router = document_router, vis = "pub(crate)")]
 impl TlakuServer {
     #[tool(
         name = "tlaku_open_document",
         description = "Open a design document and get its doc_id, or create an empty one. Opens a .tlaku \
 project or imports an .svg, .dxf, .pdf, .ai or .lbrn file from an allowed folder; with no path it creates an \
-empty document with a cut layer and an engrave layer. Documents live in memory: use tlaku_save_as to write \
-them. Units are mm, origin bottom-left, Y up.",
+empty document with a cut layer and an engrave layer. With app: true it loads the design of a tab of the running \
+Tlaku app (live mode; see tlaku_app_status) and links the document to that tab: the edits you make are applied there \
+too. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
         input_schema = schema_of::<OpenInput>(),
         output_schema = schema_of::<OpenOutput>(),
         annotations(
@@ -260,11 +300,26 @@ them. Units are mm, origin bottom-left, Y up.",
         &self,
         Parameters(input): Parameters<OpenInput>,
     ) -> Result<CallToolResult, ErrorData> {
+        // Modo en vivo: se lee la pestaña de la app antes de tomar el bloqueo del espacio de trabajo.
+        let app_doc = match self.read_app_tab(&input).await {
+            Ok(d) => d,
+            Err(e) => return finish(Err(e)),
+        };
         finish((|| {
             let bed = check_bed(input.bed_mm)?;
             let mut warnings = Vec::new();
-            let (doc, path, source) = match &input.path {
-                None => (
+            let mut linked = None;
+            let (doc, path, source) = match (&input.path, &app_doc) {
+                (_, Some(app)) => {
+                    let (doc, path) = crate::live::doc_from_app(app)?;
+                    linked = Some(crate::state::Linked {
+                        tab_id: app.tab_id.clone(),
+                        tab_name: app.name.clone(),
+                        app_revision: app.revision,
+                    });
+                    (doc, path, "app")
+                }
+                (None, None) => (
                     Document {
                         layers: default_layers(),
                         ..Document::default()
@@ -272,7 +327,7 @@ them. Units are mm, origin bottom-left, Y up.",
                     None,
                     "new",
                 ),
-                Some(raw) => {
+                (Some(raw), None) => {
                     let file = self.shared.allowed.resolve_read(raw, OPEN_EXTS)?;
                     let ext = file
                         .extension()
@@ -299,10 +354,12 @@ them. Units are mm, origin bottom-left, Y up.",
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let open = ws.insert(doc, path, bed)?;
+            open.linked = linked;
             let out = OpenOutput {
                 doc_id: open.id.clone(),
                 revision: open.revision,
                 source: source.to_string(),
+                linked: open.linked.as_ref().map(LinkedInfo::of),
                 path: open.path.as_ref().map(|p| p.display().to_string()),
                 bed_mm: open.bed_mm,
                 object_count: open.doc.objects.len(),
@@ -311,7 +368,7 @@ them. Units are mm, origin bottom-left, Y up.",
                 warnings,
             };
             let summary = format!(
-                "Opened {} ({source}) rev {}: {} object(s), bbox {}, bed {} x {} mm. Layers: {}.{}",
+                "Opened {} ({source}) rev {}: {} object(s), bbox {}, bed {} x {} mm. Layers: {}.{}{}",
                 out.doc_id,
                 out.revision,
                 out.object_count,
@@ -319,6 +376,10 @@ them. Units are mm, origin bottom-left, Y up.",
                 out.bed_mm[0],
                 out.bed_mm[1],
                 layers_text(&out.layers),
+                out.linked.as_ref().map_or(String::new(), |l| format!(
+                    " Live: linked to app tab {} '{}' (app revision {}): every batch you apply is also applied there as one undoable step.",
+                    l.tab_id, l.tab_name, l.app_revision
+                )),
                 if out.warnings.is_empty() {
                     String::new()
                 } else {
@@ -359,6 +420,7 @@ object count, overall bounding box in mm and whether it has unsaved changes.",
                 bbox_mm: doc_bbox(&d.doc),
                 unsaved_changes: d.dirty(),
                 undo_depth: d.undo_depth(),
+                linked: d.linked.as_ref().map(LinkedInfo::of),
             };
             let summary = format!(
                 "{} rev {}{}: {} object(s), bbox {}, bed {} x {} mm, {}. Layers: {}.",
@@ -377,7 +439,12 @@ object count, overall bounding box in mm and whether it has unsaved changes.",
                     "saved"
                 },
                 layers_text(&out.layers)
-            );
+            ) + &out.linked.as_ref().map_or(String::new(), |l| {
+                format!(
+                    " Live: follows app tab {} '{}' (app revision {}).",
+                    l.tab_id, l.tab_name, l.app_revision
+                )
+            });
             reply(summary, &out)
         }))
     }
@@ -548,7 +615,8 @@ This writes a design file; it never sends anything to a machine.",
         name = "tlaku_undo",
         description = "Undo the last batch of changes made through tlaku_apply_ops, tlaku_generate_part or \
 tlaku_set_layer on this document. Call it repeatedly to go further back (up to 50 batches). The revision still \
-goes up.",
+goes up. On a live document (linked to an app tab) the previous state is sent to the app as a new undoable step; \
+if the user changed the design in the meantime it reports a conflict instead of overwriting.",
         input_schema = schema_of::<DocIdInput>(),
         output_schema = schema_of::<UndoOutput>(),
         annotations(
@@ -563,7 +631,7 @@ goes up.",
         &self,
         Parameters(input): Parameters<DocIdInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        finish(self.with_doc(&input.doc_id, |d| {
+        finish(self.edit_doc(&input.doc_id, |d| {
             let Some((label, revision)) = d.undo() else {
                 fail!("Nothing to undo in {}: no batch has been applied (or all were already undone).", d.id);
             };
@@ -580,6 +648,6 @@ goes up.",
                 ),
                 &out,
             )
-        }))
+        }).await)
     }
 }

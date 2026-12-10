@@ -170,120 +170,123 @@ created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y 
         &self,
         Parameters(input): Parameters<ApplyInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        finish(self.with_doc(&input.doc_id, |d| {
-            d.check_base(input.base_revision)?;
-            let parsed = ops::parse_ops(&input.ops)?;
-            let mut batch = Batch::new(d.doc.clone(), &self.shared.allowed);
-            let run = batch.run(&parsed)?;
-            let new_doc = batch.doc;
+        finish(
+            self.edit_doc(&input.doc_id, |d| {
+                d.check_base(input.base_revision)?;
+                let parsed = ops::parse_ops(&input.ops)?;
+                let mut batch = Batch::new(d.doc.clone(), &self.shared.allowed);
+                let run = batch.run(&parsed)?;
+                let new_doc = batch.doc;
 
-            let mut results = Vec::new();
-            let (mut created, mut changed, mut deleted, mut warnings) =
-                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-            for (i, (name, fx)) in run.into_iter().enumerate() {
-                created.extend(fx.created.iter().cloned());
-                changed.extend(fx.changed.iter().cloned());
-                deleted.extend(fx.deleted.iter().cloned());
-                warnings.extend(fx.notes.iter().map(|n| format!("ops[{i}]: {n}")));
-                results.push(OpResult {
-                    index: i,
-                    op: name.to_string(),
-                    created: fx.created,
-                    changed: fx.changed,
-                    deleted: fx.deleted,
-                    notes: fx.notes,
+                let mut results = Vec::new();
+                let (mut created, mut changed, mut deleted, mut warnings) =
+                    (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                for (i, (name, fx)) in run.into_iter().enumerate() {
+                    created.extend(fx.created.iter().cloned());
+                    changed.extend(fx.changed.iter().cloned());
+                    deleted.extend(fx.deleted.iter().cloned());
+                    warnings.extend(fx.notes.iter().map(|n| format!("ops[{i}]: {n}")));
+                    results.push(OpResult {
+                        index: i,
+                        op: name.to_string(),
+                        created: fx.created,
+                        changed: fx.changed,
+                        deleted: fx.deleted,
+                        notes: fx.notes,
+                    });
+                }
+                dedupe(&mut created);
+                dedupe(&mut changed);
+                dedupe(&mut deleted);
+                // Un objeto creado y borrado dentro del mismo lote no existe al final.
+                created.retain(|id| new_doc.object(id).is_some());
+                changed.retain(|id| !created.contains(id) && new_doc.object(id).is_some());
+                let net_deleted: Vec<String> = deleted
+                    .iter()
+                    .filter(|id| new_doc.object(id).is_none() && d.doc.object(id).is_some())
+                    .cloned()
+                    .collect();
+                let dry = input.dry_run.unwrap_or(false);
+                let nothing = created.is_empty()
+                    && changed.is_empty()
+                    && net_deleted.is_empty()
+                    && new_doc.layers.len() == d.doc.layers.len();
+                let label = input.label.clone().unwrap_or_else(|| {
+                    let names: Vec<&str> = parsed.iter().map(Op::name).collect();
+                    let mut l = format!("Agent: {}", names.join(", "));
+                    l.truncate(80);
+                    l
                 });
-            }
-            dedupe(&mut created);
-            dedupe(&mut changed);
-            dedupe(&mut deleted);
-            // Un objeto creado y borrado dentro del mismo lote no existe al final.
-            created.retain(|id| new_doc.object(id).is_some());
-            changed.retain(|id| !created.contains(id) && new_doc.object(id).is_some());
-            let net_deleted: Vec<String> = deleted
-                .iter()
-                .filter(|id| new_doc.object(id).is_none() && d.doc.object(id).is_some())
-                .cloned()
-                .collect();
-            let dry = input.dry_run.unwrap_or(false);
-            let nothing = created.is_empty()
-                && changed.is_empty()
-                && net_deleted.is_empty()
-                && new_doc.layers.len() == d.doc.layers.len();
-            let label = input.label.clone().unwrap_or_else(|| {
-                let names: Vec<&str> = parsed.iter().map(Op::name).collect();
-                let mut l = format!("Agent: {}", names.join(", "));
-                l.truncate(80);
-                l
-            });
-            let mut touched_ids = created.clone();
-            touched_ids.extend(changed.iter().cloned());
-            let out_objects = touched(&new_doc, &touched_ids);
-            let object_count = new_doc.objects.len();
-            let bbox = doc_bbox(&new_doc);
-            let applied = !dry && !nothing;
-            if applied {
-                d.commit(new_doc, &label);
-            }
-            let out = ApplyOutput {
-                doc_id: d.id.clone(),
-                revision: d.revision,
-                applied,
-                dry_run: dry,
-                label: label.clone(),
-                results,
-                created,
-                changed,
-                deleted: net_deleted,
-                objects: out_objects,
-                object_count,
-                bbox_mm: bbox,
-                warnings,
-            };
-            let head = if dry {
-                format!("Dry run on {} (rev {} unchanged)", out.doc_id, out.revision)
-            } else if nothing {
-                format!("No changes to {} (rev {})", out.doc_id, out.revision)
-            } else {
-                format!(
-                    "Applied '{label}' to {}: now rev {}",
-                    out.doc_id, out.revision
-                )
-            };
-            let mut text = format!(
-                "{head}. created: {}; changed: {}; deleted: {}; {} object(s) in total.",
-                list(&out.created),
-                list(&out.changed),
-                list(&out.deleted),
-                out.object_count
-            );
-            for o in &out.objects {
-                if let Some(b) = o.bbox_mm {
+                let mut touched_ids = created.clone();
+                touched_ids.extend(changed.iter().cloned());
+                let out_objects = touched(&new_doc, &touched_ids);
+                let object_count = new_doc.objects.len();
+                let bbox = doc_bbox(&new_doc);
+                let applied = !dry && !nothing;
+                if applied {
+                    d.commit(new_doc, &label);
+                }
+                let out = ApplyOutput {
+                    doc_id: d.id.clone(),
+                    revision: d.revision,
+                    applied,
+                    dry_run: dry,
+                    label: label.clone(),
+                    results,
+                    created,
+                    changed,
+                    deleted: net_deleted,
+                    objects: out_objects,
+                    object_count,
+                    bbox_mm: bbox,
+                    warnings,
+                };
+                let head = if dry {
+                    format!("Dry run on {} (rev {} unchanged)", out.doc_id, out.revision)
+                } else if nothing {
+                    format!("No changes to {} (rev {})", out.doc_id, out.revision)
+                } else {
+                    format!(
+                        "Applied '{label}' to {}: now rev {}",
+                        out.doc_id, out.revision
+                    )
+                };
+                let mut text = format!(
+                    "{head}. created: {}; changed: {}; deleted: {}; {} object(s) in total.",
+                    list(&out.created),
+                    list(&out.changed),
+                    list(&out.deleted),
+                    out.object_count
+                );
+                for o in &out.objects {
+                    if let Some(b) = o.bbox_mm {
+                        text.push_str(&format!(
+                            "\n- {} ({}, layer '{}'): [{}, {}, {}, {}] = {} x {} mm",
+                            o.id,
+                            o.kind,
+                            o.layer,
+                            b[0],
+                            b[1],
+                            b[2],
+                            b[3],
+                            r3(b[2] - b[0]),
+                            r3(b[3] - b[1])
+                        ));
+                    }
+                }
+                if let Some(b) = out.bbox_mm {
                     text.push_str(&format!(
-                        "\n- {} ({}, layer '{}'): [{}, {}, {}, {}] = {} x {} mm",
-                        o.id,
-                        o.kind,
-                        o.layer,
-                        b[0],
-                        b[1],
-                        b[2],
-                        b[3],
-                        r3(b[2] - b[0]),
-                        r3(b[3] - b[1])
+                        "\nDocument box: [{}, {}, {}, {}] mm.",
+                        b[0], b[1], b[2], b[3]
                     ));
                 }
-            }
-            if let Some(b) = out.bbox_mm {
-                text.push_str(&format!(
-                    "\nDocument box: [{}, {}, {}, {}] mm.",
-                    b[0], b[1], b[2], b[3]
-                ));
-            }
-            for w in &out.warnings {
-                text.push_str(&format!("\nWarning: {w}"));
-            }
-            reply(text, &out)
-        }))
+                for w in &out.warnings {
+                    text.push_str(&format!("\nWarning: {w}"));
+                }
+                reply(text, &out)
+            })
+            .await,
+        )
     }
 
     #[tool(
@@ -305,7 +308,7 @@ With no setting given it just returns the layer. Undoable with tlaku_undo.",
         &self,
         Parameters(input): Parameters<SetLayerInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        finish(self.with_doc(&input.doc_id, |d| {
+        finish(self.edit_doc(&input.doc_id, |d| {
             d.check_base(input.base_revision)?;
             if let Some(p) = input.power_pct
                 && (!p.is_finite() || !(0.0..=100.0).contains(&p))
@@ -419,6 +422,6 @@ With no setting given it just returns the layer. Undoable with tlaku_undo.",
                 ),
                 &out,
             )
-        }))
+        }).await)
     }
 }

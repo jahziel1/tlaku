@@ -37,6 +37,8 @@ export interface TabData {
   dirty: boolean;
   past: HistoryEntry[];
   future: HistoryEntry[];
+  /** Contador de cambios del documento de la pestaña (ver `DocumentSlice.revision`). */
+  revision: number;
   selectedIds: string[];
   nodeSel: Record<string, number[]>;
   nodeCorners: Record<string, string[]>;
@@ -181,6 +183,7 @@ export function captureTab(s: AppState): TabData {
     dirty: s.dirty,
     past: s.past,
     future: s.future,
+    revision: s.revision,
     selectedIds: s.selectedIds,
     nodeSel: s.nodeSel,
     nodeCorners: s.nodeCorners,
@@ -232,6 +235,7 @@ function restoreOf(d: TabData): Partial<AppState> {
     dirty: d.dirty,
     past: d.past,
     future: d.future,
+    revision: d.revision,
     selectedIds: d.selectedIds,
     nodeSel: d.nodeSel,
     nodeCorners: d.nodeCorners,
@@ -268,6 +272,7 @@ function blankData(s: AppState, doc: Document, filePath: string | null, unsaved:
     dirty: unsaved,
     past: [],
     future: [],
+    revision: 0,
     selectedIds: [],
     nodeSel: {},
     nodeCorners: {},

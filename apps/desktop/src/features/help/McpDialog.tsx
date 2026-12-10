@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getApi, getApiKind } from '@/api';
 import type { McpLaunchInfo } from '@/api/types';
+import { useMcpLive } from '@/features/mcpLive';
 import { t, type I18nKey } from '@/i18n';
+import { usePref, useStore } from '@/store';
 import { CopyButton } from './CopyButton';
 import { Frame } from './HelpFrame';
 import { useHelpUi } from './helpStore';
@@ -19,8 +21,33 @@ export async function pickMcpFolder(): Promise<string | null> {
 }
 
 /**
- * Ayuda > «Conectar un agente de IA (MCP)…»: explica qué es, deja elegir la carpeta de trabajo y
- * muestra los bloques para copiar. No inicia nada ni toca la configuración del cliente de IA.
+ * Interruptor «Conexión en vivo» (preferencia `mcpLive`): el agente edita el diseño abierto. El motor
+ * abre el socket cuando la preferencia cambia (`features/mcpLive`); aquí se muestra el estado real.
+ */
+function LiveSwitch() {
+  const on = usePref('mcpLive');
+  const setPref = useStore((s) => s.setPref);
+  const error = useMcpLive((s) => s.error);
+  return (
+    <section className="mcp__live" aria-labelledby="mcp-live-title">
+      <h3 id="mcp-live-title">{t('help.mcp.live.title')}</h3>
+      <label className="set-check">
+        <input type="checkbox" checked={on} onChange={(e) => setPref('mcpLive', e.target.checked)} />
+        {t('help.mcp.live.switch')}
+      </label>
+      <p className="hint">{t('help.mcp.live.explain')}</p>
+      <p className="hint" role="status">
+        {on ? t('help.mcp.live.on') : t('help.mcp.live.off')}
+      </p>
+      {on && error && <p className="help__warnnote" role="alert">{t('help.mcp.live.error', { error })}</p>}
+    </section>
+  );
+}
+
+/**
+ * Ayuda > «Conectar un agente de IA (MCP)…»: explica qué es, deja elegir la carpeta de trabajo,
+ * muestra los bloques para copiar y trae el interruptor de la conexión en vivo. No inicia nada ni
+ * toca la configuración del cliente de IA.
  */
 export function McpDialog() {
   const close = useHelpUi((s) => s.close);
@@ -54,6 +81,8 @@ export function McpDialog() {
       <div className="help__body mcp">
         <p>{t('help.mcp.intro')}</p>
         <p className="mcp__safety">{t('help.mcp.safety')}</p>
+
+        <LiveSwitch />
 
         <div className="mcp__folder">
           <span>{t('help.mcp.folder')}</span>

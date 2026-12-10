@@ -16,6 +16,11 @@ impl Session {
         let mut child = Command::new(env!("CARGO_BIN_EXE_tlaku"))
             .arg("mcp")
             .args(args)
+            // Sin app abierta: un archivo de descubrimiento que no existe (nunca la app real).
+            .env(
+                "TLAKU_BRIDGE_FILE",
+                std::env::temp_dir().join("tlaku-cli-mcp-no-bridge.json"),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -103,12 +108,28 @@ fn mcp_over_stdio_designs_and_exports_inside_the_allowed_folder() {
             "tlaku_trace_image",
             "tlaku_check_design",
             "tlaku_measure",
-            "tlaku_import_image"
+            "tlaku_import_image",
+            "tlaku_app_status",
+            "tlaku_open_in_app"
         ]
         .iter()
         .all(|n| names.contains(n)),
         "{names:?}"
     );
+
+    // Modo en vivo sin la app: no es un error, dice cómo abrirla; y abrir una pestaña sí falla.
+    let status = s.call("tlaku_app_status", json!({}));
+    assert_eq!(status["isError"], false, "{status}");
+    assert_eq!(status["structuredContent"]["live"], false, "{status}");
+    assert!(
+        status["structuredContent"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("Tlaku is not open"),
+        "{status}"
+    );
+    let live = s.call("tlaku_open_document", json!({"app": true}));
+    assert_eq!(live["isError"], true, "{live}");
 
     let opened = s.call("tlaku_open_document", json!({}));
     let doc = opened["structuredContent"]["doc_id"]

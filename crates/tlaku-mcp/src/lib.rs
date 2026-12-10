@@ -1,4 +1,4 @@
-//! Servidor MCP de Tlaku (fase M1, modo archivo).
+//! Servidor MCP de Tlaku (fase M1, modo archivo; fase M2, modo en vivo con la app abierta).
 //!
 //! Deja que un agente (Claude, Cursor, VS Code, Antigravity...) diseñe para láser con el motor de
 //! Tlaku: abre o crea documentos en memoria, los edita con lotes atómicos de operaciones, los
@@ -21,15 +21,19 @@
 //! - `render.rs`: la vista PNG y el calco sobre el original. `describe.rs`: cajas, nodos y capas
 //!   para el agente.
 //! - `quality.rs`: `tlaku_check_design`. `measure.rs`: `tlaku_measure`.
+//! - `bridge.rs`: cliente del puente con la app abierta (modo en vivo, protocolo v1). `live.rs`:
+//!   documentos vinculados a una pestaña de la app y cómo se confirman los cambios allí.
 //!
 //! El plan completo (modo en vivo con la app, imagen a pieza, calidad) está en
 //! `docs/plan-mcp-y-tablet.md`, sección 1.
 
 mod args;
+mod bridge;
 mod config;
 mod describe;
 mod error;
 mod layers;
+mod live;
 mod measure;
 mod ops;
 mod paths;
@@ -42,6 +46,7 @@ mod state;
 mod tools;
 
 pub use args::{MAX_IMAGE_PX, MIN_IMAGE_PX, USAGE, main_from_args, parse_args};
+pub use bridge::{BRIDGE_FILE_ENV, BridgeOptions, DEFAULT_TIMEOUT, default_discovery_path};
 pub use config::{Config, DEFAULT_MAX_RENDER_PX};
 pub use server::TlakuServer;
 

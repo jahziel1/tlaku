@@ -13,6 +13,8 @@ import type { SliceCreator } from './types';
 export interface HistoryEntry {
   /** Qué se hizo; se muestra en el historial. */
   label: I18nKey;
+  /** Valores para los marcadores `{x}` de `label` (p. ej. el texto que dio un agente). */
+  params?: Record<string, string | number>;
   /**
    * En `past`: documento antes de la acción (lo que restaura deshacer).
    * En `future`: documento después de la acción (lo que restaura rehacer).
@@ -47,6 +49,13 @@ export interface DocumentSlice {
   /** Pasos para deshacer (el último es el más reciente). */
   past: HistoryEntry[];
   future: HistoryEntry[];
+  /**
+   * Contador de cambios del documento de ESTA pestaña: sube con cada edición, deshacer, rehacer, salto
+   * en el historial y apertura de otro documento (nunca baja ni se repite). El servidor MCP lo usa para
+   * detectar que el usuario cambió algo mientras el agente trabajaba (`features/mcpLive`). Viaja con la
+   * pestaña (`TabData.revision`).
+   */
+  revision: number;
 
   newDocument: () => void;
   /** Sustituye el documento (abrir proyecto). Vacía el historial. */
@@ -94,6 +103,12 @@ export interface DocumentSlice {
    * `change` debe devolver el mismo objeto si no hay cambios.
    */
   applyDocChange: (label: I18nKey, change: (doc: Document) => Document, key?: string) => void;
+  /**
+   * Reemplaza el documento con el que armó un agente (MCP en vivo) como UNA entrada de historial
+   * («Agente: {label}»): un deshacer quita el lote entero. Devuelve `false` si no cambió nada (no hay
+   * entrada ni sube la revisión).
+   */
+  applyAgentDocument: (doc: Document, label: string) => boolean;
   /**
    * Cambio SIN paso de deshacer y sin marcar `dirty`, para datos derivados que se regeneran solos
    * (el contorno de un texto). Aplica el mismo `change` al documento actual, a `savedDoc` y a los
@@ -242,7 +257,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
   const initialDoc = emptyDocument();
 
   /** Aplica un cambio al documento y lo registra en el historial. */
-  const commit = (label: I18nKey, change: (doc: Document) => Document, key?: string): void => {
+  const commit = (label: I18nKey, change: (doc: Document) => Document, key?: string, params?: HistoryEntry['params']): void => {
     const { doc, past, savedDoc } = get();
     // Las formas paramétricas conservan sus parámetros coherentes con el contorno (ver `lib/paramShape`).
     // Puentes manuales e inicio fijado siguen al objeto cuando el cambio lo mueve (ver `lib/anchors`).
@@ -252,15 +267,15 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
     const last = past[past.length - 1];
     const merge = key !== undefined && last?.key === key && now - last.at < COALESCE_MS;
     // Al fundir pasos se conserva el documento de antes del primero; solo se recalcula el costo.
-    const base = merge ? last! : { label, doc, key, at: now };
+    const base = merge ? last! : { label, doc, key, at: now, ...(params ? { params } : {}) };
     const entry: HistoryEntry = { ...base, at: now, cost: entryCost(base.doc, next) };
     const kept = trimHistory([...(merge ? past.slice(0, -1) : past), entry]);
-    set({ doc: next, dirty: next !== savedDoc, past: kept, future: [] });
+    set({ doc: next, dirty: next !== savedDoc, past: kept, future: [], revision: get().revision + 1 });
   };
 
   /** Nuevo documento base: lo guardado, el historial y la selección empiezan de cero. */
   const reset = (doc: Document, filePath: string | null): void => {
-    set({ doc, savedDoc: doc, filePath, dirty: false, past: [], future: [] });
+    set({ doc, savedDoc: doc, filePath, dirty: false, past: [], future: [], revision: get().revision + 1 });
     get().clearSelection();
   };
 
@@ -279,6 +294,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
     clipboard: null,
     past: [],
     future: [],
+    revision: 0,
 
     newDocument: () => reset({ ...emptyDocument(), device_id: get().doc.device_id }, null),
 
@@ -470,6 +486,15 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
 
     applyDocChange: (label, change, key) => commit(label, change, key),
 
+    applyAgentDocument: (next, label) => {
+      const before = get().revision;
+      // Mismas normalizaciones que al abrir un proyecto (capas con sus campos al día).
+      commit('history.agent', () => normalizeLayers(next), undefined, { label });
+      if (get().revision === before) return false;
+      get().pruneSelection();
+      return true;
+    },
+
     setNotes: (notes) =>
       commit('canvas.history.notes', (doc) => ((doc.notes ?? '') === notes ? doc : { ...doc, notes }), 'notes'),
 
@@ -544,7 +569,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
       const { past, future, doc, savedDoc } = get();
       const last = past[past.length - 1];
       if (!last) return;
-      set({ doc: last.doc, dirty: last.doc !== savedDoc, past: past.slice(0, -1), future: [swap(last, doc), ...future] });
+      set({ doc: last.doc, dirty: last.doc !== savedDoc, past: past.slice(0, -1), future: [swap(last, doc), ...future], revision: get().revision + 1 });
       get().pruneSelection();
     },
 
@@ -552,7 +577,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
       const { past, future, doc, savedDoc } = get();
       const next = future[0];
       if (!next) return;
-      set({ doc: next.doc, dirty: next.doc !== savedDoc, past: trimHistory([...past, swap(next, doc)]), future: future.slice(1) });
+      set({ doc: next.doc, dirty: next.doc !== savedDoc, past: trimHistory([...past, swap(next, doc)]), future: future.slice(1), revision: get().revision + 1 });
       get().pruneSelection();
     },
 
@@ -565,12 +590,12 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
         // Cada paso deshecho pasa a `future` guardando el documento posterior a él.
         const undone = past.slice(target).map((e, i, arr) => swap(e, i + 1 < arr.length ? arr[i + 1]!.doc : doc));
         const nextDoc = past[target]!.doc;
-        set({ doc: nextDoc, dirty: nextDoc !== savedDoc, past: past.slice(0, target), future: [...undone, ...future] });
+        set({ doc: nextDoc, dirty: nextDoc !== savedDoc, past: past.slice(0, target), future: [...undone, ...future], revision: get().revision + 1 });
       } else {
         const k = target - now;
         const redone = future.slice(0, k).map((e, i) => swap(e, i === 0 ? doc : future[i - 1]!.doc));
         const nextDoc = future[k - 1]!.doc;
-        set({ doc: nextDoc, dirty: nextDoc !== savedDoc, past: trimHistory([...past, ...redone]), future: future.slice(k) });
+        set({ doc: nextDoc, dirty: nextDoc !== savedDoc, past: trimHistory([...past, ...redone]), future: future.slice(k), revision: get().revision + 1 });
       }
       get().pruneSelection();
     },

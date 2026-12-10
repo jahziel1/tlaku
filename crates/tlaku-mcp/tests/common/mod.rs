@@ -5,10 +5,12 @@
 
 #![allow(dead_code)]
 
+pub mod fake_bridge;
+
 use rmcp::ServiceExt;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use tlaku_mcp::{Config, TlakuServer};
+use tlaku_mcp::{BridgeOptions, Config, TlakuServer};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 
 /// Carpeta temporal que se borra al terminar la prueba.
@@ -16,7 +18,11 @@ pub struct TempDir(pub PathBuf);
 
 impl TempDir {
     pub fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("tlaku-mcp-test-{tag}-{}", std::process::id()));
+        // El contador evita que dos pruebas en paralelo con la misma etiqueta compartan carpeta.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("tlaku-mcp-test-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let canon = dir.canonicalize().unwrap();
@@ -107,12 +113,57 @@ impl Client {
         c
     }
 
+    /// Como `start`, con el puente de la app en `bridge_file` (archivo de descubrimiento) y una
+    /// espera por petición de `timeout_ms`.
+    pub async fn start_live(allow: &[&Path], bridge_file: &Path, timeout_ms: u64) -> Self {
+        let mut c = Self::connect_with(
+            allow,
+            BridgeOptions {
+                file: Some(bridge_file.to_path_buf()),
+                timeout: std::time::Duration::from_millis(timeout_ms),
+            },
+        )
+        .await;
+        let init = c
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pruebas", "version": "0"}
+                }),
+            )
+            .await;
+        assert!(
+            init["result"]["serverInfo"]["name"] == "tlaku-mcp",
+            "{init}"
+        );
+        c.notify("notifications/initialized", json!({})).await;
+        c
+    }
+
     /// Conecta sin hacer `initialize` (para probar el ciclo de vida sin estado de 2026-07-28).
     pub async fn connect(allow: &[&Path]) -> Self {
-        let server = TlakuServer::new(Config {
-            allow_dirs: allow.iter().map(|p| p.to_path_buf()).collect(),
-            ..Config::default()
-        })
+        // Sin puente: un archivo que no existe, para que ninguna prueba hable con una app real.
+        let nowhere = std::env::temp_dir().join("tlaku-mcp-test-no-bridge.json");
+        Self::connect_with(
+            allow,
+            BridgeOptions {
+                file: Some(nowhere),
+                ..BridgeOptions::default()
+            },
+        )
+        .await
+    }
+
+    async fn connect_with(allow: &[&Path], bridge: BridgeOptions) -> Self {
+        let server = TlakuServer::with_bridge(
+            Config {
+                allow_dirs: allow.iter().map(|p| p.to_path_buf()).collect(),
+                ..Config::default()
+            },
+            bridge,
+        )
         .expect("el servidor arranca");
         let (server_io, client_io) = tokio::io::duplex(8 * 1024 * 1024);
         tokio::spawn(async move {

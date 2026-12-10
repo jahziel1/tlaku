@@ -108,6 +108,13 @@ export interface Prefs {
    * `features/settings/bundle.ts`): un archivo ajeno no debe poder abrir el láser a la red.
    */
   remoteEnabled: boolean;
+  /**
+   * «Conexión en vivo» del servidor MCP (`features/mcpLive`, `src-tauri/src/mcp_bridge`): un agente de IA
+   * puede ver y editar el diseño abierto (cada lote de cambios, un paso de deshacer). Nunca toca la
+   * máquina. Apagada de fábrica; sin ella no hay socket ni archivo de descubrimiento. No se toma de
+   * paquetes importados (ver `features/settings/bundle.ts`).
+   */
+  mcpLive: boolean;
   /** Puerto TCP del control remoto (sin privilegios). */
   remotePort: number;
   /** IP de la red local donde escuchar; `null` = la recomendada. */
@@ -199,6 +206,7 @@ export const PREF_SPECS: PrefSpecs = {
   automationPort: { kind: 'number', min: 1024, max: 65535, step: 1, integer: true, default: 47801 },
   automationAllowStart: { kind: 'bool', default: false },
   remoteEnabled: { kind: 'bool', default: false },
+  mcpLive: { kind: 'bool', default: false },
   remotePort: { kind: 'number', min: 1024, max: 65535, step: 1, integer: true, default: 47802 },
   remoteIp: {
     kind: 'json',

@@ -20,6 +20,8 @@ import type {
   LhyPreview,
   LhyState,
   OverrideKind,
+  McpBridgeReply,
+  McpBridgeStatus,
   McpLaunchInfo,
   ProbeTouch,
   RealtimeCommand,
@@ -451,6 +453,12 @@ export interface LaserApi {
   setEngineLocale(args: { locale: 'es' | 'en' }): Promise<void>;
   /** Cómo lanzar el servidor MCP con esta instalación (Ayuda > Conectar un agente de IA); no inicia nada. */
   mcpLaunchInfo(): Promise<McpLaunchInfo>;
+  /** Enciende o apaga el puente del MCP en vivo (preferencia `mcpLive`); ver `docs/app-api/mcp-puente.md`. */
+  mcpBridgeConfigure(args: { enabled: boolean }): Promise<McpBridgeStatus>;
+  /** Contesta una petición `mcp://request`. `false` si ya nadie la esperaba (venció). */
+  mcpBridgeReply(args: { req: number; reply: McpBridgeReply }): Promise<boolean>;
+  /** Archivos con los que se lanzó la app (o que llegaron antes de estar lista); desde aquí llegan por `app://open-files`. */
+  openRequestsTake(): Promise<string[]>;
 
   // Archivos y proyecto
   importFile(args: { path: string }): Promise<ImportResult>;
@@ -1015,6 +1023,9 @@ export const COMMAND_NAMES = {
   appVersion: 'app_version',
   setEngineLocale: 'set_engine_locale',
   mcpLaunchInfo: 'mcp_launch_info',
+  mcpBridgeConfigure: 'mcp_bridge_configure',
+  mcpBridgeReply: 'mcp_bridge_reply',
+  openRequestsTake: 'open_requests_take',
   importFile: 'import_file',
   saveProject: 'save_project',
   loadProject: 'load_project',
@@ -1212,5 +1223,7 @@ export const EVENT_NAMES: readonly EventName[] = [
   'remote://clients',
   'remote://start',
   'remote://action',
+  'mcp://request',
+  'app://open-files',
   'menu://preferences',
 ];

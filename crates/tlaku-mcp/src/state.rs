@@ -5,10 +5,14 @@
 //! copia para `tlaku_undo`: deshace el último lote del agente en ese documento.
 //!
 //! El estado vive en memoria: lo que no se guarda con `tlaku_save_as` se pierde al cerrar el
-//! servidor. (En el modo en vivo de la fase M2 el documento es el de la app; aquí es una copia.)
+//! servidor. En el modo en vivo un documento puede estar **vinculado** a una pestaña de la app
+//! (`linked`): sigue siendo una copia local, y cada lote que se confirma aquí se manda a la app
+//! (`tools/mod.rs`, `edit_doc`); si la app dice que el usuario cambió el diseño, el lote se
+//! descarta y la copia se vuelve a leer de la app.
 
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
+use serde_json::Value;
 use std::path::PathBuf;
 use tlaku_doc::Document;
 
@@ -35,6 +39,16 @@ pub struct ChangeNote {
     pub label: String,
 }
 
+/// Pestaña de la app a la que sigue un documento.
+#[derive(Debug, Clone)]
+pub struct Linked {
+    /// Identificador de la pestaña, tal como lo manda la app.
+    pub tab_id: Value,
+    pub tab_name: String,
+    /// Revisión de la pestaña tras el último intercambio con la app.
+    pub app_revision: u64,
+}
+
 #[derive(Debug)]
 pub struct OpenDoc {
     pub id: String,
@@ -46,8 +60,19 @@ pub struct OpenDoc {
     pub bed_mm: [f64; 2],
     /// Revisión guardada en disco por última vez (`None` si nunca).
     pub saved_revision: Option<u64>,
+    /// Pestaña de la app con la que se sincroniza (`None`: documento solo en memoria).
+    pub linked: Option<Linked>,
     undo: Vec<UndoEntry>,
+    /// Último lote que se deshizo (para devolverlo si la app no lo acepta).
+    last_undone: Option<UndoEntry>,
     log: Vec<ChangeNote>,
+}
+
+/// Qué hizo el último cambio local, para poder revertirlo si la app lo rechaza.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastChange {
+    Commit,
+    Undo,
 }
 
 impl OpenDoc {
@@ -62,6 +87,7 @@ impl OpenDoc {
     /// Aplica un cambio ya calculado: guarda la copia para deshacer, sube la revisión y devuelve
     /// la nueva.
     pub fn commit(&mut self, new_doc: Document, label: &str) -> u64 {
+        self.last_undone = None;
         let old = std::mem::replace(&mut self.doc, new_doc);
         self.undo.push(UndoEntry {
             doc: old,
@@ -89,9 +115,56 @@ impl OpenDoc {
     /// deshacer también es un cambio).
     pub fn undo(&mut self) -> Option<(String, u64)> {
         let entry = self.undo.pop()?;
-        self.doc = entry.doc;
-        let rev = self.bump(&format!("undo: {}", entry.label));
-        Some((entry.label, rev))
+        let label = entry.label.clone();
+        // Lo que se deshizo se recuerda con el documento que había justo antes de deshacer.
+        self.last_undone = Some(UndoEntry {
+            doc: std::mem::replace(&mut self.doc, entry.doc),
+            label: entry.label,
+        });
+        let rev = self.bump(&format!("undo: {label}"));
+        Some((label, rev))
+    }
+
+    /// Etiqueta del último cambio.
+    pub fn last_label(&self) -> String {
+        self.log.last().map(|n| n.label.clone()).unwrap_or_default()
+    }
+
+    /// Revierte un cambio local que la app no aceptó: deja el documento, la revisión y las pilas
+    /// como estaban antes de ese cambio.
+    pub fn rollback(&mut self, what: LastChange) {
+        match what {
+            LastChange::Commit => {
+                if let Some(entry) = self.undo.pop() {
+                    self.doc = entry.doc;
+                    self.revision = self.revision.saturating_sub(1);
+                    self.log.pop();
+                }
+            }
+            LastChange::Undo => {
+                if let Some(undone) = self.last_undone.take() {
+                    // El documento actual es el de antes del lote: vuelve a la pila de deshacer.
+                    let before = std::mem::replace(&mut self.doc, undone.doc);
+                    self.undo.push(UndoEntry {
+                        doc: before,
+                        label: undone.label,
+                    });
+                    self.revision = self.revision.saturating_sub(1);
+                    self.log.pop();
+                }
+            }
+        }
+    }
+
+    /// Reemplaza el contenido por el que tiene la app (tras un conflicto o al vincular). Es un
+    /// cambio de revisión; el historial de deshacer se borra porque ya no describe el diseño.
+    pub fn replace_from_app(&mut self, doc: Document, path: Option<PathBuf>, note: &str) {
+        self.doc = doc;
+        self.path = path;
+        self.undo.clear();
+        self.last_undone = None;
+        self.bump(note);
+        self.saved_revision = self.path.as_ref().map(|_| self.revision);
     }
 
     /// Error de conflicto si `base` no es la revisión actual, con lo que cambió desde entonces.
@@ -163,7 +236,9 @@ impl Workspace {
             path,
             bed_mm,
             saved_revision,
+            linked: None,
             undo: Vec::new(),
+            last_undone: None,
             log: Vec::new(),
         });
         Ok(self.docs.last_mut().expect("recién agregado"))

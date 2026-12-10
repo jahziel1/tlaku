@@ -8,6 +8,7 @@ export const history: { [K in keyof typeof Source]?: string } = {
   'history.initial': 'Initial state',
   'history.group': 'Group',
   'history.ungroup': 'Ungroup',
+  'history.agent': 'Agent: {label}',
 
   // ---- commands -----------------------------------------------------------
   'history.cmd.pasteInPlace': 'Paste in Place',

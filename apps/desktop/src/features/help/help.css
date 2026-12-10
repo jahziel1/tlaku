@@ -582,6 +582,18 @@ ol.md__list {
 .mcp__safety {
   font-weight: 600;
 }
+.mcp__live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.mcp__live h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
 .mcp__folder {
   display: flex;
   flex-wrap: wrap;
