@@ -108,6 +108,7 @@ export function createTauriApi(): LaserApi {
     shapeOp: (a) => call('shapeOp', a),
     warpObjects: (a) => call('warpObjects', a),
     hullOutline: (a) => call('hullOutline', a),
+    freehandFit: (a) => call('freehandFit', a),
     listGenerators: () => call('listGenerators'),
     generatePart: (a) => call('generatePart', a),
     tangentCircles: (a) => call('tangentCircles', a),

@@ -171,6 +171,27 @@ export function drawDraft(ctx: CanvasRenderingContext2D, { view, overlay, palett
     }
     ctx.stroke();
   }
+  if (d.ink && d.ink.length > 0) {
+    // Tinta del dibujo a mano: el grosor sigue a la presión del lápiz, pero solo en pantalla.
+    ctx.lineCap = 'round';
+    let prev = worldToScreen(view, [d.ink[0]![0], d.ink[0]![1]]);
+    if (d.ink.length === 1) {
+      ctx.fillStyle = p.selection;
+      ctx.beginPath();
+      ctx.arc(prev[0], prev[1], 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 1; i < d.ink.length; i++) {
+      const cur = d.ink[i]!;
+      const next = worldToScreen(view, [cur[0], cur[1]]);
+      ctx.lineWidth = 1 + 3 * Math.min(1, Math.max(0, (d.ink[i - 1]![2] + cur[2]) / 2));
+      ctx.beginPath();
+      ctx.moveTo(prev[0], prev[1]);
+      ctx.lineTo(next[0], next[1]);
+      ctx.stroke();
+      prev = next;
+    }
+  }
   if (d.rubber) {
     if (d.nodes) {
       // Curva en curso: un cuadrito en cada nodo puesto.

@@ -292,6 +292,16 @@ fn fit_cubic(pts: &[Point], t1: Point, t2: Point, tol: f64, out: &mut Vec<Cubic>
     fit_cubic(&pts[split..], mul(center, -1.0), t2, tol, out, depth + 1);
 }
 
+/// Ajusta cúbicas (Schneider) a `pts` con las tangentes unitarias de los extremos `t1` (hacia
+/// dentro desde el inicio) y `t2` (hacia dentro desde el final); lo usa el dibujo a mano.
+pub(crate) fn fit_cubics(pts: &[Point], t1: Point, t2: Point, tol: f64) -> Vec<[Point; 4]> {
+    let mut out = Vec::new();
+    if pts.len() >= 2 {
+        fit_cubic(pts, t1, t2, tol, &mut out, 0);
+    }
+    out
+}
+
 /// Distancia máxima de la cúbica a la polilínea `run` (muestreada), y viceversa de `run` a la curva.
 fn fit_error(curves: &[Cubic], run: &[Point]) -> f64 {
     let mut worst: f64 = 0.0;

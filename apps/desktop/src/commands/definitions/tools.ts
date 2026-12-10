@@ -9,12 +9,13 @@ import type { CommandDef } from '../types';
  * (no dependen de qué panel tiene el foco). Escape vuelve a Seleccionar.
  */
 /** Herramientas con su texto en el diccionario del área canvas (el resto usa `cmd.tool.*`). */
-const OWN_LABELS: Partial<Record<ToolId, I18nKey>> = { tabs: 'canvas.cmd.toolTabs', start: 'canvas.cmd.toolStart', trim: 'canvas.cmd.toolTrim', warp: 'canvas.cmd.toolWarp', fillet: 'canvas.cmd.toolFillet' };
+const OWN_LABELS: Partial<Record<ToolId, I18nKey>> = { tabs: 'canvas.cmd.toolTabs', start: 'canvas.cmd.toolStart', trim: 'canvas.cmd.toolTrim', warp: 'canvas.cmd.toolWarp', fillet: 'canvas.cmd.toolFillet', freehand: 'canvas.cmd.toolFreehand' };
 
 const KEYS: Record<ToolId, string[]> = {
   select: ['V', 'Escape'],
   nodes: ['N'],
   line: ['L'],
+  freehand: ['D'],
   rect: ['R'],
   ellipse: ['E'],
   polygon: ['G'],
@@ -45,6 +46,11 @@ const KEYS: Record<ToolId, string[]> = {
  *    Un clic sobre el primer nodo cierra la forma. Doble clic, Intro o clic derecho la dejan
  *    abierta; `C` la cierra; Retroceso quita el último nodo. El cursor se pega a nodos, puntos
  *    medios, centros e intersecciones (Alt lo suspende).
+ *  - D `tool.freehand`: dibujo a mano con lápiz o ratón; al soltar, el motor devuelve una línea
+ *    central limpia (curvas Bézier, tolerancia según el zoom) como un solo objeto y un solo paso de
+ *    historial. La barra de la herramienta cierra el trazo si termina cerca del inicio, lo une a
+ *    extremos cercanos de otros caminos, endereza a 0/45/90° los trazos casi rectos y deja que el
+ *    dedo también dibuje (por omisión el dedo mueve la vista). La presión solo cambia la tinta.
  *  - R `tool.rect` / E `tool.ellipse`: arrastrar; Mayús = cuadrado / círculo. El radio de esquinas
  *    del rectángulo está en la barra numérica.
  *  - G `tool.polygon` / Mayús+G `tool.star`: arrastrar desde el centro; el radio y el giro los marca

@@ -241,6 +241,7 @@ Windows/Linux format (on macOS, `Ctrl` is `⌘`, `Alt` is `⌥` and `Shift` is `
 | Tools | Select | `V` or `Esc` |
 |  | Edit Nodes | `N` |
 |  | Draw Line | `L` |
+|  | Freehand drawing | `D` |
 |  | Rectangle | `R` |
 |  | Ellipse | `E` |
 |  | Polygon | `G` |

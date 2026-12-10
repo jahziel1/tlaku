@@ -18,6 +18,8 @@ export interface DraftShape {
   nodes?: Point[];
   /** Manijas de Bézier a mostrar: pares (nodo, extremo de la manija). */
   handles?: [Point, Point][];
+  /** Tinta del dibujo a mano: puntos filtrados (mm) con la presión del lápiz (0 a 1), solo para pintar. */
+  ink?: [number, number, number][];
   /** Agarraderas cuadradas (por ejemplo, los puntos de la malla de Deformar); `hotGrip` es la resaltada. */
   grips?: Point[];
   hotGrip?: number;
@@ -68,7 +70,7 @@ export interface GuideDrag {
   remove: boolean;
 }
 
-export type GestureKind = 'move' | 'scale' | 'rotate' | 'marquee' | 'draw' | 'polyline' | 'nodes' | 'pick' | 'measure' | 'guide' | 'warp';
+export type GestureKind = 'move' | 'scale' | 'rotate' | 'marquee' | 'draw' | 'polyline' | 'nodes' | 'pick' | 'measure' | 'guide' | 'warp' | 'freehand';
 
 /** Resultado vivo de un arrastre de nodos o manejadores: el objeto se dibuja con él hasta soltar. */
 export interface NodePreview {
@@ -170,6 +172,11 @@ export function cancelGesture(): boolean {
   if (useInteraction.getState().gesture === null) return false;
   hooks.cancel?.();
   return true;
+}
+
+/** Cancela lo que haya en curso aunque no marque un gesto (un clic sin arrastre, un dedo que empieza). */
+export function cancelAllGestures(): void {
+  hooks.cancel?.();
 }
 
 export function polylineInProgress(): boolean {
