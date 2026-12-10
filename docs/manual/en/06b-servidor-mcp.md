@@ -112,7 +112,7 @@ Antigravity (Google's editor) accepts stdio MCP servers, but **we could not veri
 
 ## The tools
 
-The agent sees these 17 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
+The agent sees these 19 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
 
 | Group | Tool | What it does |
 |---|---|---|
@@ -131,6 +131,7 @@ The agent sees these 17 tools (all prefixed `tlaku_`). Those that return data gi
 | | `import_image` | Places an image as a raster object to engrave, with its size and position. |
 | Quality | `check_design` | Can it be cut? (see below). |
 | | `measure` | Boxes, areas, perimeters, distances and estimated time. |
+| Live | `app_status`, `open_in_app` | Only with the app open and the live connection on: see [The live agent](#the-live-agent-working-on-the-open-tab). `open_document` also takes `app: true`. |
 
 Everything is in **millimeters**, with the origin at the **bottom-left** and Y pointing up; rotations are counter-clockwise.
 
@@ -176,7 +177,7 @@ The numbers in the example are illustrative; what matters is the order: **inspec
 
 ## Known limits
 
-- **File mode only.** The agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku.
+- **File mode and live mode.** Without the live connection the agent edits in-memory copies and cannot see the project you have open in the app: save the `.tlaku` and open it in Tlaku. With the live connection (see below) it works on an open tab, under the rules described there.
 - **Planned tools that do not exist yet:** `inspect_image` (histogram and suggested threshold), `compare_with_reference` (compare the design with the reference image), `arrange` (lay parts out on the sheet) and a proposal you approve inside the chat. There are no predefined prompts or workflow shortcuts either.
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
 - **`check_design` does not measure the true width of a piece:** it uses each contour's bounding box, so it misses thin diagonal strips and narrow necks. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
@@ -190,6 +191,40 @@ The numbers in the example are illustrative; what matters is the order: **inspec
 - **The client does not see the tools:** copy the block again from **Help > Connect an AI Agent (MCP)…** (the path must be the full path to an executable file; on macOS, open the app once first), restart the client and read its MCP log. Try the command by hand in a terminal: `<Tlaku program> mcp --allow-dir ~/Tlaku` should sit waiting and write nothing to standard output (that channel belongs to the protocol; warnings go to stderr).
 - **"Path ... is outside the allowed folders":** the file is not inside any `--allow-dir` folder. Copy it there or add another folder.
 - **An agent error** always says what failed and how to fix it; `apply_ops` batches are applied completely or change nothing.
+
+## The live agent: working on the open tab
+
+With Tlaku open and the **live connection** on (**Help > Connect an AI Agent (MCP)...**), the agent can work on the design you are looking at instead of on a file. Nothing else needs configuring in the client: it is the same `tlaku mcp` server, which finds the app on its own. The allowed folders (`--allow-dir`) still rule everything that reads or writes the disk.
+
+**Tools**
+
+| Tool | What it does |
+|---|---|
+| `app_status` | Is Tlaku open and live? Returns the tabs: id, name, file, revision, which one is active and whether a running task blocks it. If the app is closed or the switch is off it **does not fail**: it says `live: false` and what to do. |
+| `open_document` with `{"app": true}` (and `tab_id` for a tab other than the active one) | Loads that tab's design into a **linked** `doc_id`. From then on every change by the agent is applied to the server's copy and to the tab. |
+| `open_in_app` with `doc_id` or `path` | Shows a design in the app and brings it to the front. With a `doc_id` that is not linked, it first saves it as a `.tlaku` (inside an allowed folder; `save_as` picks the file) and opens it in a new tab. With a `doc_id` that is already linked it only brings the window to the front. |
+
+**What happens with each batch**
+
+- `apply_ops`, `generate_part`, `trace_image`, `import_image` and `set_layer` are applied to the agent's copy and, if the app accepts them, land in the tab as **one history entry** called "Agent: ..." (with the batch label). **Undo** in Tlaku removes the whole batch.
+- If **you changed the design while the agent was working**, the batch is refused: the app reports a conflict, the change is **not** kept anywhere and the agent gets an error that explains it. Its copy is re-read from the app, so it sees your changes before trying again. Nothing is overwritten blindly.
+- If the tab is the source of a **running job**, it cannot be changed: the agent gets an error and nothing is touched.
+- `undo` on a linked document sends the previous state as a new batch (in the app it shows as "Agent: undo: ...", which can also be undone). If you changed something in between it reports a conflict instead of overwriting it. You can undo in the app yourself whenever you like.
+- If the app closes or the connection is switched off mid-session, the agent gets a clear message ("Tlaku is not open..." or "Live connection is off..."); the next attempt reconnects by itself.
+
+**Safety.** The bridge can only read and replace documents, open a file and bring the window to the front. Neither this mode nor any new tool connects to, moves, frames or sends anything to the machine: you are still the one who reviews and sends the job from the app.
+
+**Example: "design it and leave it open in Tlaku for me"**
+
+> **You:** Make me a 60 x 40 mm plate with my name engraved and leave it open in Tlaku.
+>
+> **Agent:** *(`app_status`)* Tlaku is open, with an active tab "Untitled". *(`open_document` with `app: true`)* Opened. *(`apply_ops`)* I added the plate and the text. *(`check_design`, `render_view`)* Everything is closed and inside the bed; here is how it looks. It is in your tab now: take a look and, if you do not like it, undo once ("Agent: plate with name").
+>
+> **You:** Add two holes to hang it.
+>
+> **Agent:** *(`apply_ops`, another small batch)* Done.
+
+If Tlaku is not open, the agent can still design in file mode, save the `.tlaku` and, once you open the app, use `open_in_app` to show it to you; if it cannot, it will tell you how to open the app and turn the connection on.
 
 ---
 

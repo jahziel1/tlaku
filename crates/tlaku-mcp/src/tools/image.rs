@@ -267,7 +267,7 @@ tlaku_check_design.",
         &self,
         Parameters(input): Parameters<TraceInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        finish(self.trace_image_impl(&input))
+        finish(self.trace_image_impl(&input).await)
     }
 
     #[tool(
@@ -290,19 +290,19 @@ layer by default. Undoable with tlaku_undo. To turn a drawing into cuttable outl
         &self,
         Parameters(input): Parameters<ImportImageInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        finish(self.import_image_impl(&input))
+        finish(self.import_image_impl(&input).await)
     }
 }
 
 impl TlakuServer {
-    fn trace_image_impl(&self, input: &TraceInput) -> ToolResult<CallToolResult> {
+    async fn trace_image_impl(&self, input: &TraceInput) -> ToolResult<CallToolResult> {
         let at = check_at(input.at)?;
         if let Some(id) = &input.id {
             check_id(id)?;
         }
         let ceiling = self.shared.max_render_px;
         let preview_px = ceiling.min(1024);
-        self.with_doc(&input.doc_id, |d| {
+        self.edit_doc(&input.doc_id, |d| {
             d.check_base(input.base_revision)?;
             let (bytes, source_name) =
                 self.trace_source(d, input.path.as_deref(), input.object_id.as_deref())?;
@@ -522,16 +522,16 @@ impl TlakuServer {
                 ));
             }
             Ok(result)
-        })
+        }).await
     }
 
-    fn import_image_impl(&self, input: &ImportImageInput) -> ToolResult<CallToolResult> {
+    async fn import_image_impl(&self, input: &ImportImageInput) -> ToolResult<CallToolResult> {
         let at = check_at(input.at)?;
         if let Some(id) = &input.id {
             check_id(id)?;
         }
         let file = self.shared.allowed.resolve_read(&input.path, IMPORT_EXTS)?;
-        self.with_doc(&input.doc_id, |d| {
+        self.edit_doc(&input.doc_id, |d| {
             d.check_base(input.base_revision)?;
             let imported = crate::project::import_untrusted(&file)?;
             let mut warnings = imported.warnings;
@@ -632,7 +632,7 @@ impl TlakuServer {
                 text.push_str(&format!("\nWarning: {w}"));
             }
             reply(text, &out)
-        })
+        }).await
     }
 }
 

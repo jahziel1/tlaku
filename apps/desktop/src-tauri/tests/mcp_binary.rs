@@ -66,6 +66,8 @@ fn app_binary_serves_mcp_over_stdio_without_opening_a_window() {
     let mut child = Command::new(APP)
         .args(["mcp", "--allow-dir"])
         .arg(&dir)
+        // Sin app abierta: nunca se habla con una app real de quien corre las pruebas.
+        .env("TLAKU_BRIDGE_FILE", dir.join("no-bridge.json"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -99,6 +101,7 @@ fn app_binary_serves_mcp_over_stdio_without_opening_a_window() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"tlaku_open_document"), "{names:?}");
+    assert!(names.contains(&"tlaku_app_status"), "{names:?}");
     assert!(
         names.iter().all(|n| n.starts_with("tlaku_")),
         "herramienta fuera de lugar: {names:?}"
