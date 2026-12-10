@@ -1,4 +1,5 @@
 import { getTabletTransport, pairWithCode, readPairCode, RemoteError, type RemoteTransport } from '@/api/remote';
+import { registerPwa } from './pwa';
 
 /** Lo que dejó el arranque de la tablet. */
 export interface BootResult {
@@ -13,6 +14,8 @@ interface BootDeps {
   location: { hash: string; pathname: string; search: string };
   /** Quita el código de la barra de direcciones y del historial. */
   forget: (url: string) => void;
+  /** Registra el service worker (solo con HTTPS y en modo tablet; ver `pwa.ts`). Opcional. */
+  registerPwa?: () => Promise<unknown>;
 }
 
 /**
@@ -24,6 +27,8 @@ interface BootDeps {
  */
 export async function runBoot(deps: BootDeps): Promise<BootResult> {
   let pairError: string | null = null;
+  // No espera: la tablet funciona igual sin service worker, y un fallo del registro no frena el arranque.
+  void deps.registerPwa?.().catch(() => undefined);
   const code = readPairCode(deps.location.hash);
   if (code) {
     try {
@@ -53,6 +58,7 @@ export function bootTablet(): Promise<BootResult> {
     pair: (code) => pairWithCode(code),
     location: window.location,
     forget: (url) => window.history.replaceState(null, '', url),
+    registerPwa: () => registerPwa(),
   }).finally(() => {
     inflight = null;
   });
