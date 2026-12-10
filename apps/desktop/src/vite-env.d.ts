@@ -9,3 +9,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Identificador de compilación (versión + commit); lo inyecta `vite.config.ts` y es el mismo que lleva `sw.js`. */
+declare const __TLAKU_BUILD__: string;
