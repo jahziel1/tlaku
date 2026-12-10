@@ -111,7 +111,28 @@ polígonos de 3 y 6 vértices salen con un error relativo de entre 0,003 y 0,02,
 
 ## 6. Interfaz
 
-(la completa T4-B)
+Mientras se dibuja a mano (ratón, Wacom o lápiz de la tablet), `freehandTool` arma un temporizador de **500 ms**
+desde el último punto en que el puntero se movió 4 px de pantalla o más. Al cumplirse llama a `recognize_shape`
+con los puntos filtrados en mm. En la tablet el comando va por el transporte remoto (`recognize_shape` está en la
+lista blanca).
+
+- **Vista previa:** si llega una forma y el puntero sigue quieto, la tinta se reemplaza por la forma (el borrador
+  del lienzo). Moverse escala la forma desde su centro (círculo, elipse, rectángulo y polígono) o mueve el extremo
+  más cercano de la línea. Esc, solo en escritorio, vuelve a la tinta y ese trazo ya no se reconoce.
+- **Al soltar** se crea el objeto en un solo paso de deshacer («Forma reconocida: …») y queda seleccionado:
+  círculo, elipse y rectángulo como formas con parámetros (`newShapeObject`, campos editables, giro en la
+  matriz); línea y polígono como caminos. Un fallo, un `null` o la preferencia apagada dejan intacto el flujo de
+  `freehand_fit`.
+- **Preferencias:** `recognizeShapes` (activa por omisión) y `fingerDraws` se guardan con `readPref`/`writePref`
+  (`tlaku.freehand.*`); en la tablet se quedan en su navegador. En escritorio son un botón de `FreehandBar`; en la
+  tablet, casillas de Más › Ajustes (`SettingsSheet.tsx`), junto a enderezar a 0/45/90°, ajuste magnético,
+  cuadrícula y barra para zurdos.
+- **Medir y escalar:** Más › Medir activa la herramienta de medida en la tablet. Con una línea de medida hecha,
+  «Escalar a…» (`ScaleToMeasure.tsx`, lógica en `measureScale.ts`) pide la longitud real (en la tablet, siempre
+  en mm) y escala la selección, o todo el diseño, por real/medida desde su centro, en un solo paso de deshacer.
+  Sirve también en escritorio.
+- **Límite:** en la tablet no hay Esc. Si una forma reconocida no se quería, se deshace y se vuelve a dibujar, o
+  se apaga el reconocimiento en Ajustes.
 
 ## 7. Pruebas
 
