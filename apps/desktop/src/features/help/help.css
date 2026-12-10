@@ -64,6 +64,15 @@
 .help__body--single {
   grid-template-columns: minmax(0, 1fr);
 }
+/* Diálogos de Ayuda de una sola columna (agente de IA, tablet): sin la rejilla del manual y con el
+   mismo margen interior que el texto del manual. */
+.help__body.mcp,
+.help__body.tablet {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-6);
+  overflow-y: auto;
+}
 .help__nav {
   display: flex;
   flex-direction: column;
