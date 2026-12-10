@@ -598,3 +598,34 @@ html.tablet-ui,
 html.tablet-ui body {
   overscroll-behavior: none;
 }
+
+/* ---- HTTPS en el diálogo de la computadora (T3-4) ---------------------------------------------- */
+
+.tablet-fp {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+.tablet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+.tablet-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.tablet-notices p,
+.tablet-regen .help__warnnote p {
+  margin: 0;
+}
+.tablet-regen .help__warnnote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
