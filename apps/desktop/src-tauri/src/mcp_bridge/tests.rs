@@ -1,6 +1,9 @@
 //! Pruebas del puente: lógica pura (protocolo, sesión, reenvío con tiempo de espera) y el socket de
 //! verdad con un cliente de prueba (token malo, `busy`, `hello` faltante, mensaje enorme).
 
+// Las pruebas del socket de verdad son solo de Unix: en Windows sus ayudantes e imports quedan sin uso.
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+
 use super::discovery::{self, Discovery, SocketAddr};
 use super::protocol::{
     BridgeError, Code, MAX_LABEL_CHARS, Method, UiReply, normalize_document, parse_request,
