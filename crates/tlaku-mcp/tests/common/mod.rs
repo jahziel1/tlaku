@@ -19,7 +19,16 @@ impl TempDir {
         let dir = std::env::temp_dir().join(format!("tlaku-mcp-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Self(dir.canonicalize().unwrap())
+        let canon = dir.canonicalize().unwrap();
+        // La misma forma que devuelve el servidor: en Windows, sin el prefijo `\\?\`.
+        #[cfg(windows)]
+        if let Some(rest) = canon.to_str().and_then(|s| s.strip_prefix(r"\\?\"))
+            && let [drive, b':', b'\\', ..] = rest.as_bytes()
+            && drive.is_ascii_alphabetic()
+        {
+            return Self(PathBuf::from(rest));
+        }
+        Self(canon)
     }
 
     pub fn path(&self) -> &Path {
