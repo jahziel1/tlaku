@@ -452,3 +452,109 @@
   box-shadow: none;
   background: transparent;
 }
+
+/* T2c-A: botón «Más» y hojas de capas, piezas y códigos. */
+.tablet-bar__pop--end {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.tablet-sheet--layers,
+.tablet-sheet--parts,
+.tablet-sheet--code {
+  bottom: var(--s-4);
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.tablet-chips,
+.tablet-segment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+.tablet-segment > .tablet-btn {
+  flex: 1 1 0;
+  justify-content: center;
+  padding: 0 var(--s-4);
+  border-color: var(--border-strong);
+}
+.tablet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 48px;
+  padding: 0 var(--s-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-size: 14px;
+}
+.tablet-chip[aria-pressed='true'] {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.tablet-chip__swatch {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+.tablet-sheet__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  align-items: end;
+  gap: var(--s-4);
+}
+.tablet-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-6);
+}
+.tablet-parts__form {
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+.tablet-parts__side {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.tablet-parts__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+  padding: var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.tablet-parts__stage > svg,
+.tablet-code__svg {
+  width: 100%;
+  max-height: 220px;
+}
+.tablet-sheet--parts .parts__form,
+.tablet-sheet--parts .parts__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+/* Las acciones (Insertar) quedan a la vista aunque la hoja de piezas o de código se desplace. */
+.tablet-sheet--parts > .tablet-sheet__actions,
+.tablet-sheet--code > .tablet-sheet__actions {
+  position: sticky;
+  bottom: calc(-1 * var(--s-5));
+  z-index: 1;
+  margin: 0 calc(-1 * var(--s-5)) calc(-1 * var(--s-5));
+  padding: var(--s-4) var(--s-5);
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
+}

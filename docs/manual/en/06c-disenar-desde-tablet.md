@@ -60,6 +60,14 @@ The tablet only does **editing calculations**: geometry or text goes in and geom
 
 The photo travels to the computer **as bytes** and is vectorized in memory: **it is not saved on the computer's disk** and not sent to any internet service.
 
+## Layers, parts and codes from the tablet
+
+Tap **More** in the bottom bar: **Layers**, **Parts** and **Code** unfold. Each one opens a sheet over the canvas (with an **X** to close it). Everything you do there is an ordinary design change: it travels to the computer like a stroke and **undo** removes it.
+
+- **Layers.** Pick the layer by tapping its name (on opening, the one for your selection is shown). If the selection is on another layer, the **Move the selection to "…"** button moves it to the chosen layer. With the large fields you change the **speed** (mm/min; on a galvo machine, mm/s), the **power** (0 to 100%) and the **passes**; with the three buttons, the **mode** (line to cut, fill to engrave, image); and with the last button, whether the layer is **shown on the canvas**. An out-of-range value is clamped for you. Each changed field is **one history step**. The material library is not here: it lives on the computer's disk.
+- **Parts.** Pick a generator (box, hinge, gears…), adjust its measurements with the large fields (they start at the factory values; **Factory values** restores them) and tap **Insert**. The sheet shows a preview and the size; the parts land on the bed in a free spot, on the active cut layer (labels go to a new low-power layer) and are **one history step**.
+- **Code.** Pick the type (QR, Data Matrix and the barcodes), type the content and set the size and margin. The computer calculates the code and you see it in the sheet; **Insert** places it at the center of what you see, on the active layer. There are no variables or file columns, and no human-readable text under the bars either (it needs fonts from the computer's disk).
+
 ## Common problems
 
 | Symptom | What to do |

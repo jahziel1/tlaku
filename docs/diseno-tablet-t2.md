@@ -244,6 +244,37 @@ Código en `features/tablet/` (`TabletEditor.tsx` monta todo; pruebas `TabletUi.
   checkbox/radio de los paneles flotantes del lienzo (propiedades de forma) se agrandan a 44 px por CSS
   pero no se rediseñaron; sin probar con lápiz ni tablet reales.
 
+## 8c. Capas, piezas y códigos en la tablet (T2c-A, hecho)
+
+Botón **Más** en `TabletToolbar` (con el de Calcar, al final de la barra) que despliega **Capas**, **Piezas** y
+**Código**; cada uno abre una hoja flotante (`LayersSheet`, `PartsSheet`, `CodeSheet`, en `features/tablet/`) que la
+barra monta con un portal dentro de `.tablet-editor__main` (así `TabletEditor` no cambia). Pruebas:
+`TabletSheets.test.tsx`. **Sin cambios en Rust ni en la lista blanca**: solo `list_generators`,
+`generate_part` y `generate_code`, que ya estaban.
+
+- **Capas:** chips con las capas del documento (la de la selección al abrir, si es una sola; si no, la
+  activa); «Pasar la selección a esta capa» (`assignObjectsToLayer`, un paso); modo línea/relleno/imagen,
+  velocidad (mm/min; mm/s con galvo, como `LayerFields`), potencia 0-100 % (si la capa usa potencia mínima, el
+  suelo es ella), pasadas y visibilidad. Todo con `updateLayer` del documento: un paso por campo (los
+  cambios seguidos del mismo campo se funden, como en el escritorio) y `sync.ts` lo envía como cualquier gesto.
+  Campos: `NumberField` (`inputmode="decimal"`, acota al rango de `FIELD_SPECS`). Sin materiales (tocan disco).
+- **Piezas:** reutiliza `usePartsUi`, `ParamForm`, `usePartsPreview` y `commitParts` del diálogo de
+  escritorio, sin cambios: una sola entrada `parts.history.insert` (capas nuevas y objetos juntos), el
+  grupo queda seleccionado. Capa de corte = la activa (o la primera de líneas); los rótulos van a una capa
+  nueva. «Regenerar» no se ofrece en la tablet.
+- **Código:** reutiliza `useCodeRun`, `specToSend`, `applyCodeToDoc`, `codeCenter` y `KINDS` de `features/codes`;
+  estado local (no el del diálogo). Sin variables, sin columnas CSV y sin texto legible (necesita fuentes
+  del disco). Un solo paso `codes.history.insert`.
+- **44 px:** todo cuelga de `.tablet-editor` (reglas de `tablet.css`); chips de 48 px, botones del modo de 52.
+- **Prueba real (macOS, app de desarrollo con `HOME` falso, tablet en el navegador del panel a 768×1024):**
+  desde la tablet se cambió la potencia de la capa «Corte» de 85 a 60 %, se insertó un QR (el motor de la PC lo
+  calculó y se vio en la hoja) y una «Caja con dientes» (6 piezas, valores de fábrica); la ventana de la PC
+  recibió las tres cosas como **tres entradas `history.tablet`** (potencia 60, objeto `code-1` y seis `box-*`).
+  Todos los controles de las tres hojas miden ≥ 44 px. Las acciones («Insertar») quedan fijas abajo de la hoja
+  (`position: sticky`) porque la de piezas se desplaza.
+- **Limitaciones:** las hojas de capas/piezas/código se montan abajo, igual que la del calco: si se abren
+  a la vez se encimarían (el botón «Más» abre una sola de las suyas). No se probó con lápiz ni tablet reales.
+
 ## 9. Riesgos y lo que queda para T3
 
 | Riesgo | Mitigación en T2a | Pendiente |

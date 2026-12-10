@@ -1,10 +1,14 @@
-import { Camera, Redo2, Shapes, Undo2 } from 'lucide-react';
-import { useState } from 'react';
+import { Boxes, Camera, Ellipsis, Layers, QrCode, Redo2, Shapes, Undo2 } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useCommand } from '@/commands/useCommand';
 import { COMMAND_ICONS } from '@/features/shell/icons';
 import { t, type I18nKey } from '@/i18n';
 import { useStore } from '@/store';
 import type { ToolId } from '@/store/selection';
+import { CodeSheet } from './CodeSheet';
+import { LayersSheet } from './LayersSheet';
+import { PartsSheet } from './PartsSheet';
 
 /** Herramientas básicas de la barra inferior: lo que se hace con el lápiz o el dedo sobre el lienzo. */
 export const MAIN_TOOLS = ['select', 'freehand', 'text', 'pan'] as const satisfies readonly ToolId[];
@@ -36,6 +40,27 @@ function ToolButton({ tool, onPicked }: { tool: ToolId; onPicked?: () => void })
   );
 }
 
+type MoreSheet = 'layers' | 'parts' | 'code';
+
+/** Las hojas del botón «Más»: capas, piezas de los generadores y códigos QR. */
+const MORE_SHEETS: { id: MoreSheet; Icon: typeof Layers }[] = [
+  { id: 'layers', Icon: Layers },
+  { id: 'parts', Icon: Boxes },
+  { id: 'code', Icon: QrCode },
+];
+
+function SheetFor({ which, onClose }: { which: MoreSheet; onClose: () => void }) {
+  if (which === 'layers') return <LayersSheet onClose={onClose} />;
+  if (which === 'parts') return <PartsSheet onClose={onClose} />;
+  return <CodeSheet onClose={onClose} />;
+}
+
+/** Las hojas flotan sobre el lienzo (`.tablet-editor__main`); sin editor alrededor (pruebas sueltas) quedan donde están. */
+function inMain(nav: HTMLElement | null, sheet: ReactNode): ReactNode {
+  const main = nav?.closest('.tablet-editor')?.querySelector('.tablet-editor__main');
+  return main ? createPortal(sheet, main) : sheet;
+}
+
 export interface TabletToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
@@ -52,11 +77,14 @@ export interface TabletToolbarProps {
  */
 export function TabletToolbar({ canUndo, canRedo, onUndo, onRedo, onTrace }: TabletToolbarProps) {
   const [shapesOpen, setShapesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [sheet, setSheet] = useState<MoreSheet | null>(null);
+  const navRef = useRef<HTMLElement>(null);
   const tool = useStore((s) => s.activeTool);
   const shapeActive = (SHAPE_TOOLS as readonly string[]).includes(tool);
   const ShapeIcon = (shapeActive ? COMMAND_ICONS[`tool.${tool}`] : null) ?? Shapes;
   return (
-    <nav className="tablet-bar" aria-label={t('tablet.bar.label')}>
+    <nav ref={navRef} className="tablet-bar" aria-label={t('tablet.bar.label')}>
       <div className="tablet-bar__group" role="group" aria-label={t('tablet.bar.history')}>
         <button type="button" className="tablet-btn" aria-label={t('tablet.editor.undo')} disabled={!canUndo} onClick={onUndo}>
           <Undo2 size={22} aria-hidden="true" />
@@ -102,6 +130,43 @@ export function TabletToolbar({ canUndo, canRedo, onUndo, onRedo, onTrace }: Tab
         <Camera size={22} aria-hidden="true" />
         <span className="tablet-btn__text">{t('tablet.bar.traceShort')}</span>
       </button>
+      <div className="tablet-bar__shapes">
+        <button
+          type="button"
+          className="tablet-btn"
+          aria-label={t('tablet.bar.more')}
+          aria-haspopup="true"
+          aria-expanded={moreOpen}
+          aria-pressed={sheet !== null}
+          onClick={() => {
+            setShapesOpen(false);
+            setMoreOpen((o) => !o);
+          }}
+        >
+          <Ellipsis size={22} aria-hidden="true" />
+          <span className="tablet-btn__text">{t('tablet.bar.more')}</span>
+        </button>
+        {moreOpen && (
+          <div className="tablet-bar__pop tablet-bar__pop--end" role="group" aria-label={t('tablet.bar.moreGroup')}>
+            {MORE_SHEETS.map(({ id, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className="tablet-btn"
+                aria-pressed={sheet === id}
+                onClick={() => {
+                  setSheet(sheet === id ? null : id);
+                  setMoreOpen(false);
+                }}
+              >
+                <Icon size={22} aria-hidden="true" />
+                <span className="tablet-btn__text">{t(`tablet.more.${id}`)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {sheet && inMain(navRef.current, <SheetFor which={sheet} onClose={() => setSheet(null)} />)}
     </nav>
   );
 }

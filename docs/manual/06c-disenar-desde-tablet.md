@@ -60,6 +60,14 @@ La tablet solo hace **cálculo de edición**: entra geometría o texto y sale ge
 
 La foto viaja a la computadora **por sus bytes** y se vectoriza en memoria: **no se guarda en el disco de la computadora** ni se envía a ningún servicio de internet.
 
+## Capas, piezas y códigos desde la tablet
+
+Toca **Más** en la barra inferior: se despliegan **Capas**, **Piezas** y **Código**. Cada uno abre una hoja encima del lienzo (con una **X** para cerrarla). Todo lo que haces ahí es un cambio normal del diseño: viaja a la computadora igual que un trazo y **deshacer** lo quita.
+
+- **Capas.** Elige la capa tocando su nombre (al abrir, aparece la de lo que tienes seleccionado). Si hay una selección en otra capa, el botón **Pasar la selección a «…»** la mueve a la capa elegida. Con los campos grandes cambias la **velocidad** (mm/min; en una máquina galvo, mm/s), la **potencia** (0 a 100 %) y las **pasadas**; con los tres botones, el **modo** (línea para cortar, relleno para grabar, imagen); y con el último botón, si la capa se **ve en el lienzo**. Un valor fuera de rango se acota solo. Cada campo cambiado es **un paso de historial**. Los materiales de la biblioteca no están aquí: viven en el disco de la computadora.
+- **Piezas.** Elige un generador (caja, bisagra, engranajes…), ajusta sus medidas con los campos grandes (ya vienen con los valores de fábrica; **Valores de fábrica** los restaura) y toca **Insertar**. La hoja muestra una vista previa y el tamaño; las piezas entran a la cama en un espacio libre, en la capa de corte activa (los rótulos van a una capa nueva de poca potencia) y son **un solo paso de historial**.
+- **Código.** Elige el tipo (QR, Data Matrix y los códigos de barras), escribe el contenido y ajusta el tamaño y el margen. La computadora calcula el código y lo ves en la hoja; **Insertar** lo deja en el centro de lo que ves, en la capa activa. No hay variables ni columnas de archivos, y el texto legible bajo las barras tampoco (necesita fuentes del disco de la computadora).
+
 ## Problemas comunes
 
 | Síntoma | Qué hacer |
