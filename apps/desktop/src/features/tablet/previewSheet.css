@@ -1,0 +1,165 @@
+/* ---- Vista previa del corte en la tablet (T2c-B) ----------------------------------------------- */
+
+/* Botón «Vista previa» de la cabecera: cabe en los 44 px de la barra. */
+.tablet-editor__bar .tablet-preview-btn {
+  flex-direction: row;
+  gap: var(--s-3);
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 var(--s-5);
+  font-size: 14px;
+}
+
+/* Pantalla completa sobre el editor; el diseño queda debajo, tal cual. */
+.tablet-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--bg-app);
+  color: var(--text);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.tablet-preview__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-5);
+  min-height: 52px;
+  padding: 0 var(--s-4);
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--border);
+}
+.tablet-preview__only {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.tablet-preview__body {
+  display: flex;
+  min-height: 0;
+}
+.tablet-preview__map {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.tablet-preview__side {
+  display: flex;
+  flex: 0 0 min(340px, 38%);
+  flex-direction: column;
+  gap: var(--s-4);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s-4);
+  border-left: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+.tablet-preview__msg {
+  margin: var(--s-8, 32px) auto;
+  padding: 0 var(--s-5);
+  color: var(--text-muted);
+  text-align: center;
+}
+.tablet-preview__msg[data-kind='error'] {
+  color: var(--danger);
+}
+.tablet-preview__toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+.tablet-preview__stale {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border: 1px solid var(--warn, #b7791f);
+  border-radius: var(--radius);
+}
+.tablet-preview__stale p {
+  margin: 0;
+}
+.tablet-preview__scrub {
+  padding: var(--s-3) var(--s-5);
+  background: var(--bg-chrome);
+  border-top: 1px solid var(--border);
+}
+.tablet-preview__scrub label {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 560;
+}
+.tablet-preview__scrub input[type='range'] {
+  width: 100%;
+  min-height: 44px;
+  accent-color: var(--accent);
+}
+
+/* El lienzo del recorrido: un dedo desplaza y dos dedos hacen zoom, así que el navegador no gesticula. */
+.tablet-pv {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.tablet-pv__stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Fuera del flujo: el tamaño del lienzo sale del contenedor, no al revés. */
+.tablet-pv__canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+.tablet-pv__zoom {
+  position: absolute;
+  right: var(--s-4);
+  bottom: var(--s-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+}
+
+/* Los controles de la vista previa de escritorio que se reutilizan crecen a zonas táctiles. */
+.tablet-preview button,
+.tablet-preview [role='button'] {
+  min-width: 44px;
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+/* Tablet en vertical: el resumen pasa debajo del mapa. */
+@media (max-width: 760px) {
+  .tablet-preview__body {
+    flex-direction: column;
+  }
+  .tablet-preview__side {
+    flex: 0 0 42%;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}

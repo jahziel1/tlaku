@@ -81,12 +81,22 @@ Toca **Más** en la barra inferior: se despliegan **Capas**, **Piezas** y **Cód
 | «**La computadora cambió el diseño mientras tanto**». | Fue un conflicto: la tablet recargó. Vuelve a hacer tu último cambio. |
 | La tablet muestra la página pero **el lápiz no es sensible a la presión**. | Sin HTTPS el navegador no entrega todos los datos del lápiz. Está previsto para una fase futura (ver abajo). |
 
+## Ver la vista previa del corte (solo mirar)
+
+1. Toca **Vista previa** en la **cabecera** (arriba a la derecha). Se abre una pantalla con el recorrido de **corte y grabado** sobre la cama de tu máquina, calculado en la computadora.
+2. **Un dedo desplaza y dos dedos acercan o alejan** (también están los botones **+**, **−** y **Encuadrar la cama**). El deslizador **Avance del recorrido** muestra hasta dónde llegaría el láser y cuánto tiempo habría pasado.
+3. A un lado ves el **tiempo estimado**, las distancias y los tiempos de corte, grabado y movimientos en vacío, el **orden de las capas** (con el botón de resaltar cada una en el dibujo) y las notas del motor. Con **Mostrar movimientos en vacío** y **Mostrar sobrebarrido** eliges qué se dibuja.
+4. **Las imágenes enlazadas no entran en el cálculo** (la tablet no tiene los archivos de la computadora): un aviso dice cuántas quedaron fuera. Para verlas, usa la vista previa de la computadora. El recorrido parte siempre del origen absoluto, no de donde esté el cabezal.
+5. Si el diseño cambia mientras la pantalla está abierta, un aviso ofrece **Actualizar**. **Volver al diseño** la cierra.
+
+Es **solo para mirar**: no hay ningún botón para iniciar, enmarcar ni enviar. La computadora le da a la tablet el perfil de la máquina **sin puerto, dirección de red, macros ni posiciones guardadas**.
+
 ## Límites conocidos
 
 - **Sin HTTPS** (ver arriba): úsalo solo en redes de confianza. Una fase futura traerá una autoridad de certificados propia para poder usar HTTPS, instalar la página como app y verla a pantalla completa.
 - **Falta probarlo con tablets y lápices reales** (iPad con Apple Pencil, tablet Samsung con S Pen, Surface): hasta ahora se probó con un navegador a tamaño de tablet. Ningún simulador da presión ni hover.
 - **Una sola pestaña por conexión** (la que estaba activa en la computadora) y **un editor a la vez**; editar varias tablets a la vez no está previsto por ahora.
-- Las imágenes del disco se ven como un marcador, y no hay vista previa de recorrido, ni nodos, ni deformar, ni booleanas en la barra de la tablet (varias opciones sí salen con la pulsación larga).
+- Las imágenes del disco se ven como un marcador, y no hay nodos, ni deformar, ni booleanas en la barra de la tablet (varias opciones sí salen con la pulsación larga).
 
 ---
 

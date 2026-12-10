@@ -412,6 +412,9 @@ desktop.design_remote.sync.unreachable = No se pudo hablar con la ventana de Tla
 desktop.design_remote.trace.bad_data = La imagen no llegó bien: los datos no son base64 válido.
 desktop.design_remote.trace.too_big = La imagen pesa demasiado ({size} MiB): el máximo desde la tablet es {max} MiB.
 desktop.design_remote.trace.bad_format = Solo se calcan imágenes PNG o JPEG.
+desktop.design_remote.preview.too_big = El diseño es demasiado grande para la vista previa desde la tablet (el máximo son {max} objetos y un peso razonable de curvas). Míralo en la computadora.
+desktop.design_remote.preview.busy = Ya se está calculando otra vista previa. Espera un momento y vuelve a intentarlo.
+desktop.design_remote.preview.timeout = La vista previa tardó demasiado en calcularse. Simplifica el diseño o míralo en la computadora.
 desktop.lhymicro.profile_changed = El perfil de la máquina cambió (placa, cama, origen o velocidad máxima) desde que te conectaste. Desconecta y vuelve a conectar para aplicarlo.
 # --- fin resto de src-tauri ---
 

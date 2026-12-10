@@ -1,6 +1,6 @@
 //! Sincronizar el documento de una pestaña con la tablet (fase T2b-1).
 //!
-//! Son **mensajes del transporte**, no comandos de Tauri: `get_document` y `apply_document` viajan
+//! Son **mensajes del transporte**, no comandos de Tauri: `get_document`, `apply_document` y `get_device` viajan
 //! por el mismo WebSocket que los comandos de la lista blanca, pero no pasan por ella (el despachador
 //! los sigue rechazando) y los atiende este módulo. El servidor **no conoce el documento**: valida lo
 //! que entra y sale y le pide el resto a la ventana de la computadora (evento `design://request`,
@@ -43,7 +43,7 @@ const MAX_TAB_ID: usize = 128;
 const MAX_LABEL_CHARS: usize = 120;
 
 /// Los mensajes del transporte que se atienden aquí (no son comandos de Tauri).
-pub const SYNC_CMDS: &[&str] = &["get_document", "apply_document"];
+pub const SYNC_CMDS: &[&str] = &["get_document", "apply_document", "get_device"];
 
 /// ¿Es un mensaje de sincronización del documento?
 pub fn is_sync_cmd(cmd: &str) -> bool {
@@ -469,11 +469,46 @@ pub async fn apply_document(conn: &Conn, args: Value) -> Result<Value, CmdError>
     Ok(json!({ "revision": revision }))
 }
 
-/// Atiende `get_document` o `apply_document`.
+/// Lo que la tablet recibe de `get_device`: el perfil activo de la computadora **sin datos de
+/// conexión** (puerto, host, URL, macros, posiciones, G-code de inicio y fin; ver
+/// [`crate::edit::cut_preview::scrub_device`]). Lo necesita para calcular la vista previa del corte.
+/// Pura: se prueba sin ventana. Un perfil que no se lee como tal es un error interno.
+pub fn sanitize_device(out: &Value) -> Result<Value, CmdError> {
+    let bad = || {
+        err(
+            "internal",
+            tr!(
+                "desktop.design_remote.sync.unreachable",
+                err = "invalid reply"
+            ),
+        )
+    };
+    let raw = out
+        .get("device")
+        .filter(|d| d.is_object())
+        .ok_or_else(bad)?;
+    let mut device: tlaku_doc::DeviceProfile =
+        serde_json::from_value(raw.clone()).map_err(|_| bad())?;
+    crate::edit::cut_preview::scrub_device(&mut device);
+    Ok(json!({ "device": device }))
+}
+
+/// `get_device {}` → `{device}`: el perfil activo de la computadora, sin datos de conexión.
+pub async fn get_device(conn: &Conn) -> Result<Value, CmdError> {
+    let out = conn
+        .doc
+        .request("get_device", json!({}))
+        .await
+        .map_err(ui_error)?;
+    sanitize_device(&out)
+}
+
+/// Atiende `get_document`, `apply_document` o `get_device`.
 pub async fn handle(conn: &Conn, cmd: &str, args: Value) -> Result<Value, CmdError> {
     match cmd {
         "get_document" => get_document(conn, args).await,
         "apply_document" => apply_document(conn, args).await,
+        "get_device" => get_device(conn).await,
         _ => Err(CmdError::forbidden(cmd)),
     }
 }
@@ -484,7 +519,7 @@ pub fn document_event(tab_id: &str, revision: u64) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn doc_with_paths() -> Value {
@@ -672,6 +707,118 @@ mod tests {
         ] {
             assert_eq!(sanitize_get(&bad).unwrap_err().code, "internal");
         }
+    }
+
+    /// Un perfil con todo lo que no debe salir: conexión por red, macros, posiciones, G-code, `.cor`.
+    pub(crate) fn dirty_device_json() -> Value {
+        let mut d = tlaku_doc::DeviceProfile {
+            id: "d1".into(),
+            name: "Mi láser".into(),
+            bed: [400.0, 300.0],
+            connection: tlaku_doc::Connection::Tcp {
+                host: "192.168.1.77".into(),
+                port: 23,
+            },
+            ..tlaku_doc::DeviceProfile::default()
+        };
+        d.macros.push(tlaku_doc::Macro {
+            name: "secreto".into(),
+            gcode: "M3 S1000".into(),
+            confirm: false,
+        });
+        d.positions.push(tlaku_doc::SavedPosition {
+            name: "casa".into(),
+            x: 1.0,
+            y: 2.0,
+        });
+        d.start_gcode = "G21 ; mi-inicio".into();
+        d.end_gcode = "M5 ; mi-fin".into();
+        d.galvo.correction.cor_file = Some("/Users/yo/Secreto/lente.cor".into());
+        serde_json::to_value(d).unwrap()
+    }
+
+    #[test]
+    fn get_device_never_lets_connection_data_out() {
+        let r = sanitize_device(&json!({ "device": dirty_device_json(), "otro": "no" })).unwrap();
+        let text = r.to_string();
+        for leaked in [
+            "192.168.1.77",
+            "secreto",
+            "M3 S1000",
+            "casa",
+            "mi-inicio",
+            "mi-fin",
+            "/Users/yo",
+            "lente.cor",
+        ] {
+            assert!(!text.contains(leaked), "{leaked} salió: {text}");
+        }
+        assert!(r.get("otro").is_none());
+        // Pero sigue siendo el perfil de la máquina: la cama y el resto sirven al cálculo.
+        assert_eq!(r["device"]["bed"][1], 300.0);
+        assert_eq!(r["device"]["connection"]["type"], "serial");
+        let back: tlaku_doc::DeviceProfile = serde_json::from_value(r["device"].clone()).unwrap();
+        assert_eq!(back.id, "d1");
+        // Lo que no es un perfil es un error interno, no un perfil a medias.
+        for bad in [json!({}), json!({ "device": 5 }), json!({ "device": {} })] {
+            assert_eq!(sanitize_device(&bad).unwrap_err().code, "internal");
+        }
+    }
+
+    #[test]
+    fn every_device_field_has_been_reviewed_for_leaks() {
+        // Si alguien agrega un campo al perfil, esta prueba obliga a decidir si puede salir hacia la
+        // tablet (y, si no, a limpiarlo en `scrub_device`).
+        let v = serde_json::to_value(tlaku_doc::DeviceProfile::default()).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let mut known = vec![
+            "id",
+            "name",
+            "kind",
+            "dialect",
+            "bed",
+            "origin",
+            "s_max",
+            "power_mode",
+            "accel",
+            "max_rate",
+            "rapid_rate",
+            "baud",
+            "rx_buffer",
+            "start_gcode",
+            "end_gcode",
+            "return_to_origin",
+            "z_axis",
+            "z_invert",
+            "rotary",
+            "scan_offsets",
+            "scan_initial_offset",
+            "connection",
+            "macros",
+            "positions",
+            "laser2",
+            "u_axis",
+            "ruida",
+            "lhymicro",
+            "galvo",
+            "feeder",
+            "is_default",
+            "icon",
+            "pointer_offset",
+            "speed_unit",
+            "swap_xy",
+            "home_on_connect",
+            "no_dtr_reset",
+            "sync_streaming",
+            "u_offset",
+            "laser_watts",
+        ];
+        known.sort_unstable();
+        assert_eq!(
+            keys, known,
+            "campo nuevo en DeviceProfile: revisa `scrub_device`"
+        );
     }
 
     #[test]

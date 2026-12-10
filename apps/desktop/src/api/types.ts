@@ -249,7 +249,7 @@ export interface McpBridgeRequest {
  */
 export interface DesignRequest {
   req: number;
-  method: 'get_document' | 'tablet_apply_document';
+  method: 'get_document' | 'tablet_apply_document' | 'get_device';
   params: Record<string, unknown>;
 }
 
@@ -280,6 +280,13 @@ export interface JobArgs {
   doc: Document;
   device: DeviceProfile;
   options: JobOptions;
+}
+
+/** Resultado de `designCutPreview` (la vista previa del corte para la tablet): el recorrido y lo que quedó fuera. */
+export interface DesignCutPreview {
+  preview: JobPreview;
+  /** Imágenes enlazadas que no entraron al cálculo (la tablet no tiene sus archivos). */
+  omitted_images: number;
 }
 
 // ---------------------------------------------------------------------------

@@ -287,6 +287,7 @@ impl DocLink for FakeDoc {
                     }))
                 }
             }
+            "get_device" => Ok(json!({ "device": super::docsync::tests::dirty_device_json() })),
             "tablet_apply_document" => {
                 if job {
                     Err(("job_running", None))
@@ -1290,4 +1291,122 @@ fn tracing_by_bytes_does_not_touch_the_disk() {
         .unwrap();
     let direct = tlaku_trace::trace_bytes(&bytes, &settings, [40.0, 40.0]).unwrap();
     assert_eq!(by_bytes, direct);
+}
+
+// ---------------------------------------------------------------------------
+// Vista previa del corte (T2c-B)
+// ---------------------------------------------------------------------------
+
+fn square_object(id: &str) -> Value {
+    json!({ "id": id, "layer": "#ff0000", "transform": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            "kind": { "type": "vector", "paths": [[
+                { "type": "move_to", "to": { "x": 0.0, "y": 0.0 } },
+                { "type": "line_to", "to": { "x": 20.0, "y": 0.0 } },
+                { "type": "line_to", "to": { "x": 20.0, "y": 20.0 } },
+                { "type": "close" } ]] },
+            "locked": false, "hidden": false, "group": null })
+}
+
+#[test]
+fn get_device_gives_the_profile_without_any_connection_data() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    let r = call(&mut ws, 1, "get_device", json!({}));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["device"]["bed"][0], 400.0);
+    let text = all_text(&r);
+    for leaked in [
+        "192.168.1.77",
+        "secreto",
+        "M3 S1000",
+        "mi-inicio",
+        "/Users/yo",
+        "lente.cor",
+    ] {
+        assert!(!text.contains(leaked), "{leaked} salió: {r}");
+    }
+    assert_eq!(doc.calls(), vec![("get_device".to_string(), json!({}))]);
+}
+
+#[test]
+fn the_tablet_can_preview_a_cut_and_never_reaches_the_machine() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    let device = call(&mut ws, 1, "get_device", json!({}));
+    let mut doc = json!({ "version": 2, "objects": [square_object("a")],
+        "layers": [ tlaku_doc::LayerSettings::for_color(tlaku_core::Rgb(255, 0, 0)) ], "device_id": null });
+    // Una imagen con una ruta del disco que no debe leerse ni hacer fallar el cálculo.
+    doc["objects"].as_array_mut().unwrap().push(json!({
+        "id": "foto", "layer": "#808080", "transform": [1.0, 0.0, 0.0, 1.0, 5.0, 5.0],
+        "kind": { "type": "image", "source_path": "/etc/passwd", "width_px": 4, "height_px": 4,
+                  "size_mm": [10.0, 10.0] },
+        "locked": false, "hidden": false, "group": null }));
+    let r = call(
+        &mut ws,
+        2,
+        "design_cut_preview",
+        json!({ "doc": doc, "device": device["result"]["device"],
+                "options": { "start_from": "current_position", "job_origin": 6, "user_origin": null,
+                             "selection": null, "layer_order": "auto", "use_selection_origin": false } }),
+    );
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["omitted_images"], 1, "{r}");
+    assert!(
+        !r["result"]["preview"]["moves"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(r["result"]["preview"]["total_s"].as_f64().unwrap() > 0.0);
+    // Lo de máquina sigue prohibido por el mismo canal, con cualquier argumento.
+    for (i, cmd) in [
+        "compute_job",
+        "connect",
+        "connect_machine",
+        "start_job",
+        "frame_job",
+        "jog",
+        "export_gcode",
+        "job_link_warning",
+        "tonal_preview",
+        "list_devices",
+        "save_device",
+        "list_ports",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = call(
+            &mut ws,
+            50 + i as u64,
+            cmd,
+            json!({ "doc": doc, "device": device["result"]["device"], "options": {}, "path": "/tmp/x" }),
+        );
+        assert_eq!(r["error"]["code"], "forbidden", "{cmd}: {r}");
+    }
+}
+
+#[test]
+fn a_preview_with_bad_arguments_fails_cleanly() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    let r = call(&mut ws, 1, "design_cut_preview", json!({ "doc": 5 }));
+    assert_eq!(r["error"]["code"], "bad_args", "{r}");
+    // Un diseño que solo tiene una imagen enlazada: no hay nada que mostrar, y no lee el disco.
+    let doc = json!({ "version": 2, "objects": [{
+        "id": "foto", "layer": "#808080", "transform": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        "kind": { "type": "image", "source_path": "/etc/passwd", "width_px": 4, "height_px": 4,
+                  "size_mm": [10.0, 10.0] },
+        "locked": false, "hidden": false, "group": null }], "layers": [], "device_id": null });
+    let device = serde_json::to_value(tlaku_doc::DeviceProfile::default()).unwrap();
+    let r = call(
+        &mut ws,
+        2,
+        "design_cut_preview",
+        json!({ "doc": doc, "device": device, "options": serde_json::to_value(tlaku_doc::JobOptions::default()).unwrap() }),
+    );
+    assert_eq!(r["ok"], false, "{r}");
+    assert_eq!(r["error"]["code"], "failed", "{r}");
+    assert!(!all_text(&r).contains("passwd"), "{r}");
 }

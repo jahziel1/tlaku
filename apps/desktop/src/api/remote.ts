@@ -38,6 +38,7 @@ export const REMOTE_COMMANDS: readonly string[] = [
   'generate_part',
   'review_design',
   'trace_image_bytes',
+  'design_cut_preview',
 ];
 
 const ALLOWED = new Set(REMOTE_COMMANDS);

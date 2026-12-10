@@ -1,11 +1,15 @@
+import { ScanEye } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { getTabletTransport } from '@/api/remote';
 import { CanvasView } from '@/features/canvas';
 import { Toasts } from '@/features/shell/Toasts';
 import { useOutlineSync } from '@/features/text/outlineSync';
+import type { Document, JobOptions } from '@/api/types';
 import { t } from '@/i18n';
 import { useStore } from '@/store';
 import { attachLongPress } from './longPress';
+import { PreviewSheet } from './PreviewSheet';
+import type { CutPreviewResult } from './previewRun';
 import { SelectionBar } from './SelectionBar';
 import { getTabletSync, useTabletSync, type SyncView } from './sync';
 import { TabletFields } from './TabletFields';
@@ -41,20 +45,24 @@ export interface TabletEditorViewProps {
   onRetry: () => void;
   /** Lo que se ve en el centro (el lienzo; en pruebas, un marcador). */
   children?: React.ReactNode;
+  /** Cómo calcula la vista previa del corte (en pruebas, un doble). */
+  loadPreview?: (doc: Document, options: JobOptions) => Promise<CutPreviewResult>;
 }
 
 /**
  * El editor táctil de la tablet: arriba el nombre y el estado de la sincronización; en el centro el
- * lienzo con la barra flotante de la selección y las hojas de texto y de calco; abajo, al alcance del
+ * lienzo con la barra flotante de la selección y las hojas de texto y de calco, y a la derecha el botón
+ * «Vista previa» (pantalla del recorrido de corte: solo mira, sin enviar nada); abajo, al alcance del
  * pulgar, los campos en mm de la selección y la barra de herramientas con deshacer y rehacer siempre a
  * la vista. No hay menús, ni archivos, ni máquina: la tablet solo dibuja (ver `docs/diseno-tablet-t2.md`).
  */
-export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRetry, children }: TabletEditorViewProps) {
+export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRetry, children, loadPreview }: TabletEditorViewProps) {
   const loaded = view.tabId !== null;
   const mainRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [traceOpen, setTraceOpen] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   // Los menús (portal en el `body`) y los controles de la tablet leen esta marca para crecer a zonas táctiles.
   useEffect(() => {
@@ -84,6 +92,12 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
             {t('tablet.app.retry')}
           </button>
         )}
+        {loaded && (
+          <button type="button" className="btn tablet-btn tablet-preview-btn" title={t('tablet.preview.openHint')} onClick={() => setPreviewOpen(true)}>
+            <ScanEye size={20} aria-hidden="true" />
+            {t('tablet.preview.open')}
+          </button>
+        )}
       </header>
       {loaded ? (
         <>
@@ -97,6 +111,7 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
             <TabletFields />
             <TabletToolbar canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} onTrace={openTrace} />
           </footer>
+          {previewOpen && <PreviewSheet onClose={() => setPreviewOpen(false)} load={loadPreview} />}
           <input
             ref={fileRef}
             type="file"

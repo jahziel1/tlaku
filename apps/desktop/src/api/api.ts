@@ -15,6 +15,7 @@ import type {
   GalvoState,
   GalvoVerifyReport,
   ImportResult,
+  DesignCutPreview,
   JobArgs,
   JobPreview,
   LhyPreview,
@@ -508,6 +509,12 @@ export interface LaserApi {
 
   // Trabajo
   computeJob(args: JobArgs): Promise<JobPreview>;
+  /**
+   * La vista previa del corte para la tablet: como `computeJob`, pero sin máquina ni disco (punto de partida
+   * fijo, las imágenes enlazadas se omiten y se cuentan, el perfil sin datos de conexión). Solo para mirar.
+   * Es la que usa la tablet (`REMOTE_COMMANDS`).
+   */
+  designCutPreview(args: JobArgs): Promise<DesignCutPreview>;
   exportGcode(args: JobArgs & { path: string }): Promise<ExportResult>;
   /**
    * Aviso (no bloquea) de que el enlace serie del perfil (baudios) no da abasto para el trabajo en su
@@ -1087,6 +1094,7 @@ export const COMMAND_NAMES = {
   saveProject: 'save_project',
   loadProject: 'load_project',
   computeJob: 'compute_job',
+  designCutPreview: 'design_cut_preview',
   exportGcode: 'export_gcode',
   listDevices: 'list_devices',
   saveDevice: 'save_device',

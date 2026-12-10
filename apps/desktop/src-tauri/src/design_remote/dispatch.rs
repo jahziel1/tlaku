@@ -17,6 +17,13 @@
 //! 3. No habla con la máquina ni con la red.
 //! 4. Devuelve lo que calcula; no deja nada guardado.
 //!
+//! Criterios de la vista previa del corte (`design_cut_preview`, T2c-B): `compute_job` **no** entra
+//! (lee la posición del cabezal de la máquina y acepta imágenes por ruta). Entra su versión pura,
+//! con punto de partida fijo, sin leer estado de la máquina, que **omite** las imágenes enlazadas y
+//! borra toda ruta y todo dato de conexión del perfil, con tope de tamaño, un cálculo a la vez y
+//! tiempo máximo (`edit/cut_preview.rs`). El perfil de la máquina llega por el mensaje del
+//! transporte `get_device` (`docsync.rs`), que no es un comando y tampoco está en esta lista.
+//!
 //! Agregar un comando exige editar [`ALLOWED`], su brazo en [`dispatch`] y la lista fija de la
 //! prueba `the_list_is_exactly_this`: tres sitios a propósito.
 
@@ -45,6 +52,7 @@ pub const ALLOWED: &[&str] = &[
     "generate_part",
     "review_design",
     "trace_image_bytes",
+    "design_cut_preview",
 ];
 
 /// ¿Puede un cliente de diseño llamar a este comando?
@@ -207,6 +215,14 @@ struct TraceBytesArgs {
 }
 
 #[derive(Deserialize)]
+struct CutPreviewArgs {
+    doc: Document,
+    /// El perfil que la tablet pidió con `get_device` (ya sin datos de conexión; se vuelve a limpiar).
+    device: tlaku_doc::DeviceProfile,
+    options: tlaku_doc::JobOptions,
+}
+
+#[derive(Deserialize)]
 struct NoArgs {}
 
 // ---------------------------------------------------------------------------
@@ -293,6 +309,12 @@ pub async fn dispatch(cmd: &str, args: Value) -> Result<Value, CmdError> {
             })
             .await
         }
+        "design_cut_preview" => {
+            call(cmd, args, |a: CutPreviewArgs| {
+                edit::cut_preview::design_cut_preview(a.doc, a.device, a.options)
+            })
+            .await
+        }
         // Inalcanzable mientras `ALLOWED` y este `match` estén de acuerdo; la prueba
         // `every_allowed_command_has_an_arm` lo vigila.
         _ => Err(CmdError::forbidden(cmd)),
@@ -365,6 +387,7 @@ pub(crate) mod tests {
                 "generate_part",
                 "review_design",
                 "trace_image_bytes",
+                "design_cut_preview",
             ]
         );
     }
@@ -435,6 +458,10 @@ pub(crate) mod tests {
             "material_test",
             // calcular y exportar trabajos / escribir archivos
             "compute_job",
+            "job_link_warning",
+            "tonal_preview",
+            "list_devices",
+            "save_device",
             "export_gcode",
             "export_design_file",
             "print_design",
@@ -548,6 +575,7 @@ pub(crate) mod tests {
             "get_document",
             "apply_document",
             "tablet_apply_document",
+            "get_device",
             "status",
             "open_path",
             "ping",
