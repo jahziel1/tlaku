@@ -45,8 +45,9 @@ Opciones:
 |---|---|
 | `--allow-dir <carpeta>` | Carpeta donde se puede leer y escribir. Se puede repetir. Una ruta relativa que pida el agente se resuelve desde la primera. |
 | `--max-image-px <n>` | Lado mayor, en píxeles, de las imágenes que devuelve el servidor (de 64 a 4096; por omisión 1024). Más grande = más detalle pero más costo en el cliente. |
+| `--http [<dirección>]` | Atiende por HTTP local en vez de stdio (opcional; ver «Conexión por HTTP local»). Solo `127.0.0.1` o `::1`; por omisión `127.0.0.1:47900`. |
 
-El servidor habla por la entrada y salida estándar (stdio): el cliente lo lanza y lo cierra solo. No abre ningún puerto de red.
+El servidor habla por la entrada y salida estándar (stdio): el cliente lo lanza y lo cierra solo. No abre ningún puerto de red (salvo que actives la conexión por HTTP local opcional, más abajo).
 
 ### Claude Desktop
 
@@ -109,6 +110,67 @@ Las herramientas MCP solo las usa el chat de Copilot en modo **Agent**.
 ### Antigravity
 
 Antigravity (el editor de Google) acepta servidores MCP por stdio, pero **no pudimos comprobar el formato exacto ni la ruta de su archivo de configuración**. Lo esperable es el mismo bloque `mcpServers` de Claude Desktop y Cursor, y que se edite desde el panel del agente (**Manage MCP Servers**, y ahí **View raw config**). Si la pantalla que ves pide otra forma, usa la de tu versión con estos mismos datos: `command` = la ruta al programa de Tlaku, `args` = `mcp`, `--allow-dir`, tu carpeta. Si lo pruebas, cuéntanos qué formato pidió.
+
+### Conexión por HTTP local (opcional)
+
+**Stdio sigue siendo lo recomendado**: es lo más simple y no abre ningún puerto. La conexión por HTTP local sirve para clientes que prefieren HTTP o cuando quieres **varios clientes a la vez** contra el mismo servidor (todos ven los mismos documentos abiertos). Viene **apagada**: solo existe si la pides con `--http`.
+
+```
+tlaku mcp --http --allow-dir /Users/tu-usuario/Tlaku
+```
+
+En la app de escritorio es el mismo subcomando: `/ruta/a/tlaku mcp --http --allow-dir ...`. Sin dirección escucha en `127.0.0.1:47900`; puedes dar otra con `--http 127.0.0.1:PUERTO` (o `--http [::1]:PUERTO`). Al arrancar imprime, **por stderr**, la URL (`http://127.0.0.1:47900/mcp`), el **token** y los comandos para configurar el cliente. Para cerrarlo, Ctrl+C.
+
+El token cambia en cada arranque. Si prefieres configurar el cliente una sola vez, fíjalo tú con la variable de entorno `TLAKU_MCP_TOKEN` (al menos 32 caracteres, solo ASCII visible, sin espacios):
+
+```
+TLAKU_MCP_TOKEN="$(openssl rand -hex 32)" tlaku mcp --http --allow-dir /Users/tu-usuario/Tlaku
+```
+
+**Claude Code** (con la cabecera de autorización; en `--header` reemplaza el token por el tuyo):
+
+```
+claude mcp add --transport http tlaku http://127.0.0.1:47900/mcp --header "Authorization: Bearer TU_TOKEN"
+```
+
+**VS Code** (`.vscode/mcp.json`; el token se pide una vez y no queda escrito en el archivo):
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "tlaku-token", "description": "Token de Tlaku MCP", "password": true }
+  ],
+  "servers": {
+    "tlaku": {
+      "type": "http",
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer ${input:tlaku-token}" }
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer TU_TOKEN" }
+    }
+  }
+}
+```
+
+Estos formatos son los de la documentación de cada cliente; no los probamos en todas las versiones. Si el tuyo pide otra forma, usa los mismos datos: la URL y la cabecera `Authorization: Bearer <token>`.
+
+**Seguridad:**
+
+- **Solo este equipo.** El servidor rechaza al arrancar cualquier dirección que no sea `127.0.0.1` o `::1`; no hay opción para abrirlo a la red. Además verifica `Host` y `Origin` (si no son de este equipo responde 403), así que una página web no puede usarlo desde tu navegador. No emite cabeceras CORS.
+- **El token es la llave.** Cada petición sin el token correcto recibe 401. Cualquiera que lo tenga y esté en este equipo puede diseñar en las carpetas que permitiste, así que **no lo compartas**, no lo pegues en chats ni lo subas a un repositorio (por eso en VS Code se pide aparte). Si crees que se filtró, cierra el servidor y arráncalo de nuevo (o cambia `TLAKU_MCP_TOKEN`).
+- Las **mismas carpetas permitidas** (`--allow-dir`) y las mismas herramientas que por stdio, sin ninguna de máquina. Los documentos abiertos se comparten entre los clientes conectados al mismo servidor.
+- Las peticiones pueden pesar hasta 32 MiB.
 
 ## Conexión en vivo: que el agente trabaje en el diseño que tienes abierto
 

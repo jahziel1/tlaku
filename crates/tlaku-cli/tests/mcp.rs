@@ -182,3 +182,111 @@ fn mcp_rejects_bad_image_size() {
     assert!(!out.status.success());
     assert!(out.stdout.is_empty());
 }
+
+// ---- Transporte HTTP local (`--http`) ----
+
+fn mcp_command(args: &[&str]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tlaku"));
+    cmd.arg("mcp")
+        .args(args)
+        .env(
+            "TLAKU_BRIDGE_FILE",
+            std::env::temp_dir().join("tlaku-cli-mcp-no-bridge.json"),
+        )
+        .env_remove("TLAKU_MCP_TOKEN")
+        .stdin(Stdio::null());
+    cmd
+}
+
+#[test]
+fn mcp_http_rejects_non_loopback_addresses() {
+    for addr in ["0.0.0.0:1234", "192.168.1.5:1234"] {
+        let out = mcp_command(&["--http", addr]).output().unwrap();
+        assert!(!out.status.success(), "{addr}");
+        assert!(out.stdout.is_empty(), "{addr}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("no se permite"), "{addr}: {err}");
+    }
+}
+
+#[test]
+fn mcp_http_rejects_a_short_token_from_the_environment() {
+    let out = mcp_command(&["--http", "127.0.0.1:0"])
+        .env("TLAKU_MCP_TOKEN", "corto")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("demasiado corto"), "{err}");
+}
+
+/// Un `initialize` por HTTP; basta el código de estado.
+fn http_status(addr: &str, auth: Option<&str>) -> u16 {
+    use std::io::Read;
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+    let mut req = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: application/json\r\n\
+         Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    if let Some(a) = auth {
+        req.push_str(&format!("Authorization: {a}\r\n"));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(20)))
+        .unwrap();
+    s.write_all(req.as_bytes()).unwrap();
+    let mut raw = Vec::new();
+    let _ = s.read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw);
+    text.split(' ').nth(1).unwrap().parse().unwrap()
+}
+
+#[test]
+fn mcp_http_serves_with_a_token_and_keeps_stdout_clean() {
+    let mut child = mcp_command(&["--http", "127.0.0.1:0"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let (mut url, mut token) = (String::new(), String::new());
+    while url.is_empty() || token.is_empty() {
+        let mut line = String::new();
+        assert!(
+            stderr.read_line(&mut line).unwrap() > 0,
+            "el servidor cerró"
+        );
+        if let Some(u) = line.split("servidor HTTP local en ").nth(1) {
+            url = u.trim().to_string();
+        }
+        if let Some(t) = line.trim().strip_prefix("Token: ") {
+            token = t.to_string();
+        }
+    }
+    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    assert!(!url.contains(&token), "el token no va en la URL");
+    assert_eq!(token.len(), 64);
+    let addr = url
+        .strip_prefix("http://")
+        .unwrap()
+        .strip_suffix("/mcp")
+        .unwrap()
+        .to_string();
+
+    assert_eq!(http_status(&addr, None), 401);
+    assert_eq!(http_status(&addr, Some("Bearer otro")), 401);
+    assert_eq!(http_status(&addr, Some(&format!("Bearer {token}"))), 200);
+
+    let _ = child.kill();
+    let out = child.wait_with_output().unwrap();
+    // stdout es solo del protocolo (aquí, nada): ni la URL ni el token salen por ahí.
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
