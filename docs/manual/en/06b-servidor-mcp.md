@@ -211,7 +211,7 @@ The numbers in the example are illustrative; what matters is the order: **inspec
 ## Known limits
 
 - **File mode by default.** Without the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open), the agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku, or turn the live connection on.
-- **Planned tools that do not exist yet:** `inspect_image` (histogram and suggested threshold), `compare_with_reference` (compare the design with the reference image), `arrange` (lay parts out on the sheet) and a proposal you approve inside the chat. There are no predefined prompts or workflow shortcuts either.
+- **Planned tools that do not exist yet:** `arrange` (lay parts out on the sheet) and approving a proposal inside the chat itself (today you approve it in the Tlaku window). There are no predefined prompts or workflow shortcuts either.
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
 - **`check_design` finds narrow necks down to about 0.1 mm**, and counts sharp tips (under about 50 degrees) as narrow; it needs `min_width_mm`, `material_thickness_mm` or `kerf_mm` to run. Holes and small pieces are still checked by their box. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
 - **Estimated time:** a generic profile, not your machine's, and without raster images.

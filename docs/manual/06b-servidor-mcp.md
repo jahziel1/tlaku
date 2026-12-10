@@ -211,7 +211,7 @@ Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspecc
 ## Límites conocidos
 
 - **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
-- **Faltan herramientas previstas:** `inspect_image` (histograma y umbral sugerido), `compare_with_reference` (comparar el diseño con la imagen de referencia), `arrange` (acomodar en la hoja) y la propuesta que apruebas dentro del chat. Tampoco hay prompts ni atajos de flujo predefinidos.
+- **Faltan herramientas previstas:** `arrange` (acomodar en la hoja) y aprobar la propuesta dentro del propio chat (hoy se aprueba en la ventana de Tlaku). Tampoco hay prompts ni atajos de flujo predefinidos.
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
 - **`check_design` halla cuellos angostos hasta unos 0,1 mm**, y cuenta las puntas muy agudas (menos de unos 50 grados) como angostas; necesita `min_width_mm`, `material_thickness_mm` o `kerf_mm` para correr. Los agujeros y las piezas pequeñas se siguen revisando por su caja. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
 - **Tiempo estimado:** perfil genérico, no el de tu máquina, y sin imágenes raster.
