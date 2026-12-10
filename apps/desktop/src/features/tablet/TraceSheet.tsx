@@ -1,11 +1,13 @@
 import { Camera, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { traceLayerFor } from '@/features/trace/placement';
-import { t } from '@/i18n';
+import { t, type I18nKey } from '@/i18n';
 import { ensureLayerIn } from '@/lib/layers';
 import { errorMessage } from '@/lib/errors';
 import { selectActiveDevice, useStore } from '@/store';
 import { uniqueId } from '@/store/document';
+import { browserCameraEnv, liveCameraSupported, type CameraEnv, type CameraFailure } from './camera';
+import { LiveCamera } from './LiveCamera';
 import { TraceInputError } from './traceBytes';
 import { DEFAULT_TABLET_TRACE, traceFile, traceObject, type ImageBackend, type TabletTraceOptions, type TracePhase } from './traceImage';
 
@@ -63,18 +65,30 @@ interface Props {
   onPick: () => void;
   onClose: () => void;
   backend?: ImageBackend;
+  /**
+   * Recibe la foto sacada con la cámara en vivo. Sin esto, o sin contexto seguro, no hay cámara en vivo y
+   * queda el selector de archivos (`onPick`, un `<input capture>`).
+   */
+  onPhoto?: (photo: Blob) => void;
+  /** Entorno de la cámara (en pruebas, un doble); por omisión el del navegador. */
+  camera?: CameraEnv;
 }
 
 /**
  * Hoja del calco: vista previa de la foto, dos controles simples (umbral y detalle), progreso, error
  * traducido y el resultado. Los demás ajustes del calco son los de siempre.
  */
-export function TraceSheet({ file, onPick, onClose, backend }: Props) {
+export function TraceSheet({ file, onPick, onClose, backend, onPhoto, camera }: Props) {
   const id = useId();
   const [opts, setOpts] = useState<TabletTraceOptions>(DEFAULT_TABLET_TRACE);
   const [phase, setPhase] = useState<TracePhase>('idle');
   const [outcome, setOutcome] = useState<TraceOutcome | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [cameraWhy, setCameraWhy] = useState<CameraFailure | null>(null);
+  const [retake, setRetake] = useState(false);
+  const liveOk = onPhoto !== undefined && liveCameraSupported(camera ?? browserCameraEnv());
+  // La cámara en vivo se ofrece mientras no haya foto (o al pedir «Otra foto») y no haya fallado.
+  const live = liveOk && cameraWhy === null && (!file || retake);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -116,7 +130,26 @@ export function TraceSheet({ file, onPick, onClose, backend }: Props) {
           <X size={20} aria-hidden="true" />
         </button>
       </header>
-      {!file ? (
+      {cameraWhy && (
+        <p className="tablet-sheet__text" role="status" data-testid="camera-notice">
+          {t(`tablet.camera.fail.${cameraWhy}` as I18nKey)}
+        </p>
+      )}
+      {live ? (
+        <>
+          <LiveCamera
+            env={camera}
+            onShot={(photo) => {
+              setRetake(false);
+              onPhoto?.(photo);
+            }}
+            onFail={setCameraWhy}
+          />
+          <button type="button" className="tablet-btn tablet-btn--wide" onClick={onPick}>
+            {t('tablet.camera.pickFile')}
+          </button>
+        </>
+      ) : !file ? (
         <>
           <p className="tablet-sheet__text">{t('tablet.trace.intro')}</p>
           <button type="button" className="tablet-btn tablet-btn--accent tablet-btn--wide" onClick={onPick}>
@@ -148,7 +181,7 @@ export function TraceSheet({ file, onPick, onClose, backend }: Props) {
                   {t('tablet.trace.run')}
                 </button>
               )}
-              <button type="button" className="tablet-btn tablet-btn--wide" disabled={busy} onClick={onPick}>
+              <button type="button" className="tablet-btn tablet-btn--wide" disabled={busy} onClick={liveOk && cameraWhy === null ? () => setRetake(true) : onPick}>
                 <Camera size={20} aria-hidden="true" />
                 {t('tablet.trace.again')}
               </button>

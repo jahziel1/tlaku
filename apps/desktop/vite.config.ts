@@ -47,6 +47,13 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    // Dos páginas: la app y `/diag.html` (diagnóstico de la tablet, con su propio código y sin scripts en línea).
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        diag: fileURLToPath(new URL('./diag.html', import.meta.url)),
+      },
+    },
   },
   test: {
     environment: 'node',

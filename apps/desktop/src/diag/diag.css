@@ -1,0 +1,129 @@
+/* Página de diagnóstico de la tablet (`/diag.html`): ligera y legible en cualquier pantalla, con tema claro u oscuro del sistema. */
+:root {
+  color-scheme: light dark;
+  --diag-bg: #f6f7f9;
+  --diag-fg: #1a202c;
+  --diag-muted: #5a6575;
+  --diag-line: #cdd3dc;
+  --diag-panel: #ffffff;
+  --diag-ink: #2b6cb0;
+  --diag-accent: #2b6cb0;
+  --diag-accent-fg: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --diag-bg: #151920;
+    --diag-fg: #e8ecf2;
+    --diag-muted: #9aa5b5;
+    --diag-line: #364050;
+    --diag-panel: #1d232c;
+    --diag-ink: #7db4f0;
+    --diag-accent: #4a8fd8;
+    --diag-accent-fg: #0b1118;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--diag-bg);
+  color: var(--diag-fg);
+  font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+body {
+  margin: 0;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+#app {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+.diag__title {
+  margin: 0;
+  font-size: 22px;
+}
+.diag__intro {
+  margin: 0;
+  color: var(--diag-muted);
+}
+.diag__canvas {
+  display: block;
+  width: 100%;
+  height: 38vh;
+  min-height: 200px;
+  border: 2px dashed var(--diag-line);
+  border-radius: 8px;
+  background: var(--diag-panel);
+  /* El recuadro recibe el gesto completo del lápiz y del dedo: ni desplaza la página ni hace zoom. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.diag__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.diag__btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--diag-line);
+  border-radius: 8px;
+  background: var(--diag-panel);
+  color: var(--diag-fg);
+  font: inherit;
+  font-weight: 600;
+}
+.diag__btn--accent {
+  border-color: var(--diag-accent);
+  background: var(--diag-accent);
+  color: var(--diag-accent-fg);
+}
+.diag__status {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--diag-muted);
+}
+.diag__table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--diag-panel);
+  border: 1px solid var(--diag-line);
+  border-radius: 8px;
+}
+.diag__table th,
+.diag__table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--diag-line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.diag__table tbody th {
+  width: 48%;
+  font-weight: 500;
+}
+.diag__table thead th {
+  color: var(--diag-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.diag__table td.num {
+  font-variant-numeric: tabular-nums;
+}
+.diag__text {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--diag-line);
+  border-radius: 8px;
+  background: var(--diag-panel);
+  color: var(--diag-fg);
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical;
+}

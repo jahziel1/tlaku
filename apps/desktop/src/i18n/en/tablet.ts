@@ -170,4 +170,16 @@ export const tablet: { [K in keyof typeof Source]?: string } = {
   'tablet.preview.overscan': 'Show overscan',
   'tablet.preview.stale': 'The design changed after this preview was calculated.',
   'tablet.preview.refresh': 'Refresh',
+
+  // T3-6: features that open up with HTTPS (live camera, full screen).
+  'tablet.camera.view': 'Camera view',
+  'tablet.camera.shoot': 'Take photo',
+  'tablet.camera.pickFile': 'Pick an image instead of using the camera',
+  'tablet.camera.shotFailed': 'The photo could not be taken. Try again or pick an image.',
+  'tablet.camera.fail.denied': 'The browser did not allow the camera. Allow it in the site settings or pick an image.',
+  'tablet.camera.fail.none': 'No camera was found. Pick an image.',
+  'tablet.camera.fail.unsupported': 'This browser cannot open the camera from the page. Pick an image.',
+  'tablet.camera.fail.other': 'The camera could not be opened. Pick an image.',
+  'tablet.fs.enter': 'Full screen',
+  'tablet.fs.exit': 'Leave full screen',
 };

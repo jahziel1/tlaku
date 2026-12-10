@@ -172,4 +172,16 @@ export const tablet = {
   'tablet.preview.overscan': 'Mostrar sobrebarrido',
   'tablet.preview.stale': 'El diseño cambió después de calcular esta vista previa.',
   'tablet.preview.refresh': 'Actualizar',
+
+  // T3-6: funciones que se abren con HTTPS (cámara en vivo, pantalla completa).
+  'tablet.camera.view': 'Vista de la cámara',
+  'tablet.camera.shoot': 'Tomar foto',
+  'tablet.camera.pickFile': 'Elegir una imagen en vez de usar la cámara',
+  'tablet.camera.shotFailed': 'No se pudo tomar la foto. Prueba otra vez o elige una imagen.',
+  'tablet.camera.fail.denied': 'El navegador no dejó usar la cámara. Permítela en los ajustes del sitio o elige una imagen.',
+  'tablet.camera.fail.none': 'No se encontró ninguna cámara. Elige una imagen.',
+  'tablet.camera.fail.unsupported': 'Este navegador no abre la cámara desde la página. Elige una imagen.',
+  'tablet.camera.fail.other': 'No se pudo abrir la cámara. Elige una imagen.',
+  'tablet.fs.enter': 'Pantalla completa',
+  'tablet.fs.exit': 'Salir de pantalla completa',
 } as const;
