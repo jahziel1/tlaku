@@ -426,6 +426,7 @@ Todo antes de entregar: bloque "Verificar" de [CLAUDE.md](../CLAUDE.md).
 | `mapa.md` | Este archivo |
 | `plan-completo.md` | Plan por fases hasta las 214 funciones; consultar al elegir qué falta |
 | `ideas-mejoras.md` | Backlog de ideas sobre LightBurn; no son compromisos |
+| `diseno-telemetria.md` | Propuesta de telemetría de uso y errores (Cloudflare Worker + Analytics Engine + D1): campos permitidos, envío en lotes, servidor y límites del plan gratis. Leer antes de tocar la telemetría |
 | `publicar.md` | Cómo publicar una versión (etiqueta `v*`, `release.yml`, borrador de GitHub Release), actualizador, Flatpak y Flathub, sitio, CI y la lista de pasos que le tocan al usuario |
 | `pruebas-estres.md` (+ `.csv`) | Resultados y método de las pruebas con archivos reales; leer al tocar rendimiento |
 | `manual/` | Manual de usuario (capturas incluidas). No leer salvo tarea de manual |
