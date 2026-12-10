@@ -182,6 +182,17 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   el celular. Apagado de fábrica, solo en tu red local y con una clave que cambia cada vez que se
   abre la app. **No hay HTTPS: úsalo solo en una red de confianza.** Mira
   [Control desde el celular](docs/manual/09e-control-desde-el-celular.md).
+- **Diseñar desde una tablet:** abre Tlaku en el navegador de una tablet o celular (lápiz o dedo) y
+  dibuja, edita y calca fotos con la cámara mientras la máquina sigue conectada a la computadora. Con
+  **HTTPS** (certificado propio limitado a tu red local) y se instala como app. Al sostener el lápiz,
+  un trazo se vuelve círculo, rectángulo o polígono limpio; con Medir puedes escalar a una medida
+  real. La tablet **nunca controla la máquina**. Apagado de fábrica. Mira
+  [Diseñar desde una tablet](docs/manual/06c-disenar-desde-tablet.md).
+- **Diseñar con agentes de IA (MCP):** Tlaku trae un servidor MCP para Claude, VS Code, Cursor y
+  otros clientes: el agente crea piezas, calca imágenes, revisa si se pueden cortar y mide. Trabaja
+  sobre archivos o, si lo enciendes, **en vivo en el diseño abierto**, con **propuestas que tú
+  apruebas** (en la ventana de Tlaku o en el propio chat). Ninguna herramienta toca la máquina. Mira
+  [Servidor MCP](docs/manual/06b-servidor-mcp.md).
 - **Pestañas y vista en vivo:** varios diseños abiertos en pestañas dentro de una misma ventana, y
   una **vista en vivo** del trabajo en curso (el cabezal y lo que ya se grabó) en una ventana
   flotante, en una ventana aparte o en el celular; se puede apagar.
