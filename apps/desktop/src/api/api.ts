@@ -424,6 +424,47 @@ export interface RemoteStartResult {
   message?: string;
 }
 
+/** Diseñar desde una tablet por la red local (Ayuda): ver `docs/app-api/diseno-tablet.md` y `src-tauri/src/design_remote/`. */
+export interface DesignRemoteConfig {
+  enabled: boolean;
+  /** IP de la red local donde escuchar; `null` = la recomendada. */
+  ip: string | null;
+}
+
+/** Una tablet emparejada con la computadora. */
+export interface DesignRemoteSession {
+  id: string;
+  /** Aparato y navegador aproximados (`iPad · Safari`). */
+  label: string;
+  ip: string;
+  /** Cuándo entró, ms desde 1970. */
+  since_ms: number;
+  /** Tiene el candado de editor. */
+  editor: boolean;
+  /** Su conexión de edición está abierta ahora. */
+  connected: boolean;
+}
+
+/** Estado real del servidor de diseño para tablets. */
+export interface DesignRemoteStatus {
+  running: boolean;
+  port: number;
+  ip: string | null;
+  /** Dirección sin el código. */
+  url: string | null;
+  /** Dirección con el código de un solo uso (`http://ip:puerto/#pair=código`): la del QR. `null` si ya se usó o caducó. */
+  pair_url: string | null;
+  /** El QR de `pair_url` como SVG. */
+  qr_svg: string | null;
+  /** Segundos que le quedan al código. */
+  code_expires_in_s: number | null;
+  /** La tablet que edita ahora (conexión abierta), si hay una. */
+  editor: DesignRemoteSession | null;
+  sessions: DesignRemoteSession[];
+  error: string | null;
+  addrs: RemoteAddr[];
+}
+
 /** Familia de firmware que reconoce `probe_port`. */
 export type ProbeFamily = 'grbl' | 'grbl_hal' | 'fluid_nc' | 'grbl_lpc' | 'marlin' | 'smoothie' | 'unknown';
 
@@ -506,6 +547,13 @@ export interface LaserApi {
   /** Un cuadro de la cámara (JPEG en base64; vacío = apagada). Devuelve si algún celular lo espera. */
   remoteCameraFrame(args: { jpeg_b64: string }): Promise<boolean>;
   remoteStartResult(args: { result: RemoteStartResult }): Promise<void>;
+  /** Enciende, apaga o mueve el servidor que sirve el editor a una tablet por la red local (apagado de fábrica). */
+  designRemoteConfigure(args: { config: DesignRemoteConfig }): Promise<DesignRemoteStatus>;
+  designRemoteStatus(): Promise<DesignRemoteStatus>;
+  /** Código de emparejamiento nuevo: el anterior deja de valer. */
+  designRemoteNewCode(): Promise<DesignRemoteStatus>;
+  /** Desconecta a una tablet (y libera el candado de editor si lo tenía). */
+  designRemoteKick(args: { id: string }): Promise<DesignRemoteStatus>;
   /**
    * Conecta. `device` es el perfil activo: con `kind = ruida` el motor usa su IP (`connection`),
    * su magic y su cama en lugar del puerto serie (`port` solo se usa para `virtual:ruida`). Con
@@ -1048,6 +1096,10 @@ export const COMMAND_NAMES = {
   remoteSetLive: 'remote_set_live',
   remoteCameraFrame: 'remote_camera_frame',
   remoteStartResult: 'remote_start_result',
+  designRemoteConfigure: 'design_remote_configure',
+  designRemoteStatus: 'design_remote_status',
+  designRemoteNewCode: 'design_remote_new_code',
+  designRemoteKick: 'design_remote_kick',
   connect: 'connect',
   disconnect: 'disconnect',
   machineCommand: 'machine_command',

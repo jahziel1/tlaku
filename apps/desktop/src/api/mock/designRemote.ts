@@ -1,0 +1,77 @@
+import type { DesignRemoteConfig, DesignRemoteSession, DesignRemoteStatus, LaserApi, RemoteAddr } from '../api';
+
+type Lag = <T>(value: () => T) => Promise<T>;
+
+const ADDRS: RemoteAddr[] = [
+  { ip: '192.168.1.20', name: 'en0', recommended: true },
+  { ip: '10.0.0.7', name: 'en1', recommended: false },
+];
+
+const QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/><rect x="1" y="1" width="3" height="3"/></svg>';
+
+/** Lo que el servidor de diseño simulado guarda (para las pruebas: `sessions` se llena a mano). */
+export interface MockDesignRemote {
+  config: DesignRemoteConfig | null;
+  sessions: DesignRemoteSession[];
+  /** Segundos que le quedan al código; `null` = ya se usó o caducó. */
+  codeSeconds: number | null;
+  code: string;
+}
+
+function randomCode(): string {
+  return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+}
+
+/** Servidor de diseño para tablets simulado: no abre ningún socket; guarda la configuración y el código. */
+export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigure' | 'designRemoteStatus' | 'designRemoteNewCode' | 'designRemoteKick'> & { designRemote: MockDesignRemote } {
+  const designRemote: MockDesignRemote = { config: null, sessions: [], codeSeconds: null, code: randomCode() };
+  const status = (): DesignRemoteStatus => {
+    const c = designRemote.config;
+    const running = !!c && c.enabled;
+    const ip = c?.ip && ADDRS.some((a) => a.ip === c.ip) ? c.ip : ADDRS[0]!.ip;
+    const url = running ? `http://${ip}:47803/` : null;
+    const pairUrl = url && designRemote.codeSeconds !== null ? `${url}#pair=${designRemote.code}` : null;
+    return {
+      running,
+      port: 47803,
+      ip: running ? ip : null,
+      url,
+      pair_url: pairUrl,
+      qr_svg: pairUrl ? QR : null,
+      code_expires_in_s: running ? designRemote.codeSeconds : null,
+      editor: running ? (designRemote.sessions.find((s) => s.editor && s.connected) ?? null) : null,
+      sessions: running ? designRemote.sessions : [],
+      error: null,
+      addrs: ADDRS,
+    };
+  };
+  return {
+    designRemote,
+    designRemoteConfigure: ({ config }) =>
+      lag(() => {
+        designRemote.config = config;
+        if (config.enabled) {
+          designRemote.code = randomCode();
+          designRemote.codeSeconds = 120;
+        } else {
+          designRemote.sessions = [];
+          designRemote.codeSeconds = null;
+        }
+        return status();
+      }),
+    designRemoteStatus: () => lag(status),
+    designRemoteNewCode: () =>
+      lag(() => {
+        if (designRemote.config?.enabled) {
+          designRemote.code = randomCode();
+          designRemote.codeSeconds = 120;
+        }
+        return status();
+      }),
+    designRemoteKick: ({ id }) =>
+      lag(() => {
+        designRemote.sessions = designRemote.sessions.filter((s) => s.id !== id);
+        return status();
+      }),
+  };
+}

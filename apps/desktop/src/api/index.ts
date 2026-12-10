@@ -1,17 +1,31 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { LaserApi } from './api';
 import { createMockApi } from './mock';
+import { createRemoteApi, getTabletTransport } from './remote';
 import { createTauriApi } from './tauri';
 
 export type { LaserApi, Unlisten } from './api';
 export type { ArtBundle, ComponentsBundle, BackupConfig, BackupEntry, BackupList, BackupSettings, BackupWrite, CamerasBundle, CostsBundle, HistoryBundle, PrefsBundle, PrefsFile, RecoveryInfo, TemplateInfo, TemplatesBundle, UserBundle } from './api';
 export * from './types';
 
-export type ApiKind = 'mock' | 'tauri';
+/** `remote` = el navegador de una tablet que habla con la computadora por WebSocket (`./remote.ts`). */
+export type ApiKind = 'mock' | 'tauri' | 'remote';
 
-/** VITE_API=mock|tauri. Por defecto, mock. */
-export function resolveApiKind(raw: string | undefined = import.meta.env.VITE_API): ApiKind {
-  return raw === 'tauri' ? 'tauri' : 'mock';
+/**
+ * ¿Hay un motor de Tauri detrás de esta ventana? Fuera de un navegador (pruebas en node) se da por
+ * hecho: solo una página del navegador sin `__TAURI_INTERNALS__` es una tablet.
+ */
+export function hasTauriRuntime(): boolean {
+  return typeof window === 'undefined' || '__TAURI_INTERNALS__' in window;
+}
+
+/**
+ * VITE_API=mock|tauri. Por defecto, mock. La interfaz que la app sirve a una tablet es la misma
+ * compilación `tauri`, pero corre en un navegador sin Tauri: ahí el transporte es `remote`.
+ */
+export function resolveApiKind(raw: string | undefined = import.meta.env.VITE_API, tauriRuntime: boolean = hasTauriRuntime()): ApiKind {
+  if (raw !== 'tauri') return 'mock';
+  return tauriRuntime ? 'tauri' : 'remote';
 }
 
 let current: LaserApi | null = null;
@@ -21,7 +35,7 @@ let currentKind: ApiKind | null = null;
 export function getApi(): LaserApi {
   if (!current) {
     currentKind = resolveApiKind();
-    current = currentKind === 'tauri' ? createTauriApi() : createMockApi();
+    current = currentKind === 'tauri' ? createTauriApi() : currentKind === 'remote' ? createRemoteApi(getTabletTransport()) : createMockApi();
   }
   return current;
 }

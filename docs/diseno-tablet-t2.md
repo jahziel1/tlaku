@@ -1,0 +1,194 @@
+# Diseño de la fase T2: el editor en la tablet por la red local
+
+Complementa la sección 2 de [plan-mcp-y-tablet.md](plan-mcp-y-tablet.md). T2 se parte en dos:
+
+- **T2a (hecho):** servir la interfaz, transporte WebSocket con lista blanca, emparejamiento,
+  candado de editor y el diálogo de la computadora. Código en `apps/desktop/src-tauri/src/design_remote/`
+  y `apps/desktop/src/api/remote.ts`.
+- **T2b (pendiente):** sincronizar el documento (sección 8), la interfaz táctil y el manual.
+
+Regla de oro: **ningún cliente de diseño puede conectar, mover, enviar ni arrancar la máquina, ni leer
+o escribir archivos del disco.** Se rechaza en el servidor, con prueba.
+
+## 1. Decisiones
+
+| Tema | Decisión |
+|---|---|
+| Servidor | **Módulo hermano `design_remote/`**, otro puerto (47803; si está ocupado, uno libre) y otra autenticación que `remote/` (el control remoto del celular). Encender uno no enciende el otro. Comparte con `remote/` solo `net` (direcciones, par local) y los filtros `host_is_ip` y `origin_matches`. |
+| Interfaz | La misma que la app: archivos embebidos que Tauri ya trae, leídos con `AppHandle::asset_resolver()`. Sin servidor de archivos aparte ni copia del `dist`. |
+| Transporte | WebSocket `GET /design/ws`, mensajes JSON de texto (protocolo v1). Es el tercer transporte de `api/`, junto a Tauri y mock. |
+| Comandos | **Lista blanca cerrada** de 13 comandos de cálculo puro (sección 4). Lo demás se rechaza con `forbidden`. |
+| Emparejamiento | QR con `http://ip:puerto/#pair=<código>`; código de un solo uso, 128 bits, caduca a los 2 minutos; se canjea por una cookie de sesión. |
+| Un editor a la vez | Candado por sesión, con 30 s de gracia para reconectar. La PC ve quién edita y puede expulsarlo. |
+| HTTPS | No en T2 (sección 9). La pantalla avisa que el tráfico va sin cifrar. |
+| Apagado de fábrica | Sí. Se enciende en Ayuda > «Diseñar desde una tablet…». Al apagarlo se borran todas las sesiones. |
+
+## 2. Cómo se sirve la interfaz
+
+- `GET /` y `GET /<archivo>` devuelven lo que `asset_resolver().get(ruta)` entrega (producción: los
+  archivos embebidos; desarrollo con `devUrl`: lo que haya en `frontendDist`, hay que haber compilado
+  la interfaz). Tauri cae en `index.html` para rutas que no existen; el servidor lo convierte en 404
+  cuando la ruta pide un archivo con extensión, para que un script que falta no devuelva HTML.
+- Solo se sirven rutas de segmentos `[A-Za-z0-9._@-]` (sin `..`, sin `\`, sin `%`): no hay forma de salir
+  del conjunto de archivos embebidos, ni siquiera con el respaldo de desarrollo, que lee del disco.
+- Los archivos estáticos **no piden sesión**: son el código de la app, sin datos de nadie. Todo lo
+  demás (`/design/ws`) sí.
+- Cabeceras de toda respuesta: `Cache-Control: no-store` (salvo `assets/*`, que lleva huella en el
+  nombre: `private, max-age=86400`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `X-Frame-Options: DENY`, sin ninguna cabecera CORS y
+  `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://<host>; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
+  El `ws://<host>` va explícito porque no todos los navegadores toman `'self'` para WebSocket. Sin
+  `unsafe-eval` ni scripts en línea (la compilación de Vite no los genera).
+- Filtros de red (los de `remote/`): el par debe ser una dirección local, `Host` debe ser una IP
+  (defensa contra DNS rebinding) y, si el navegador manda `Origin`, debe ser este mismo servidor
+  (también en el `GET` del WebSocket, contra el secuestro desde otro sitio). Los `POST` exigen además
+  `X-Requested-With`.
+
+## 3. Transporte WebSocket (protocolo v1)
+
+`api/remote.ts` implementa `LaserApi` sobre el canal. El navegador no puede leer el estado HTTP de un
+«upgrade» fallido, así que **la autenticación y el candado se resuelven dentro del canal**.
+
+Servidor a cliente:
+
+| Mensaje | Cuándo |
+|---|---|
+| `{"event":"hello","protocol":1,"app_version":"…","session":"<id>"}` | Entró. Primer mensaje. |
+| `{"event":"unauthorized","message":"…"}` y cierre 4401 | Sin sesión válida. |
+| `{"event":"busy","holder":"iPad · Safari","message":"…"}` y cierre 4409 | Otra tablet es el editor. |
+| `{"event":"closed","reason":"revoked"}` y cierre | La PC la expulsó, apagó el servidor o la misma tablet abrió otra conexión. |
+| `{"id":n,"ok":true,"result":…}` | Respuesta de un comando. |
+| `{"id":n,"ok":false,"error":{"code":"…","message":"…"}}` | Error. Códigos: `forbidden`, `bad_args`, `failed`, `bad_request`, `too_many_requests`. |
+
+Cliente a servidor: `{"id":n,"cmd":"freehand_fit","args":{…}}`. `id` es un entero o un texto; `args` lleva
+las **mismas claves** que recibiría `invoke` (por eso la lista blanca llama a las mismas funciones).
+Los mensajes de error vienen en el idioma del motor de la PC.
+
+Límites: mensaje de hasta 16 MiB, 4 comandos en curso por conexión (el cuarto sobrante recibe
+`too_many_requests`), solo texto (un mensaje binario recibe `bad_request`), el servidor manda un ping
+cada 10 s y cierra si en 45 s no oye nada. Los comandos corren en tareas aparte: el canal sigue
+atendiendo mientras se calcula.
+
+## 4. Lista blanca de comandos
+
+Una tablet solo puede pedir **cálculo puro de edición**: entra geometría o texto y sale geometría o
+texto. Criterios para entrar: (1) no recibe una ruta ni toca el disco; (2) no toca estado global de la
+app (preferencias, biblioteca de materiales, idioma del motor); (3) no habla con la máquina ni con la
+red; (4) no deja nada guardado.
+
+| Comando | Para qué |
+|---|---|
+| `freehand_fit` | Trazo a mano a línea central con Bézier, cerrar, unir y ángulos |
+| `geometry_op` | Booleanas, soldar, offset, limpieza |
+| `shape_op` | Recortar, separar, redondear esquinas, ranuras |
+| `warp_objects`, `hull_outline`, `tangent_circles` | Deformar, contorno envolvente, círculos tangentes |
+| `text_outline`, `font_capabilities`, `list_fonts` | Texto a contornos y fuentes |
+| `generate_code` | QR y códigos de barras |
+| `list_generators`, `generate_part` | Generadores de piezas |
+| `review_design` | Revisar el diseño |
+
+**Quedan fuera a propósito** (con su motivo; ver la nota del módulo `dispatch.rs`):
+
+- Máquina: `connect`, `jog*`, `start_job`, `frame_*`, `fire_test`, `machine_*`, `probe_*`, `ruida_*`,
+  `galvo_*`, `lhy_*`, `continue_*`… y todo el grupo de conexión.
+- Archivos: `import_file*`, `save_project`, `load_project`, `export_*`, `print_design`, `read_csv`,
+  `probe_images`, `import_shx_fonts`, `save_*`, autoguardado, versiones, historial, respaldos.
+- Estado global: `load_preferences`, `save_preferences`, `set_engine_locale`, plantillas, materiales,
+  actualizador, automatización, `remote_*`, `design_remote_*`, ventanas.
+- `trace_image` (calco) y `preview_image`/`tonal_preview`/`vectors_to_bitmap`: reciben **rutas** del
+  disco. El calco desde la tablet necesita subir la imagen: comando nuevo que recibe los bytes (T2b).
+- `compute_job`, `nest_*`: guardan estado o son de la fase de trabajo; la vista previa de T2b decidirá
+  si entran.
+
+**Cómo se hace cumplir.** `dispatch(cmd, args)` decide por nombre exacto *antes* de mirar los
+argumentos; lo que no está en `ALLOWED` devuelve `forbidden` sin ejecutar nada. El cliente repite la
+lista (`REMOTE_COMMANDS`) solo para fallar rápido con `not_available`; no es una defensa.
+
+**Pruebas** (en `design_remote/dispatch.rs` y `design_remote/tests.rs`): la lista es exactamente la de
+arriba; **todos los comandos registrados en `generate_handler!` (se leen de `lib.rs`) que no están en
+la lista se rechazan**, tanto en el despachador como por el WebSocket real y con argumentos
+peligrosos; una lista de comandos de máquina, archivos y ajustes que jamás deben pasar; nombres casi
+iguales o con trucos de mayúsculas, espacios o `\0`; y, en vitest, que `REMOTE_COMMANDS` coincide con
+`ALLOWED` y que todos los demás métodos de `LaserApi` fallan sin tocar la red.
+
+## 5. Arranque de la interfaz en modo tablet
+
+- **Detección:** `resolveApiKind()` da `remote` cuando la compilación es la de Tauri (`VITE_API=tauri`)
+  pero la página corre en un navegador sin `window.__TAURI_INTERNALS__`. No hace falta ningún parámetro:
+  la página que sirve `design_remote/` es la misma de la app.
+- **Arranque** (`features/tablet/boot.ts`): si la dirección trae `#pair=<código>`, `POST /design/pair`
+  (una sola vez, aunque React monte dos veces), borra el código de la barra con `history.replaceState`
+  y abre el WebSocket. Si falla, dice por qué (sin emparejar, otra tablet edita, expulsada, sin red) y
+  ofrece reintentar.
+- **Lo que no se arranca en la tablet** (porque llamaría a comandos fuera de la lista y solo daría
+  errores): `bindMachineEvents`, `loadDevices`, `SettingsHost` (cargar y guardar preferencias),
+  `AutomationHost`, `RemoteHost`, `LiveHost`, `BundleHost`, `RecoveryHost` y autoguardado, `VersionsHost`,
+  `QueueHost`, `MachineDialogHost`, la búsqueda de actualizaciones y la ayuda que lee el manual del
+  disco. En T2a la tablet muestra `TabletApp` (una página que empareja y comprueba la conexión); en T2b
+  el editor táctil arrancará de **su propio punto de entrada**, partiendo del modo sencillo, con los
+  valores por omisión de las preferencias en memoria y nada de lo anterior.
+- El idioma de la tablet es el de su navegador (`detectLanguage()`).
+
+## 6. Emparejamiento y sesiones
+
+1. En la PC, Ayuda > «Diseñar desde una tablet…» > Activar. El servidor abre el puerto en la dirección
+   privada recomendada (o la elegida) y crea el primer código.
+2. La PC muestra el QR de `http://ip:puerto/#pair=<código>`. El código va en el fragmento: el navegador
+   nunca lo manda al servidor ni lo deja en registros.
+3. La tablet lo escanea, abre la interfaz y canjea el código (`POST /design/pair`). El servidor lo
+   gasta en el acto y entrega la sesión en una cookie `tlaku_design` (`HttpOnly`, `SameSite=Strict`).
+4. Un código nuevo anula el anterior; el diálogo ofrece «Código nuevo» para emparejar otra tablet.
+
+| Regla | Valor |
+|---|---|
+| Código | 128 bits al azar, un solo uso, caduca a los 120 s, comparación de tiempo constante |
+| Intentos | 5 fallos por dirección en 60 s bloquean esa dirección 120 s (incluso con un código bueno) |
+| Sesión | secreto de 256 bits; caduca tras 12 h sin actividad; máximo 4 (sale la más inactiva) |
+| Expulsar | desde el diálogo, o al apagar el servidor, o al elegir otra dirección de red |
+
+## 7. Candado de un editor a la vez
+
+- Al abrir el canal, la sesión pide el candado. Libre, o ya suyo (una conexión nueva releva a la
+  anterior, que recibe `closed`): entra. De otra sesión: `busy` con quién edita, y el canal se cierra.
+- Si la conexión se cae, el candado queda **reservado 30 s** para esa sesión (recargar la página, perder
+  la Wi-Fi un momento). Pasado ese tiempo, otra tablet puede tomarlo.
+- La PC ve «Conectada y editando: …» o «Libre», y «Desconectar» expulsa la sesión (libera el candado).
+- Sigue siendo **un solo documento**: el de la PC. Varios editores simultáneos (CRDT) quedan para el futuro.
+
+## 8. Cómo se conectará el documento (T2b)
+
+Reutiliza el protocolo del puente de M2 (`get_document` / `apply_document`), pero **sobre este
+WebSocket y con la sesión de diseño**, no sobre el socket local del puente MCP. Son mensajes del
+transporte, no comandos de Tauri: no pasan por la lista blanca y se atienden en el propio servidor.
+
+- `get_document {tab_id?}` → `{tab_id, name, revision, document}` (el JSON del proyecto, sin ruta: la
+  tablet **no ve** `path` ni `source_path` de imágenes del disco; el servidor los quita).
+- `apply_document {tab_id, base_revision, document, label}` → `{revision}`, como **una sola entrada de
+  historial** con la etiqueta `history.tablet` (es: «Tablet: {label}», en: «Tablet: {label}»); deshacer en
+  la PC quita el lote entero. Errores `conflict` (con `current_revision`), `job_running`, `not_found`,
+  `invalid`.
+- Cada trazo se pinta en la tablet y se envía al soltar el lápiz: `freehand_fit` y luego `apply_document`
+  con la revisión base. Si hay `conflict` (la PC editó mientras tanto), la tablet pide el documento otra
+  vez y reintenta o avisa.
+- Evento servidor a cliente `{"event":"document","tab_id","revision"}` cuando la PC cambia el documento,
+  para que la tablet lo refresque sin preguntar.
+- Un trabajo en curso (`job_running`) bloquea la edición de esa pestaña desde la tablet.
+- Para el calco: comando nuevo que reciba los bytes de la imagen (con límite de tamaño), nunca una ruta.
+
+## 9. Riesgos y lo que queda para T3
+
+| Riesgo | Mitigación en T2a | Pendiente |
+|---|---|---|
+| Quien espíe la Wi-Fi ve el código, la cookie y el diseño (sin HTTPS) | Código de un solo uso y de 2 minutos; el diálogo lo avisa; solo red local | **T3:** autoridad de certificados propia por instalación y guía para instalar el perfil |
+| Sin HTTPS no hay `getCoalescedEvents`, ni PWA, ni service worker | — | **T3:** HTTPS, manifiesto, service worker, pantalla completa |
+| Otro equipo de la red adivina el código | 128 bits, un uso, 120 s, bloqueo por dirección | — |
+| Una página web ajena intenta hablar con el servidor desde el navegador de la tablet | `Host` IP, `Origin` propio, `SameSite=Strict`, sin CORS | — |
+| Un comando de máquina o de archivos se cuela por el WebSocket | Lista blanca cerrada en el servidor; pruebas sobre todo el registro de comandos | Revisar la lista al agregar cualquier comando nuevo |
+| Wi-Fi con aislamiento de clientes (la tablet no ve la computadora) | El diálogo muestra la dirección y el error si no abre | Mensaje de ayuda en el manual (T2b) |
+| Cálculos pesados que atascan la PC | 4 comandos por conexión y un solo editor | Límite de tiempo por comando |
+| Reconexiones y el candado | 30 s de gracia, relevo de la misma sesión, pruebas | Probar con una tablet real |
+| Desarrollo (`tauri dev`) sin `dist` compilado | La tablet recibe 404 | Compilar la interfaz antes de probar |
+| El navegador de la tablet no tiene el idioma del motor | Los errores del servidor salen en el idioma de la PC | Mandar el idioma en el `hello` (T2b) |
+
+Dispositivos reales (iPad con Pencil, tablet Samsung con S Pen, Surface) y la página de diagnóstico del
+plan (sección 2.8) siguen pendientes: ningún simulador da presión ni hover.
