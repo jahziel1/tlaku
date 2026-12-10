@@ -242,6 +242,17 @@ export interface McpBridgeRequest {
   params: Record<string, unknown>;
 }
 
+/**
+ * Petición de una tablet de diseño que el servidor reenvía a la ventana (evento `design://request`).
+ * Se contesta con `designRemoteReply` (misma forma de respuesta que el puente del MCP). Ver
+ * `docs/app-api/diseno-tablet.md`.
+ */
+export interface DesignRequest {
+  req: number;
+  method: 'get_document' | 'tablet_apply_document' | 'get_device';
+  params: Record<string, unknown>;
+}
+
 /** Respuesta de la interfaz a una `McpBridgeRequest`: un resultado o un error del protocolo. */
 export interface McpBridgeReply {
   result?: unknown;
@@ -269,6 +280,13 @@ export interface JobArgs {
   doc: Document;
   device: DeviceProfile;
   options: JobOptions;
+}
+
+/** Resultado de `designCutPreview` (la vista previa del corte para la tablet): el recorrido y lo que quedó fuera. */
+export interface DesignCutPreview {
+  preview: JobPreview;
+  /** Imágenes enlazadas que no entraron al cálculo (la tablet no tiene sus archivos). */
+  omitted_images: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +491,8 @@ export interface EventMap {
   'remote://action': { action: 'pause' | 'resume' | 'stop'; client: string };
   /** Un cliente MCP conectado en vivo pide algo a la ventana principal; se contesta con `mcpBridgeReply`. */
   'mcp://request': McpBridgeRequest;
+  /** Una tablet de diseño pide el documento o aplica un cambio; se contesta con `designRemoteReply`. */
+  'design://request': DesignRequest;
   /** Se pidió abrir archivos desde fuera (doble clic, «Abrir con», o un segundo Tlaku): las rutas por abrir. */
   'app://open-files': { paths: string[] };
   /** macOS: se eligió «Settings…» (Cmd+,) en el menú de la app. Llega solo a la ventana con el foco. */

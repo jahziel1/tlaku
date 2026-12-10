@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { MaterialPreset } from '@/api/types';
 import { INDEX_FILE } from './pages';
 
-export type HelpDialog = 'manual' | 'news' | 'about' | 'report' | 'donate' | 'jobLog' | 'update' | 'shareMachine' | 'shareMaterial' | 'mcp';
+export type HelpDialog = 'manual' | 'news' | 'about' | 'report' | 'donate' | 'jobLog' | 'update' | 'shareMachine' | 'shareMaterial' | 'mcp' | 'tablet';
 
 interface HelpUi {
   dialog: HelpDialog | null;

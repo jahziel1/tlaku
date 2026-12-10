@@ -9,6 +9,7 @@ export const history: { [K in keyof typeof Source]?: string } = {
   'history.group': 'Group',
   'history.ungroup': 'Ungroup',
   'history.agent': 'Agent: {label}',
+  'history.tablet': 'From tablet: {label}',
 
   // ---- commands -----------------------------------------------------------
   'history.cmd.pasteInPlace': 'Paste in Place',

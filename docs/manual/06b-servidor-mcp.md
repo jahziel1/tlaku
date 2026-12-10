@@ -274,4 +274,4 @@ Si tu Tlaku es de una versión anterior a este modo, el agente recibe un mensaje
 
 ---
 
-Siguiente: [Vista previa y orden de corte](07-vista-previa.md)
+Siguiente: [Diseñar desde una tablet](06c-disenar-desde-tablet.md)

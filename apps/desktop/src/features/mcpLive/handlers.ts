@@ -93,11 +93,24 @@ function looksLikeDocument(d: unknown): d is Document {
   return typeof o === 'object' && o !== null && Array.isArray(o.objects) && Array.isArray(o.layers);
 }
 
+/** Quién aplica el documento: cambia la etiqueta del historial y el aviso. */
+export interface ApplyOptions {
+  source: 'agent' | 'tablet';
+  /**
+   * Ajusta el documento que llega antes de aplicarlo (recibe el actual de la pestaña). Si lanza un
+   * `BridgeFault`, no se aplica nada. La tablet lo usa para devolverle las rutas del disco que no vio.
+   */
+  prepare?: (incoming: Document, current: Document) => Document;
+  /** Lo llama la decisión «Aplicar» de una propuesta (que ya es la dueña de la pestaña). */
+  fromProposal?: boolean;
+}
+
 /**
- * `apply_document`: reemplaza el documento de la pestaña como una sola entrada de historial.
- * `fromProposal`: lo llama la decisión «Aplicar» de una propuesta (que ya es la dueña de la pestaña).
+ * Reemplaza el documento de una pestaña como UNA entrada de historial. Es el núcleo de `apply_document`
+ * del MCP y de `tablet_apply_document` de la tablet: mismas reglas (pestaña existente, sin trabajo en
+ * curso, revisión base al día), distinta etiqueta («Agente: …» o «Tablet: …»).
  */
-export function applyDocumentResult(params: ApplyParams, fromProposal = false): unknown {
+export function applyToTab(params: ApplyParams, options: ApplyOptions): { revision: number } {
   const s = state();
   const view = tabViews(s).find((v) => v.id === params.tab_id);
   if (!view) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
@@ -106,7 +119,7 @@ export function applyDocumentResult(params: ApplyParams, fromProposal = false): 
   }
   if (!looksLikeDocument(params.document)) throw new BridgeFault('invalid', 'The document is not a valid design.');
   const current = tabRevision(s, params.tab_id) ?? 0;
-  if (!fromProposal && hasOpenProposal(params.tab_id)) {
+  if (!options.fromProposal && hasOpenProposal(params.tab_id)) {
     throw new BridgeFault(
       'conflict',
       'A proposal of yours is waiting for the user in this tab (Apply / Discard), so the design cannot be changed now. Wait for the decision and then read the design again with get_document.',
@@ -120,14 +133,20 @@ export function applyDocumentResult(params: ApplyParams, fromProposal = false): 
       { current_revision: current },
     );
   }
-  const label = params.label.trim() || t('help.mcp.live.defaultLabel');
-  const changed = s.runInTab(params.tab_id, () => state().applyAgentDocument(params.document, label));
+  let document = params.document;
+  if (options.prepare) {
+    const now = tabDoc(s, params.tab_id);
+    if (!now) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
+    document = options.prepare(document, now);
+  }
+  const label = params.label.trim() || t(options.source === 'tablet' ? 'tablet.sync.defaultLabel' : 'help.mcp.live.defaultLabel');
+  const changed = s.runInTab(params.tab_id, () => state().applyAgentDocument(document, label, options.source));
   if (changed === undefined) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
   const after = state();
   const revision = tabRevision(after, params.tab_id) ?? current;
   if (changed) {
     const name = tabLabel(tabViews(after).find((v) => v.id === params.tab_id) ?? view, after.tabs.length > 1);
-    after.notify('info', t('help.mcp.live.applied', { name, label }));
+    after.notify('info', t(options.source === 'tablet' ? 'tablet.sync.applied' : 'help.mcp.live.applied', { name, label }));
   }
   return { revision };
 }
@@ -236,6 +255,14 @@ export function expireStaleProposals(): void {
   for (const p of useProposals.getState().open) {
     if (tabRevision(s, p.tabId) !== p.baseRevision) expireProposal(p, 'change');
   }
+}
+
+/**
+ * `apply_document`: reemplaza el documento de la pestaña como una sola entrada de historial.
+ * `fromProposal`: lo llama la decisión «Aplicar» de una propuesta (que ya es la dueña de la pestaña).
+ */
+export function applyDocumentResult(params: ApplyParams, fromProposal = false): unknown {
+  return applyToTab(params, { source: 'agent', fromProposal });
 }
 
 /** `open_path`: abre un archivo en una pestaña con el flujo normal, sin diálogos. */

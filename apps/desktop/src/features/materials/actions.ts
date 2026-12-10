@@ -57,6 +57,8 @@ let loading: Promise<void> | null = null;
  * bloquea el guardado hasta reintentar.
  */
 export function loadMaterials(force = false): Promise<void> {
+  // La tablet no lee las bibliotecas del disco de la computadora (comandos fuera de su lista): no se piden ni se avisa.
+  if (getApiKind() === 'remote') return Promise.resolve();
   if (ui().loaded && !force) return Promise.resolve();
   loading ??= Promise.all([
     getApi()

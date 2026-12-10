@@ -274,4 +274,4 @@ If your Tlaku is older than this mode, the agent gets a clear message asking you
 
 ---
 
-Next: [Preview and cut order](07-vista-previa.md)
+Next: [Designing from a tablet](06c-disenar-desde-tablet.md)
