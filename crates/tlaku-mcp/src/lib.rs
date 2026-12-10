@@ -5,7 +5,7 @@
 //! mira en una imagen pequeña y los guarda o exporta **solo dentro de las carpetas que el usuario
 //! autorizó** (`--allow-dir`). Se lanza como `tlaku mcp` (CLI) o como `<app> mcp` (el ejecutable de
 //! la app de escritorio; ver `args.rs`) y habla JSON-RPC por stdio (los registros
-//! van a stderr, nunca a stdout).
+//! van a stderr, nunca a stdout); opcionalmente, por HTTP local con `--http` (ver `http.rs`).
 //!
 //! **No hay herramientas de máquina**: nada mueve, encuadra, inicia ni pausa; no hay consola,
 //! G-code, macros ni preferencias, ni se ejecuta código. Una prueba automática recorre la lista
@@ -13,8 +13,10 @@
 //!
 //! Mapa del crate:
 //! - `args.rs`: argumentos de la línea de comandos y `main_from_args` (sin dependencias).
+//! - `http.rs`: transporte HTTP local opcional (`--http`): solo loopback, token, `Host`/`Origin`.
 //! - `server.rs`: estado compartido y enrutador; ahí se explica cómo agregar una herramienta.
 //! - `tools/`: las herramientas, agrupadas por tema.
+//! - `prompts.rs`: los atajos (`image_to_part`, `box_to_size`, `text_to_engrave`).
 //! - `ops/`: el lenguaje de `tlaku_apply_ops` (una operación = un struct documentado).
 //! - `state.rs`: documentos abiertos, `revision` y deshacer.
 //! - `paths.rs`: carpetas permitidas. `project.rs`: leer y escribir `.tlaku`.
@@ -29,12 +31,14 @@
 //! El plan completo (modo en vivo con la app, imagen a pieza, calidad) está en
 //! `docs/plan-mcp-y-tablet.md`, sección 1.
 
+mod apps;
 mod args;
 mod bridge;
 mod compare;
 mod config;
 mod describe;
 mod error;
+mod http;
 mod inspect;
 mod layers;
 mod live;
@@ -42,6 +46,7 @@ mod measure;
 mod ops;
 mod paths;
 mod project;
+mod prompts;
 mod quality;
 mod render;
 mod schema;
@@ -49,9 +54,14 @@ mod server;
 mod state;
 mod tools;
 
-pub use args::{MAX_IMAGE_PX, MIN_IMAGE_PX, USAGE, main_from_args, parse_args};
+pub use args::{MAX_IMAGE_PX, MIN_IMAGE_PX, USAGE, main_from_args, parse_args, parse_args_http};
 pub use bridge::{BRIDGE_FILE_ENV, BridgeOptions, DEFAULT_TIMEOUT, default_discovery_path};
 pub use config::{Config, DEFAULT_MAX_RENDER_PX};
+pub use http::{
+    DEFAULT_HTTP_PORT, HttpOptions, HttpServer, MAX_BODY_BYTES, MIN_TOKEN_CHARS, TOKEN_ENV,
+    bind_http, bind_http_server, parse_http_addr, run_http, serve_http, token_from_env,
+    validate_token,
+};
 pub use server::TlakuServer;
 
 use rmcp::ServiceExt;

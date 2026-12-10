@@ -13,7 +13,7 @@
 //! | `quality.rs`  | `tlaku_check_design`, `tlaku_measure`                                      |
 //! | `inspect.rs`  | `tlaku_inspect_image`                                                      |
 //! | `compare.rs`  | `tlaku_compare_with_reference`                                             |
-//! | `live.rs`     | `tlaku_app_status`, `tlaku_open_in_app` (modo en vivo con la app abierta)    |
+//! | `live.rs`     | `tlaku_app_status`, `tlaku_open_in_app`, `tlaku_propose_in_app`, `tlaku_decide_proposal` (solo MCP Apps) |
 //!
 //! Ninguna controla una máquina, ejecuta código ni lee o escribe fuera de las carpetas
 //! permitidas; una prueba (`tests/contract.rs`) lo vigila.

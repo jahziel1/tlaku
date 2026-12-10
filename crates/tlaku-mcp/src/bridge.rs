@@ -180,6 +180,8 @@ impl BridgeError {
                 "unsupported" => "This version of the Tlaku app does not support proposals yet. Update the app, or open the document \
                      without propose: true so your edits are applied directly."
                     .to_string(),
+                "unsupported_decide" => "This version of the Tlaku app cannot take a decision from the chat yet. Nothing was changed: the user can decide in the Tlaku window."
+                    .to_string(),
                 _ => format!("Tlaku reported an error ({code}): {message}"),
                 }
             }
@@ -449,6 +451,12 @@ impl Bridge {
     }
 
     async fn connect(&self) -> Result<Conn, BridgeError> {
+        self.connect_for(None).await
+    }
+
+    /// Conecta y saluda. Con `purpose` (`"decision"`), el `hello` lo dice: la app no cuenta esa
+    /// conexión como el agente (solo admite uno a la vez) y en ella solo acepta `decide_proposal`.
+    async fn connect_for(&self, purpose: Option<&str>) -> Result<Conn, BridgeError> {
         let disc = self.read_discovery()?;
         if disc.version != PROTOCOL {
             return Err(BridgeError::Protocol(format!(
@@ -471,11 +479,14 @@ impl Bridge {
             io: BufReader::new(stream),
             next_id: 0,
         };
-        let hello = json!({
+        let mut hello = json!({
             "token": disc.token,
             "client": "tlaku-mcp",
             "version": env!("CARGO_PKG_VERSION"),
         });
+        if let Some(p) = purpose {
+            hello["purpose"] = json!(p);
+        }
         match conn.roundtrip("hello", &hello, self.timeout).await {
             Ok(_) => Ok(conn),
             Err(Round::Remote(e)) => Err(e),
@@ -598,19 +609,7 @@ impl Bridge {
                 Duration::from_secs(wait_s) + PROPOSE_GRACE,
             )
             .await
-            .map_err(|e| match e {
-                // Una app anterior a las propuestas no conoce el método.
-                BridgeError::Remote { code, message, .. }
-                    if code == "bad_request" && message.contains("unknown method") =>
-                {
-                    BridgeError::Remote {
-                        code: "unsupported".to_string(),
-                        message,
-                        data: None,
-                    }
-                }
-                other => other,
-            })?;
+            .map_err(|e| unsupported_if_unknown(e, "unsupported"))?;
         match v.get("decision").and_then(Value::as_str) {
             Some("applied") => Ok(Decision::Applied {
                 revision: v.get("revision").and_then(Value::as_u64).ok_or_else(|| {
@@ -621,6 +620,38 @@ impl Bridge {
             Some("expired") => Ok(Decision::Expired),
             _ => Err(BridgeError::Protocol(
                 "propose_document without a known decision".into(),
+            )),
+        }
+    }
+
+    /// El usuario decide en el chat (MCP Apps) sobre la propuesta abierta de `tab`: `apply` o
+    /// `discard`. Va por una **conexión nueva de un solo uso** (mismo descubrimiento y token),
+    /// porque la conexión principal está ocupada esperando esa misma propuesta en
+    /// [`Bridge::propose_document`]. Devuelve `Applied` o `Discarded`.
+    pub async fn decide_proposal(
+        &self,
+        tab: &Value,
+        decision: &str,
+    ) -> Result<Decision, BridgeError> {
+        let mut conn = self.connect_for(Some("decision")).await?;
+        let params = json!({"tab_id": tab, "decision": decision});
+        let v = match conn
+            .roundtrip("decide_proposal", &params, self.timeout)
+            .await
+        {
+            Ok(v) => v,
+            Err(Round::Remote(e)) => return Err(unsupported_if_unknown(e, "unsupported_decide")),
+            Err(Round::Broken { error, .. }) => return Err(error),
+        };
+        match v.get("decision").and_then(Value::as_str) {
+            Some("applied") => Ok(Decision::Applied {
+                revision: v.get("revision").and_then(Value::as_u64).ok_or_else(|| {
+                    BridgeError::Protocol("decide_proposal applied without a revision".into())
+                })?,
+            }),
+            Some("discarded") => Ok(Decision::Discarded),
+            _ => Err(BridgeError::Protocol(
+                "decide_proposal without a known decision".into(),
             )),
         }
     }
@@ -658,6 +689,22 @@ impl Bridge {
                     }
                 ))
             })
+    }
+}
+
+/// Una app anterior no conoce el método: la app responde `bad_request "unknown method"` y aquí
+/// se vuelve el código `code` (`unsupported` para las propuestas, `unsupported_decide` para
+/// decidir desde el chat).
+fn unsupported_if_unknown(e: BridgeError, code: &str) -> BridgeError {
+    match e {
+        BridgeError::Remote {
+            code: c, message, ..
+        } if c == "bad_request" && message.contains("unknown method") => BridgeError::Remote {
+            code: code.to_string(),
+            message,
+            data: None,
+        },
+        other => other,
     }
 }
 

@@ -7,12 +7,16 @@ description = "Servidor MCP de Tlaku: deja que un agente diseñe para láser (si
 
 [dependencies]
 # SDK oficial de MCP (Apache-2.0). Sin `chrono` (viene por defecto y no se usa) ni cliente HTTP:
-# el servidor habla solo por stdio.
-rmcp = { version = "3", default-features = false, features = ["server", "macros", "transport-io"] }
+# habla por stdio y, solo si se pide (`--http`), por HTTP local (`transport-streamable-http-server`).
+# `elicitation`: preguntar al usuario la medida real (opcional).
+rmcp = { version = "3", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server", "elicitation"] }
+# Servidor HTTP del transporte opcional `--http` (MIT); la misma versión y las mismas funciones
+# que ya usa la app para la tableta.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 schemars = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-tokio = { version = "1", features = ["rt", "sync", "time", "io-util"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "io-util", "net", "signal"] }
 # Socket local del modo en vivo (socket Unix / named pipe de Windows); 0BSD o Apache-2.0.
 interprocess = { version = "2.4", default-features = false, features = ["tokio"] }
 base64 = "0.23"

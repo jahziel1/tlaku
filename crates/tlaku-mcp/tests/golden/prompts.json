@@ -1,0 +1,65 @@
+[
+  {
+    "arguments": [
+      {
+        "description": "Outer width of the box in mm (X axis).",
+        "name": "width_mm",
+        "required": true
+      },
+      {
+        "description": "Outer height of the box in mm (Z axis, the walls).",
+        "name": "height_mm",
+        "required": true
+      },
+      {
+        "description": "Outer depth of the box in mm (Y axis).",
+        "name": "depth_mm",
+        "required": true
+      },
+      {
+        "description": "Thickness of the material in mm (for example 3).",
+        "name": "thickness_mm",
+        "required": true
+      },
+      {
+        "description": "Kerf in mm: width of material the laser removes along the cut (typically 0.1 to 0.3). Optional.",
+        "name": "kerf_mm",
+        "required": false
+      }
+    ],
+    "description": "Make a finger-jointed box of a given size and material thickness, check it and prepare it for cutting.",
+    "name": "box_to_size"
+  },
+  {
+    "arguments": [
+      {
+        "description": "Path of the image file, inside a folder the user allowed (png, jpg, jpeg, bmp).",
+        "name": "image_path",
+        "required": true
+      },
+      {
+        "description": "Real width of the part in mm, if the user knows it. If missing, the assistant asks for it.",
+        "name": "width_mm",
+        "required": false
+      }
+    ],
+    "description": "Turn an image into a part that can be cut or engraved: inspect it, build or trace it at its real size, check it, compare it with the image and look at it.",
+    "name": "image_to_part"
+  },
+  {
+    "arguments": [
+      {
+        "description": "The text to engrave (up to 2000 characters; use a line break for several lines).",
+        "name": "text",
+        "required": true
+      },
+      {
+        "description": "Font family. Optional: the default single-line font always engraves cleanly.",
+        "name": "font",
+        "required": false
+      }
+    ],
+    "description": "Engrave a text: add it as outlines, choose the layer and settings, check it and look at it.",
+    "name": "text_to_engrave"
+  }
+]

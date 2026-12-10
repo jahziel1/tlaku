@@ -19,7 +19,7 @@ use base64::Engine as _;
 use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Resource};
-use rmcp::{tool, tool_router};
+use rmcp::{Peer, RoleServer, tool, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
@@ -280,8 +280,17 @@ tlaku_check_design and compare it with the source via tlaku_compare_with_referen
     )]
     async fn trace_image(
         &self,
-        Parameters(input): Parameters<TraceInput>,
+        Parameters(mut input): Parameters<TraceInput>,
+        peer: Peer<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
+        self.ask_missing_width(
+            &peer,
+            &input.doc_id,
+            &mut input.width_mm,
+            input.height_mm,
+            "traced shape",
+        )
+        .await;
         finish(self.trace_image_impl(&input).await)
     }
 
@@ -303,13 +312,64 @@ layer by default. Undoable with tlaku_undo. To turn a drawing into cuttable outl
     )]
     async fn import_image(
         &self,
-        Parameters(input): Parameters<ImportImageInput>,
+        Parameters(mut input): Parameters<ImportImageInput>,
+        peer: Peer<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
+        self.ask_missing_width(
+            &peer,
+            &input.doc_id,
+            &mut input.width_mm,
+            input.height_mm,
+            "image",
+        )
+        .await;
         finish(self.import_image_impl(&input).await)
     }
 }
 
+/// Respuesta del formulario que pide la medida real (el cliente la muestra como un solo número).
+#[derive(Debug, Deserialize, JsonSchema)]
+struct WidthAnswer {
+    /// Width in mm
+    width_mm: f64,
+}
+rmcp::elicit_safe!(WidthAnswer);
+
 impl TlakuServer {
+    /// Si no se dio ninguna medida (`width_mm` ni `height_mm`) y el cliente **declaró** la capacidad
+    /// de elicitation, le pregunta al usuario el ancho en mm con un formulario de un número.
+    ///
+    /// Es solo una ayuda: si el cliente no la soporta, el usuario cancela o rechaza, no contesta
+    /// dentro de `elicit_timeout` (120 s), o contesta algo que no es un número positivo, no cambia
+    /// nada y la herramienta se comporta como siempre (el error claro de `target_size`). Nunca
+    /// espera sin límite. Tampoco pregunta si el documento no existe: esa llamada va a fallar igual.
+    async fn ask_missing_width(
+        &self,
+        peer: &Peer<RoleServer>,
+        doc_id: &str,
+        width_mm: &mut Option<f64>,
+        height_mm: Option<f64>,
+        what: &str,
+    ) {
+        if width_mm.is_some() || height_mm.is_some() {
+            return;
+        }
+        if self.with_doc(doc_id, |_| Ok(())).is_err() {
+            return;
+        }
+        let message = format!(
+            "How wide should the {what} be, in mm? The height follows the image proportions."
+        );
+        if let Ok(Some(WidthAnswer { width_mm: w })) = peer
+            .elicit_with_timeout::<WidthAnswer>(message, Some(self.elicit_timeout))
+            .await
+            && w.is_finite()
+            && w > 0.0
+        {
+            *width_mm = Some(w);
+        }
+    }
+
     async fn trace_image_impl(&self, input: &TraceInput) -> ToolResult<CallToolResult> {
         let at = check_at(input.at)?;
         if let Some(id) = &input.id {

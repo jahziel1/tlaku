@@ -113,6 +113,18 @@ pub enum Command {
         /// Lado mayor, en píxeles, de las imágenes que devuelve el servidor (64 a 4096)
         #[arg(long, default_value_t = tlaku_mcp::DEFAULT_MAX_RENDER_PX, value_parser = clap::value_parser!(u32).range(64..=4096))]
         max_image_px: u32,
+        /// Atiende por HTTP local en vez de stdio (opcional; stdio es lo recomendado). Solo
+        /// acepta 127.0.0.1 o ::1; por omisión 127.0.0.1:47900. Exige `Authorization: Bearer
+        /// <token>`: el token se genera al arrancar (sale por stderr) o se fija con la variable
+        /// TLAKU_MCP_TOKEN (al menos 32 caracteres)
+        #[arg(
+            long,
+            value_name = "DIRECCION",
+            num_args = 0..=1,
+            default_missing_value = "127.0.0.1:47900",
+            value_parser = |s: &str| tlaku_mcp::parse_http_addr(s)
+        )]
+        http: Option<std::net::SocketAddr>,
     },
     /// Lista los puertos serie disponibles
     Ports,
@@ -472,6 +484,7 @@ pub fn run(cli: Cli) -> Result<(), String> {
         Command::Mcp {
             allow_dir,
             max_image_px,
+            http,
         } => {
             // stdout es del protocolo: todo mensaje propio va a stderr.
             if allow_dir.is_empty() {
@@ -479,10 +492,20 @@ pub fn run(cli: Cli) -> Result<(), String> {
                     "tlaku mcp: sin --allow-dir el servidor no lee ni escribe archivos (solo documentos nuevos en memoria)."
                 );
             }
-            tlaku_mcp::run_stdio(tlaku_mcp::Config {
+            let config = tlaku_mcp::Config {
                 allow_dirs: allow_dir,
                 max_render_px: max_image_px,
-            })
+            };
+            match http {
+                None => tlaku_mcp::run_stdio(config),
+                Some(addr) => tlaku_mcp::run_http(
+                    config,
+                    tlaku_mcp::HttpOptions {
+                        addr,
+                        token: tlaku_mcp::token_from_env()?,
+                    },
+                ),
+            }
         }
         Command::Ports => {
             for p in serial::list_ports().map_err(|e| e.to_string())? {

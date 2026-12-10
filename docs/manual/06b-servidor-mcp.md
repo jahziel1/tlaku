@@ -45,8 +45,9 @@ Opciones:
 |---|---|
 | `--allow-dir <carpeta>` | Carpeta donde se puede leer y escribir. Se puede repetir. Una ruta relativa que pida el agente se resuelve desde la primera. |
 | `--max-image-px <n>` | Lado mayor, en píxeles, de las imágenes que devuelve el servidor (de 64 a 4096; por omisión 1024). Más grande = más detalle pero más costo en el cliente. |
+| `--http [<dirección>]` | Atiende por HTTP local en vez de stdio (opcional; ver «Conexión por HTTP local»). Solo `127.0.0.1` o `::1`; por omisión `127.0.0.1:47900`. |
 
-El servidor habla por la entrada y salida estándar (stdio): el cliente lo lanza y lo cierra solo. No abre ningún puerto de red.
+El servidor habla por la entrada y salida estándar (stdio): el cliente lo lanza y lo cierra solo. No abre ningún puerto de red (salvo que actives la conexión por HTTP local opcional, más abajo).
 
 ### Claude Desktop
 
@@ -109,6 +110,67 @@ Las herramientas MCP solo las usa el chat de Copilot en modo **Agent**.
 ### Antigravity
 
 Antigravity (el editor de Google) acepta servidores MCP por stdio, pero **no pudimos comprobar el formato exacto ni la ruta de su archivo de configuración**. Lo esperable es el mismo bloque `mcpServers` de Claude Desktop y Cursor, y que se edite desde el panel del agente (**Manage MCP Servers**, y ahí **View raw config**). Si la pantalla que ves pide otra forma, usa la de tu versión con estos mismos datos: `command` = la ruta al programa de Tlaku, `args` = `mcp`, `--allow-dir`, tu carpeta. Si lo pruebas, cuéntanos qué formato pidió.
+
+### Conexión por HTTP local (opcional)
+
+**Stdio sigue siendo lo recomendado**: es lo más simple y no abre ningún puerto. La conexión por HTTP local sirve para clientes que prefieren HTTP o cuando quieres **varios clientes a la vez** contra el mismo servidor (todos ven los mismos documentos abiertos). Viene **apagada**: solo existe si la pides con `--http`.
+
+```
+tlaku mcp --http --allow-dir /Users/tu-usuario/Tlaku
+```
+
+En la app de escritorio es el mismo subcomando: `/ruta/a/tlaku mcp --http --allow-dir ...`. Sin dirección escucha en `127.0.0.1:47900`; puedes dar otra con `--http 127.0.0.1:PUERTO` (o `--http [::1]:PUERTO`). Al arrancar imprime, **por stderr**, la URL (`http://127.0.0.1:47900/mcp`), el **token** y los comandos para configurar el cliente. Para cerrarlo, Ctrl+C.
+
+El token cambia en cada arranque. Si prefieres configurar el cliente una sola vez, fíjalo tú con la variable de entorno `TLAKU_MCP_TOKEN` (al menos 32 caracteres, solo ASCII visible, sin espacios):
+
+```
+TLAKU_MCP_TOKEN="$(openssl rand -hex 32)" tlaku mcp --http --allow-dir /Users/tu-usuario/Tlaku
+```
+
+**Claude Code** (con la cabecera de autorización; en `--header` reemplaza el token por el tuyo):
+
+```
+claude mcp add --transport http tlaku http://127.0.0.1:47900/mcp --header "Authorization: Bearer TU_TOKEN"
+```
+
+**VS Code** (`.vscode/mcp.json`; el token se pide una vez y no queda escrito en el archivo):
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "tlaku-token", "description": "Token de Tlaku MCP", "password": true }
+  ],
+  "servers": {
+    "tlaku": {
+      "type": "http",
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer ${input:tlaku-token}" }
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer TU_TOKEN" }
+    }
+  }
+}
+```
+
+Estos formatos son los de la documentación de cada cliente; no los probamos en todas las versiones. Si el tuyo pide otra forma, usa los mismos datos: la URL y la cabecera `Authorization: Bearer <token>`.
+
+**Seguridad:**
+
+- **Solo este equipo.** El servidor rechaza al arrancar cualquier dirección que no sea `127.0.0.1` o `::1`; no hay opción para abrirlo a la red. Además verifica `Host` y `Origin` (si no son de este equipo responde 403), así que una página web no puede usarlo desde tu navegador. No emite cabeceras CORS.
+- **El token es la llave.** Cada petición sin el token correcto recibe 401. Cualquiera que lo tenga y esté en este equipo puede diseñar en las carpetas que permitiste, así que **no lo compartas**, no lo pegues en chats ni lo subas a un repositorio (por eso en VS Code se pide aparte). Si crees que se filtró, cierra el servidor y arráncalo de nuevo (o cambia `TLAKU_MCP_TOKEN`).
+- Las **mismas carpetas permitidas** (`--allow-dir`) y las mismas herramientas que por stdio, sin ninguna de máquina. Los documentos abiertos se comparten entre los clientes conectados al mismo servidor.
+- Las peticiones pueden pesar hasta 32 MiB.
 
 ## Conexión en vivo: que el agente trabaje en el diseño que tienes abierto
 
@@ -208,10 +270,29 @@ Tienes `~/Tlaku/gato.png` (una silueta negra sobre fondo blanco) y un material d
 
 Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspeccionar, construir con formas, calcar solo lo orgánico, separar corte y grabado, revisar, mirar, repetir**. Ese mismo flujo se lo recomiendan al agente las instrucciones del servidor.
 
+## Atajos (prompts)
+
+El servidor ofrece tres atajos: textos de arranque que le dicen al agente en qué orden usar las herramientas. Son una comodidad, **nunca la única vía**: todo lo que hacen se puede pedir con tus propias palabras, y algunos clientes (VS Code, por ejemplo) no los muestran.
+
+| Atajo | Qué pide | Qué hace el agente |
+|---|---|---|
+| `image_to_part` | `image_path` (la imagen, en una carpeta permitida) y, si la sabes, `width_mm` | Inspecciona la imagen, construye con formas o calca a la medida real, revisa con `check_design`, compara con la imagen hasta un IoU de al menos 0,9 y mira el resultado. Si no le diste la medida, te la pide. |
+| `box_to_size` | `width_mm`, `height_mm`, `depth_mm`, `thickness_mm` y, opcional, `kerf_mm` | Genera una caja con dientes (`generate_part`) con esas medidas exteriores, la revisa con el grosor y el kerf, mide y te dice las piezas. |
+| `text_to_engrave` | `text` y, opcional, `font` | Agrega el texto como trazos (`apply_ops`), lo pone en una capa de grabado, lo revisa, lo mide y lo mira. |
+
+Cómo invocarlos depende del cliente:
+
+- **Claude Code:** escribe `/` y busca `tlaku`: cada atajo aparece como `/tlaku:image_to_part (MCP)`, y también se puede escribir como `/mcp__tlaku__image_to_part` (con el nombre que le diste al servidor en `claude mcp add`). Los valores van separados por espacios, en el orden de la tabla: `/mcp__tlaku__box_to_size 100 40 80 3 0.15` (ancho, alto, fondo, grosor y kerf, en mm). Si en tu versión se ve distinto, escribe `/` y busca el nombre.
+- **Otros clientes:** Cursor y varios más los muestran como comandos o plantillas del servidor; Claude Desktop y Antigravity no están confirmados, y VS Code no los expone. Si tu cliente no los muestra, pídele al agente lo mismo con palabras: «inspecciona `gato.png`, cálcalo a 120 mm de ancho, revísalo y compáralo con la imagen».
+
+### Preguntar la medida real
+
+Calcar o importar una imagen necesita su tamaño real en mm. Si el agente no lo da, la herramienta falla con un error claro y el agente debería preguntártelo. Si tu cliente además admite **preguntas del servidor al usuario** (elicitation), `trace_image` e `import_image` te muestran un formulario corto con un número («¿de qué ancho debe quedar, en mm?»). Si contestas, la herramienta sigue con ese ancho. Si cancelas, tu cliente no lo admite o no contestas en 2 minutos, todo sigue como siempre: el agente recibe el error y te lo pregunta en el chat. Si el agente ya dio `width_mm` o `height_mm`, no se te pregunta nada.
+
 ## Límites conocidos
 
 - **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
-- **Faltan herramientas previstas:** `arrange` (acomodar en la hoja) y aprobar la propuesta dentro del propio chat (hoy se aprueba en la ventana de Tlaku). Tampoco hay prompts ni atajos de flujo predefinidos.
+- **Falta una herramienta prevista:** `arrange` (acomodar en la hoja).
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
 - **`check_design` halla cuellos angostos hasta unos 0,1 mm**, y cuenta las puntas muy agudas (menos de unos 50 grados) como angostas; necesita `min_width_mm`, `material_thickness_mm` o `kerf_mm` para correr. Los agujeros y las piezas pequeñas se siguen revisando por su caja. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
 - **Tiempo estimado:** perfil genérico, no el de tu máquina, y sin imágenes raster.
@@ -270,7 +351,9 @@ Si prefieres revisar antes de que el agente toque tu diseño, pídele que trabaj
 - Mientras hay una propuesta abierta en esa pestaña, el agente no puede cambiarla por otra vía. Si hay un trabajo en curso desde la pestaña, **Aplicar** queda desactivado.
 - Nunca se envía nada a la máquina: ni aplicar ni descartar la conectan, la mueven ni inician trabajos.
 
-Si tu Tlaku es de una versión anterior a este modo, el agente recibe un mensaje claro que pide actualizar la app.
+**Decidir en el propio chat.** Si tu cliente de IA soporta las **MCP Apps** (una extensión del protocolo que deja a un servidor mostrar una mini-vista dentro de la conversación), la propuesta también aparece como una tarjeta en el chat: la vista previa del diseño propuesto y los botones **Aplicar** y **Descartar**. Decides donde te quede más cómodo: **gana la primera decisión**, y la otra vista se pone al día (la tarjeta muestra «aplicada» o «descartada», y la ventana de Tlaku se cierra). La ventana de Tlaku **sigue funcionando igual** y es la única vía en los clientes sin MCP Apps. Según la documentación del protocolo, hoy las soportan Claude (web y Claude Desktop), GitHub Copilot en VS Code, Goose, Postman y otros; **no se ha probado con cada uno**, y la lista cambia con el tiempo. Si en el tuyo no aparece la tarjeta, decide en la ventana de Tlaku. El agente no puede pulsar esos botones por ti: la decisión es siempre tuya.
+
+Si tu Tlaku es de una versión anterior a este modo, el agente recibe un mensaje claro que pide actualizar la app. Si es anterior a la tarjeta del chat, esta avisa que no puede decidir y la ventana de Tlaku sigue sirviendo.
 
 ---
 

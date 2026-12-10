@@ -6,12 +6,14 @@
 //! se identifica con `hello` y desde ahí puede **ver y editar el diseño abierto**: leer el
 //! documento de una pestaña, reemplazarlo (una sola entrada de historial «Agente: …», así un
 //! deshacer quita el lote entero), proponerlo (la interfaz lo muestra con Aplicar / Descartar y
-//! la respuesta llega cuando el usuario decide), abrir un archivo en pestaña nueva y traer la ventana al frente.
+//! la respuesta llega cuando el usuario decide; el cliente también puede decidir por él con
+//! `decide_proposal`, desde otra conexión, para la vista dentro del chat), abrir un archivo en pestaña nueva y traer la ventana al frente.
 //! Protocolo completo: `docs/app-api/mcp-puente.md`.
 //!
 //! # Seguridad
 //!
-//! - **Ningún método toca la máquina.** La lista de métodos es cerrada (`protocol::Method`); todo
+//! - **Ningún método toca la máquina** (`decide_proposal` tampoco: solo aplica o descarta un diseño que ya
+//!   estaba propuesto). La lista de métodos es cerrada (`protocol::Method`); todo
 //!   lo demás se rechaza aquí, en el servidor, con `bad_request` y no llega a la interfaz.
 //! - Sin el interruptor no hay socket ni archivo de descubrimiento. El socket vive en una carpeta
 //!   privada (0700) y el archivo es 0600; el token es de 256 bits y se compara en tiempo
@@ -188,7 +190,9 @@ impl<L: UiLink> Backend for AppBackend<L> {
                     .saturating_add(self.propose_grace);
                 self.forward_wait(method, params, wait)
             }
-            Method::Status | Method::GetDocument | Method::OpenPath => self.forward(method, params),
+            Method::Status | Method::GetDocument | Method::DecideProposal | Method::OpenPath => {
+                self.forward(method, params)
+            }
         }
     }
 }

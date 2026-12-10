@@ -4,8 +4,8 @@
 //! conoce el estado del documento: valida la forma de lo que llega y lo reenvía a la interfaz.
 //!
 //! **Lista cerrada de métodos.** Solo existen `hello`, `status`, `get_document`, `apply_document`,
-//! `propose_document`, `open_path` y `focus`. Ninguno toca la máquina (conectar, mover, enviar, arrancar): cualquier
-//! otro nombre se rechaza aquí con `bad_request` y nunca llega a la interfaz.
+//! `propose_document`, `decide_proposal`, `open_path` y `focus`. Ninguno toca la máquina (conectar, mover, enviar,
+//! arrancar): cualquier otro nombre se rechaza aquí con `bad_request` y nunca llega a la interfaz.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -40,6 +40,8 @@ pub enum Code {
     JobRunning,
     NotFound,
     Invalid,
+    /// `decide_proposal` sobre una pestaña sin propuesta abierta.
+    NoProposal,
 }
 
 impl Code {
@@ -54,6 +56,7 @@ impl Code {
             Code::JobRunning => "job_running",
             Code::NotFound => "not_found",
             Code::Invalid => "invalid",
+            Code::NoProposal => "no_proposal",
         }
     }
 
@@ -66,6 +69,9 @@ impl Code {
             "job_running" => Code::JobRunning,
             "not_found" => Code::NotFound,
             "invalid" => Code::Invalid,
+            "no_proposal" => Code::NoProposal,
+            // `decide_proposal` con aplicar desactivado (trabajo en curso desde la pestaña).
+            "busy" => Code::Busy,
             _ => Code::Internal,
         }
     }
@@ -106,6 +112,7 @@ pub enum Method {
     GetDocument,
     ApplyDocument,
     ProposeDocument,
+    DecideProposal,
     OpenPath,
     Focus,
 }
@@ -118,6 +125,7 @@ impl Method {
             "get_document" => Method::GetDocument,
             "apply_document" => Method::ApplyDocument,
             "propose_document" => Method::ProposeDocument,
+            "decide_proposal" => Method::DecideProposal,
             "open_path" => Method::OpenPath,
             "focus" => Method::Focus,
             _ => return None,
@@ -131,6 +139,7 @@ impl Method {
             Method::GetDocument => "get_document",
             Method::ApplyDocument => "apply_document",
             Method::ProposeDocument => "propose_document",
+            Method::DecideProposal => "decide_proposal",
             Method::OpenPath => "open_path",
             Method::Focus => "focus",
         }
@@ -196,6 +205,14 @@ pub fn ct_eq(a: &str, b: &str) -> bool {
 /// El `token` de un `hello`, o `None` si el mensaje no trae uno válido.
 pub fn hello_token(params: &Value) -> Option<&str> {
     params.get("token").and_then(Value::as_str)
+}
+
+/// Valor de `purpose` en un `hello` de una conexión que solo decide una propuesta (ver `session`).
+pub const PURPOSE_DECISION: &str = "decision";
+
+/// ¿El `hello` pide una conexión de solo decidir propuestas (`"purpose": "decision"`)?
+pub fn hello_is_decision(params: &Value) -> bool {
+    params.get("purpose").and_then(Value::as_str) == Some(PURPOSE_DECISION)
 }
 
 /// Resultado de un `hello` aceptado.
@@ -289,6 +306,17 @@ pub fn validate_params(method: Method, params: Value) -> Result<Value, BridgeErr
                 out["timeout_s"] = json!(wait);
             }
             Ok(out)
+        }
+        Method::DecideProposal => {
+            let tab = text_field(&m, "tab_id", MAX_TAB_ID)?
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| bad("missing `tab_id`"))?;
+            let decision = match m.get("decision").and_then(Value::as_str) {
+                Some(d @ ("apply" | "discard")) => d,
+                Some(_) => return Err(bad("`decision` must be \"apply\" or \"discard\"")),
+                None => return Err(bad("missing `decision` (\"apply\" or \"discard\")")),
+            };
+            Ok(json!({"tab_id": tab, "decision": decision}))
         }
         Method::OpenPath => {
             let path = text_field(&m, "path", MAX_PATH_CHARS)?

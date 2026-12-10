@@ -45,8 +45,9 @@ Options:
 |---|---|
 | `--allow-dir <folder>` | A folder the server may read and write. Repeatable. A relative path from the agent is resolved from the first one. |
 | `--max-image-px <n>` | Longest side, in pixels, of the pictures the server returns (64 to 4096; default 1024). Larger means more detail but more cost on the client side. |
+| `--http [<address>]` | Serve over local HTTP instead of stdio (optional; see "Local HTTP connection"). Only `127.0.0.1` or `::1`; default `127.0.0.1:47900`. |
 
-The server talks over standard input and output (stdio): the client starts it and stops it by itself. It opens no network port.
+The server talks over standard input and output (stdio): the client starts it and stops it by itself. It opens no network port (unless you turn on the optional local HTTP connection, below).
 
 ### Claude Desktop
 
@@ -109,6 +110,67 @@ Copilot Chat only uses MCP tools in **Agent** mode.
 ### Antigravity
 
 Antigravity (Google's editor) accepts stdio MCP servers, but **we could not verify its exact format or where its configuration file lives**. The expected shape is the same `mcpServers` block as Claude Desktop and Cursor, edited from the agent panel (**Manage MCP Servers**, then **View raw config**). If your version asks for something different, give it the same facts: `command` = the path to Tlaku's program, `args` = `mcp`, `--allow-dir`, your folder. If you try it, tell us which format it wanted.
+
+### Local HTTP connection (optional)
+
+**stdio is still the recommended way**: it is the simplest and opens no port. Local HTTP is for clients that prefer HTTP, or when you want **several clients at once** talking to the same server (they all see the same open documents). It is **off** by default: it only exists if you ask for it with `--http`.
+
+```
+tlaku mcp --http --allow-dir /Users/your-user/Tlaku
+```
+
+In the desktop app it is the same subcommand: `/path/to/tlaku mcp --http --allow-dir ...`. With no address it listens on `127.0.0.1:47900`; give another with `--http 127.0.0.1:PORT` (or `--http [::1]:PORT`). On start it prints, **to stderr**, the URL (`http://127.0.0.1:47900/mcp`), the **token** and the commands to set up the client. Press Ctrl+C to stop it.
+
+The token changes on every start. If you would rather set the client up once, fix it yourself with the `TLAKU_MCP_TOKEN` environment variable (at least 32 characters, visible ASCII only, no spaces):
+
+```
+TLAKU_MCP_TOKEN="$(openssl rand -hex 32)" tlaku mcp --http --allow-dir /Users/your-user/Tlaku
+```
+
+**Claude Code** (with the authorization header; in `--header`, put your own token):
+
+```
+claude mcp add --transport http tlaku http://127.0.0.1:47900/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+**VS Code** (`.vscode/mcp.json`; the token is asked once and is not written in the file):
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "tlaku-token", "description": "Tlaku MCP token", "password": true }
+  ],
+  "servers": {
+    "tlaku": {
+      "type": "http",
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer ${input:tlaku-token}" }
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+These formats follow each client's documentation; we have not tried them on every version. If yours asks for a different shape, give it the same facts: the URL and the `Authorization: Bearer <token>` header.
+
+**Security:**
+
+- **This computer only.** The server refuses at start any address other than `127.0.0.1` or `::1`; there is no option to open it to the network. It also checks `Host` and `Origin` (a 403 if they are not local), so a web page cannot use it from your browser. It sends no CORS headers.
+- **The token is the key.** Every request without the right token gets a 401. Anyone who has it and is on this computer can design in the folders you allowed, so **do not share it**, do not paste it in chats and do not commit it to a repository (that is why VS Code asks for it separately). If you think it leaked, stop the server and start it again (or change `TLAKU_MCP_TOKEN`).
+- The **same allowed folders** (`--allow-dir`) and the same tools as over stdio, with no machine tools at all. Open documents are shared among the clients connected to the same server.
+- Requests can be up to 32 MiB.
 
 ## Live connection: let the agent work on the design you have open
 
@@ -208,10 +270,29 @@ You have `~/Tlaku/cat.png` (a black silhouette on white) and 3 mm material. What
 
 The numbers in the example are illustrative; what matters is the order: **inspect, build with shapes, trace only what is organic, separate cut from engraving, check, look, repeat**. The server's own instructions recommend the same flow to the agent.
 
+## Shortcuts (prompts)
+
+The server offers three shortcuts: starter texts that tell the agent in which order to use the tools. They are a convenience, **never the only way**: everything they do can be asked in your own words, and some clients (VS Code, for one) do not show them.
+
+| Shortcut | What it asks | What the agent does |
+|---|---|---|
+| `image_to_part` | `image_path` (the image, in an allowed folder) and, if you know it, `width_mm` | Inspects the image, builds with shapes or traces at the real size, checks with `check_design`, compares with the image until the IoU is at least 0.9, and looks at the result. If you did not give the size, it asks you. |
+| `box_to_size` | `width_mm`, `height_mm`, `depth_mm`, `thickness_mm` and, optionally, `kerf_mm` | Generates a finger-jointed box (`generate_part`) with those outer sizes, checks it with the thickness and kerf, measures it and tells you the parts. |
+| `text_to_engrave` | `text` and, optionally, `font` | Adds the text as outlines (`apply_ops`), puts it on an engrave layer, checks it, measures it and looks at it. |
+
+How to invoke them depends on the client:
+
+- **Claude Code:** type `/` and search for `tlaku`: each shortcut is listed as `/tlaku:image_to_part (MCP)`, and it can also be typed as `/mcp__tlaku__image_to_part` (with the name you gave the server in `claude mcp add`). Values go separated by spaces, in the order of the table: `/mcp__tlaku__box_to_size 100 40 80 3 0.15` (width, height, depth, thickness and kerf, in mm). If your version shows something different, type `/` and search for the name.
+- **Other clients:** Cursor and several others show them as commands or templates of the server; Claude Desktop and Antigravity are not confirmed, and VS Code does not expose them. If your client does not show them, ask the agent for the same thing in words: "inspect `cat.png`, trace it at 120 mm wide, check it and compare it with the image".
+
+### Asking for the real size
+
+Tracing or importing an image needs its real size in mm. If the agent does not give it, the tool fails with a clear error and the agent should ask you. If your client also supports **questions from the server to the user** (elicitation), `trace_image` and `import_image` show you a short form with one number ("how wide should it be, in mm?"). If you answer, the tool goes on with that width. If you cancel, your client does not support it, or you do not answer within 2 minutes, everything goes on as usual: the agent gets the error and asks you in the chat. If the agent already gave `width_mm` or `height_mm`, you are not asked anything.
+
 ## Known limits
 
 - **File mode by default.** Without the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open), the agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku, or turn the live connection on.
-- **Planned tools that do not exist yet:** `arrange` (lay parts out on the sheet) and approving a proposal inside the chat itself (today you approve it in the Tlaku window). There are no predefined prompts or workflow shortcuts either.
+- **A planned tool that does not exist yet:** `arrange` (lay parts out on the sheet).
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
 - **`check_design` finds narrow necks down to about 0.1 mm**, and counts sharp tips (under about 50 degrees) as narrow; it needs `min_width_mm`, `material_thickness_mm` or `kerf_mm` to run. Holes and small pieces are still checked by their box. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
 - **Estimated time:** a generic profile, not your machine's, and without raster images.
@@ -270,7 +351,9 @@ If you would rather review before the agent touches your design, ask it to work 
 - While a proposal is open in that tab, the agent cannot change it any other way. If a job is running from the tab, **Apply** is disabled.
 - Nothing is ever sent to the machine: neither applying nor discarding connects it, moves it or starts jobs.
 
-If your Tlaku is older than this mode, the agent gets a clear message asking you to update the app.
+**Deciding in the chat itself.** If your AI client supports **MCP Apps** (a protocol extension that lets a server show a small view inside the conversation), the proposal also appears as a card in the chat: a preview of the proposed design and the **Apply** and **Discard** buttons. You decide wherever is handier: **the first decision wins**, and the other place catches up (the card shows "applied" or "discarded", and the Tlaku window closes). The Tlaku window **keeps working exactly as before** and is the only way in clients without MCP Apps. According to the protocol documentation, Claude (web and Claude Desktop), GitHub Copilot in VS Code, Goose, Postman and others support them today; **it has not been tested with each one**, and the list changes over time. If the card does not show up in yours, decide in the Tlaku window. The agent cannot press those buttons for you: the decision is always yours.
+
+If your Tlaku is older than this mode, the agent gets a clear message asking you to update the app. If it is older than the chat card, the card says it cannot decide and the Tlaku window still works.
 
 ---
 

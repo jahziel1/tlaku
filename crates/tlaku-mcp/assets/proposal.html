@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tlaku</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d2330; --muted: #5a6275; --bg: #ffffff; --line: #d5d9e2;
+          --accent: #1b6ef3; --accent-fg: #ffffff; --ok: #146c43; --bad: #a12a2a; --warn: #8a5a00; }
+  :root[data-theme="dark"] { color-scheme: dark; --fg: #e8ebf3; --muted: #a2a9bb; --bg: #1c212c; --line: #3a4152;
+          --accent: #6ea3ff; --accent-fg: #0d1830; --ok: #66d19e; --bad: #ff8d8d; --warn: #f0c36a; }
+  :root[data-theme="light"] { color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --fg: #e8ebf3; --muted: #a2a9bb; --bg: #1c212c; --line: #3a4152;
+          --accent: #6ea3ff; --accent-fg: #0d1830; --ok: #66d19e; --bad: #ff8d8d; --warn: #f0c36a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+         color: var(--fg); background: var(--bg); }
+  h1 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  .sub { margin: 0 0 10px; color: var(--muted); }
+  .view { display: flex; justify-content: center; align-items: center; min-height: 120px; max-height: 360px;
+          border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
+  .view img { display: block; max-width: 100%; max-height: 358px; object-fit: contain; }
+  .view .wait { color: #5a6275; padding: 24px; text-align: center; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid var(--line);
+           background: transparent; color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #status { margin: 10px 0 0; min-height: 1.4em; }
+  #status.ok { color: var(--ok); } #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
+  .note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p class="sub" id="label"></p>
+  <div class="view" id="view"><span class="wait" id="wait"></span></div>
+  <div class="row">
+    <button id="apply" class="primary" type="button" disabled></button>
+    <button id="discard" type="button" disabled></button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p class="note" id="note"></p>
+</main>
+<script>
+(function () {
+  "use strict";
+  var TEXT = {
+    es: {
+      title: "Propuesta del agente",
+      wait: "Esperando la propuesta…",
+      loading: "Cargando la vista previa…",
+      apply: "Aplicar", discard: "Descartar",
+      alt: "Vista previa del diseño propuesto por el agente",
+      note: "También puedes decidir en la ventana de Tlaku; gana la primera decisión.",
+      applied: "Propuesta aplicada. El diseño ya está en Tlaku (un solo paso de deshacer).",
+      discarded: "Propuesta descartada. No cambió nada.",
+      expired: "La propuesta caducó (se acabó el tiempo o el diseño cambió). No cambió nada.",
+      sending: "Enviando tu decisión…",
+      error: "No se pudo completar: ",
+      noimage: "No se pudo mostrar la vista previa. Puedes decidir igual, o ver la propuesta en la ventana de Tlaku.",
+      cancelled: "La propuesta se canceló en el chat. Mira la ventana de Tlaku si sigue abierta.",
+      nodoc: "Falta el documento de la propuesta."
+    },
+    en: {
+      title: "Agent proposal",
+      wait: "Waiting for the proposal…",
+      loading: "Loading the preview…",
+      apply: "Apply", discard: "Discard",
+      alt: "Preview of the design the agent proposes",
+      note: "You can also decide in the Tlaku window; the first decision wins.",
+      applied: "Proposal applied. The design is now in Tlaku (one undo step).",
+      discarded: "Proposal discarded. Nothing changed.",
+      expired: "The proposal expired (time ran out or the design changed). Nothing changed.",
+      sending: "Sending your decision…",
+      error: "It could not be completed: ",
+      noimage: "The preview could not be shown. You can still decide, or look at the proposal in the Tlaku window.",
+      cancelled: "The proposal was cancelled in the chat. Check the Tlaku window if it is still open.",
+      nodoc: "The proposal has no document."
+    }
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var lang = "en", docId = null, label = "", final = null, busy = false, nextId = 1, pending = {};
+
+  function pickLang(locale) {
+    var l = String(locale || navigator.language || "en").toLowerCase();
+    return l.indexOf("es") === 0 ? "es" : "en";
+  }
+  function t(k) { return TEXT[lang][k]; }
+  function setStatus(msg, cls) { var s = $("status"); s.textContent = msg || ""; s.className = cls || ""; }
+  function paintStatic() {
+    document.documentElement.lang = lang;
+    $("title").textContent = t("title");
+    $("apply").textContent = t("apply");
+    $("discard").textContent = t("discard");
+    $("note").textContent = t("note");
+    $("label").textContent = label;
+    var w = $("wait"); if (w) { w.textContent = docId ? t("loading") : t("wait"); }
+    var img = document.querySelector("#view img"); if (img) { img.alt = t("alt"); }
+    if (final === "applied" || final === "discarded" || final === "expired") { showFinal(final); }
+  }
+  function applyContext(ctx) {
+    if (!ctx) { return; }
+    if (ctx.theme === "light" || ctx.theme === "dark") { document.documentElement.setAttribute("data-theme", ctx.theme); }
+    if (ctx.locale) { lang = pickLang(ctx.locale); paintStatic(); }
+  }
+  function buttons(on) { $("apply").disabled = !on; $("discard").disabled = !on; }
+  function showFinal(kind) {
+    final = kind; buttons(false);
+    var cls = kind === "applied" ? "ok" : (kind === "discarded" ? "" : "warn");
+    setStatus(t(kind), cls);
+  }
+
+  function post(msg) { window.parent.postMessage(msg, "*"); }
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = nextId++; pending[id] = { resolve: resolve, reject: reject };
+      post({ jsonrpc: "2.0", id: id, method: method, params: params });
+    });
+  }
+  function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
+  function callTool(name, args) { return request("tools/call", { name: name, arguments: args }); }
+  function textOf(result) {
+    var c = result && result.content;
+    if (!c) { return ""; }
+    for (var i = 0; i < c.length; i++) { if (c[i].type === "text") { return c[i].text; } }
+    return "";
+  }
+
+  function loadPreview() {
+    if (!docId) { return; }
+    callTool("tlaku_render_view", { doc_id: docId, max_px: 720 }).then(function (r) {
+      var c = (r && r.content) || [], img = null;
+      for (var i = 0; i < c.length; i++) { if (c[i].type === "image") { img = c[i]; break; } }
+      if (!img || (r && r.isError)) { throw new Error("no image"); }
+      var el = document.createElement("img");
+      el.alt = t("alt");
+      el.src = "data:" + (img.mimeType || "image/png") + ";base64," + img.data;
+      var v = $("view"); v.textContent = ""; v.appendChild(el);
+    }).catch(function () {
+      var w = $("wait"); if (w) { w.textContent = t("noimage"); }
+    });
+  }
+
+  function decide(decision) {
+    if (busy || final || !docId) { return; }
+    busy = true; buttons(false); setStatus(t("sending"));
+    callTool("tlaku_decide_proposal", { doc_id: docId, decision: decision }).then(function (r) {
+      busy = false;
+      if (final) { return; }
+      if (r && r.isError) {
+        // Un error no cierra la propuesta (por ejemplo, un trabajo en curso): se puede reintentar.
+        buttons(true); setStatus(t("error") + textOf(r), "bad"); return;
+      }
+      var d = r && r.structuredContent && r.structuredContent.decision;
+      showFinal(d === "applied" ? "applied" : "discarded");
+    }).catch(function (e) {
+      busy = false; buttons(true);
+      setStatus(t("error") + (e && e.message ? e.message : String(e)), "bad");
+    });
+  }
+
+  // El resultado de tlaku_propose_in_app: la propuesta se decidió (aquí o en la ventana de Tlaku) o caducó.
+  function onToolResult(r) {
+    if (final === "applied" || final === "discarded" || final === "expired") { return; }
+    var d = r && r.structuredContent && r.structuredContent.decision;
+    if (d === "applied" || d === "discarded" || d === "expired") { showFinal(d); return; }
+    if (r && r.isError) { final = "error"; buttons(false); setStatus(t("error") + textOf(r), "bad"); }
+  }
+
+  window.addEventListener("message", function (ev) {
+    if (ev.source !== window.parent) { return; }
+    var m = ev.data;
+    if (!m || m.jsonrpc !== "2.0") { return; }
+    if (m.method === undefined) {
+      var p = pending[m.id];
+      if (p) { delete pending[m.id]; if (m.error) { p.reject(new Error(m.error.message || "error")); } else { p.resolve(m.result); } }
+      return;
+    }
+    var params = m.params || {};
+    switch (m.method) {
+      case "ui/notifications/tool-input": {
+        var a = params.arguments || {};
+        if (typeof a.doc_id !== "string") { setStatus(t("nodoc"), "bad"); break; }
+        docId = a.doc_id; label = typeof a.label === "string" ? a.label : "";
+        paintStatic(); if (!final) { buttons(true); } loadPreview(); break;
+      }
+      case "ui/notifications/tool-result": onToolResult(params); break;
+      case "ui/notifications/tool-cancelled":
+        if (!final) { final = "cancelled"; buttons(false); setStatus(t("cancelled"), "warn"); }
+        break;
+      case "ui/notifications/host-context-changed": applyContext(params); break;
+      default:
+        if (m.id !== undefined) {
+          if (m.method === "ping" || m.method === "ui/resource-teardown") { post({ jsonrpc: "2.0", id: m.id, result: {} }); }
+          else { post({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } }); }
+        }
+    }
+  });
+
+  var lastW = 0, lastH = 0;
+  function reportSize() {
+    var el = document.documentElement, w = Math.ceil(el.scrollWidth), h = Math.ceil(el.scrollHeight);
+    if (w !== lastW || h !== lastH) { lastW = w; lastH = h; notify("ui/notifications/size-changed", { width: w, height: h }); }
+  }
+
+  $("apply").addEventListener("click", function () { decide("apply"); });
+  $("discard").addEventListener("click", function () { decide("discard"); });
+
+  lang = pickLang(null); paintStatic();
+  request("ui/initialize", {
+    appInfo: { name: "tlaku-proposal", version: "1.0.0" },
+    appCapabilities: {},
+    protocolVersion: "2026-01-26"
+  }).then(function (res) {
+    applyContext(res && res.hostContext);
+    notify("ui/notifications/initialized");
+    reportSize();
+    if (typeof ResizeObserver === "function") { new ResizeObserver(reportSize).observe(document.body); }
+  }).catch(function () { /* sin host: la vista queda en espera */ });
+})();
+</script>
+</body>
+</html>
