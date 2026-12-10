@@ -40,6 +40,11 @@ pub struct CheckInput {
     /// Width of the material the laser removes along the cut, in mm (typically 0.1 to 0.3). Makes
     /// the size checks count the cut: pieces end up smaller and holes bigger by this amount.
     pub kerf_mm: Option<f64>,
+    /// Narrowest any part of a cut piece may be, in mm (necks, thin strips, the wall between a hole
+    /// and the edge). Measured on the real shape, not the bounding box. Default: the material
+    /// thickness, or twice the kerf if only the kerf is given; without any of the three the check
+    /// does not run.
+    pub min_width_mm: Option<f64>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -230,9 +235,11 @@ impl TlakuServer {
 (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops \
 operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping \
 lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than \
-the material allows (pass material_thickness_mm and kerf_mm), tiny segments, and contours that cross themselves. \
-`ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean. Minimum \
-width uses bounding boxes, not the true narrowest part; see `limitations` in the reply.",
+the material allows (pass material_thickness_mm and kerf_mm), narrow necks and thin strips measured on the real shape \
+(narrow_neck; the limit is min_width_mm, by default the material thickness) with where they are, tiny segments, and \
+contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors \
+until it is clean; the step after building or tracing a part, before tlaku_render_view and tlaku_compare_with_reference. \
+See `limitations` in the reply for what it did not check.",
         input_schema = schema_of::<CheckInput>(),
         output_schema = schema_of::<CheckOutput>(),
         annotations(
@@ -251,6 +258,7 @@ width uses bounding boxes, not the true narrowest part; see `limitations` in the
             for (name, v) in [
                 ("material_thickness_mm", input.material_thickness_mm),
                 ("kerf_mm", input.kerf_mm),
+                ("min_width_mm", input.min_width_mm),
             ] {
                 if let Some(v) = v
                     && (!v.is_finite() || v <= 0.0 || v > 1000.0)
@@ -269,6 +277,7 @@ width uses bounding boxes, not the true narrowest part; see `limitations` in the
                     bed_mm: d.bed_mm,
                     material_thickness_mm: input.material_thickness_mm,
                     kerf_mm: input.kerf_mm,
+                    min_width_mm: input.min_width_mm,
                 },
             );
             let count = |s: Severity| report.issues.iter().filter(|i| i.severity == s).count();

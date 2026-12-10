@@ -44,16 +44,23 @@ live mode: those copies follow a tab of the open Tlaku app. This server never co
 or sends G-code): the user sends the job from the Tlaku app after reviewing your work.\n\
 Recommended workflow:\n\
 1. Inspect: tlaku_open_document (open a file or create an empty one; keep the returned doc_id), then tlaku_doc_info \
-and tlaku_list_objects. If the user gives an image or a measurement you lack, ask for the real size in mm before building.\n\
+and tlaku_list_objects. If the user gives an image, run tlaku_inspect_image first (size, suggested threshold, and whether it is a \
+silhouette to cut, line art, or a photo to engrave, with the reason in numbers). If you lack the real size, ask for it in mm before building.\n\
 2. Build with primitives and generators: tlaku_apply_ops (atomic batches: add_shape, add_text, boolean, offset, transform...) and \
-tlaku_list_part_generators / tlaku_generate_part for boxes, trays, hinges, gears and joints. They come out cleaner than a trace.\n\
+tlaku_list_part_generators / tlaku_generate_part for boxes, trays, hinges, gears and joints. They come out cleaner than a trace. \
+Circles, rectangles and text are rebuilt with primitives, not traced.\n\
 3. Trace only what is organic: tlaku_trace_image turns a bitmap (an allowed file or an image object) into vector shapes at a \
-real size in mm; rebuild circles, rectangles and text with primitives instead. tlaku_import_image puts a photo as a raster to engrave.\n\
+real size in mm, using the threshold and invert that tlaku_inspect_image suggested. tlaku_import_image puts a photo as a raster to engrave; \
+never trace a photo.\n\
 4. Separate layers: outlines to cut in a cut layer (mode line), engraved detail in an engrave layer (mode fill), photos in an image \
 layer; set speed (mm/min) and power (percent) with tlaku_set_layer.\n\
 5. Check: tlaku_check_design (open contours, duplicates, loose islands, outside the bed, features too small for the material \
-thickness and kerf) and fix every error, using the fix_op it suggests; tlaku_measure for real sizes, gaps and run time.\n\
-6. Look: tlaku_render_view, then iterate (edit, check, render) until it is right; tlaku_save_as / tlaku_export when done.\n\
+thickness and kerf, and narrow necks and thin strips measured on the real shape: pass material_thickness_mm, kerf_mm or min_width_mm) \
+and fix every error, using the fix_op it suggests; tlaku_measure for real sizes, gaps and run time.\n\
+6. Look and compare, iterating with numbers, not only with the picture: tlaku_render_view, then tlaku_compare_with_reference against the \
+source image (IoU, mm2 of extra and missing material, and which region of a 3x3 grid differs; diff_image: true draws it). Fix the worst \
+region, check and compare again until the IoU is high enough for the user (above 0.9 is a close match). Leave the result as one \
+labeled batch (for example \"Agent: key ring with logo\"); tlaku_save_as / tlaku_export when done.\n\
 Live mode (the Tlaku desktop app is open and the user turned on Help > Connect an AI agent (MCP)): call tlaku_app_status first. \
 If it says live, open the design the user is looking at with tlaku_open_document {app: true} (add tab_id for another tab); the \
 document is then linked to that tab. Work in small batches with tlaku_apply_ops (each batch appears in the app as one undoable \
@@ -99,6 +106,8 @@ impl TlakuServer {
                 + Self::fonts_router()
                 + Self::image_router()
                 + Self::quality_router()
+                + Self::inspect_router()
+                + Self::compare_router()
                 + Self::live_router(),
         })
     }

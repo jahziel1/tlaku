@@ -100,7 +100,7 @@ impl TlakuServer {
         description = "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of \
 the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and \
 an optional grid. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, \
-grid spacing, number of visible objects and the document box. Use it after edits to check the result.",
+grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
         input_schema = schema_of::<RenderInput>(),
         output_schema = schema_of::<RenderOutput>(),
         annotations(
