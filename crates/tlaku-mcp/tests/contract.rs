@@ -252,6 +252,14 @@ async fn every_reply_matches_its_output_schema() {
     check("tlaku_import_image", &r);
     let r = c
         .call(
+            "tlaku_inspect_image",
+            json!({"path": "c.png", "thumbnail": true}),
+        )
+        .await;
+    check("tlaku_inspect_image", &r);
+    assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
+    let r = c
+        .call(
             "tlaku_trace_image",
             json!({"doc_id": doc, "path": "c.png", "width_mm": 20, "at": [230, 100], "layer": "Corte"}),
         )
@@ -265,6 +273,14 @@ async fn every_reply_matches_its_output_schema() {
         )
         .await;
     check("tlaku_check_design", &r);
+    let r = c
+        .call(
+            "tlaku_compare_with_reference",
+            json!({"doc_id": doc, "path": "c.png", "diff_image": true}),
+        )
+        .await;
+    check("tlaku_compare_with_reference", &r);
+    assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
     let r = c
         .call(
             "tlaku_measure",
@@ -319,6 +335,29 @@ async fn every_reply_matches_its_output_schema() {
         .call("tlaku_open_in_app", json!({"path": "proyecto.tlaku"}))
         .await;
     check("tlaku_open_in_app", &r);
+    // Modo propuesta: las ediciones quedan locales y `tlaku_propose_in_app` espera la decisión.
+    let r = c
+        .call("tlaku_open_document", json!({"app": true, "propose": true}))
+        .await;
+    check("tlaku_open_document", &r);
+    let prop_doc = r.structured()["doc_id"].as_str().unwrap().to_string();
+    let r = c
+        .call(
+            "tlaku_apply_ops",
+            json!({"doc_id": prop_doc, "ops": [
+                {"op": "add_shape", "id": "propuesto", "shape": "circle", "d_mm": 12}
+            ]}),
+        )
+        .await;
+    check("tlaku_apply_ops", &r);
+    let r = c
+        .call(
+            "tlaku_propose_in_app",
+            json!({"doc_id": prop_doc, "label": "un círculo", "wait_s": 30}),
+        )
+        .await;
+    check("tlaku_propose_in_app", &r);
+    assert_eq!(r.structured()["decision"], "applied");
 
     let mut missing: Vec<&String> = schemas.keys().filter(|n| !covered.contains(n)).collect();
     missing.sort();
@@ -349,9 +388,13 @@ async fn server_instructions_describe_the_workflow_with_real_tools() {
         "millimeters",
         "tlaku_trace_image",
         "tlaku_check_design",
+        "tlaku_inspect_image",
+        "tlaku_compare_with_reference",
         "tlaku_render_view",
         "tlaku_app_status",
         "tlaku_open_in_app",
+        "tlaku_propose_in_app",
+        "propose: true",
         "app: true",
         "--allow-dir",
     ] {

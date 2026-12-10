@@ -37,6 +37,13 @@ pub const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Espera para abrir el socket.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Espera por omisión del usuario ante una propuesta, en segundos (la app lo acota a 5-600).
+pub const PROPOSE_DEFAULT_S: u64 = 120;
+pub const PROPOSE_MIN_S: u64 = 5;
+pub const PROPOSE_MAX_S: u64 = 600;
+/// Margen que se suma a la espera de una propuesta: la app caduca la suya a los `timeout_s`
+/// exactos y contesta `expired`; esto solo cubre una app que no responde.
+const PROPOSE_GRACE: Duration = Duration::from_secs(20);
 
 /// Cómo se conecta el servidor con la app.
 #[derive(Debug, Clone)]
@@ -170,6 +177,9 @@ impl BridgeError {
                     "Tlaku could not load it: {message}. Nothing was changed. If you sent a batch, check the design with tlaku_check_design."
                 ),
                 "conflict" => format!("Tlaku reported a revision conflict: {message}"),
+                "unsupported" => "This version of the Tlaku app does not support proposals yet. Update the app, or open the document \
+                     without propose: true so your edits are applied directly."
+                    .to_string(),
                 _ => format!("Tlaku reported an error ({code}): {message}"),
                 }
             }
@@ -224,6 +234,17 @@ pub struct AppStatus {
     pub live_enabled: bool,
     #[serde(default)]
     pub tabs: Vec<TabStatus>,
+}
+
+/// Lo que decidió el usuario ante una propuesta (`propose_document`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// El usuario pulsó «Aplicar»: la pestaña ya tiene el diseño propuesto (esta es su revisión).
+    Applied { revision: u64 },
+    /// El usuario pulsó «Descartar» (o cerró la ventana de la propuesta).
+    Discarded,
+    /// Caducó: el usuario no decidió a tiempo, cambió el diseño mientras tanto o cerró la pestaña.
+    Expired,
 }
 
 /// Documento de una pestaña.
@@ -474,6 +495,16 @@ impl Bridge {
     /// Manda una petición; conecta si hace falta y reconecta una vez si la conexión guardada se
     /// había caído.
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, BridgeError> {
+        self.request_within(method, params, self.timeout).await
+    }
+
+    /// Como [`Bridge::request`], con otra espera máxima (una propuesta espera al usuario).
+    pub async fn request_within(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, BridgeError> {
         let mut guard = self.conn.lock().await;
         for attempt in 0..2 {
             let fresh = guard.is_none();
@@ -481,7 +512,7 @@ impl Bridge {
                 *guard = Some(self.connect().await?);
             }
             let conn = guard.as_mut().expect("conexión lista");
-            match conn.roundtrip(method, &params, self.timeout).await {
+            match conn.roundtrip(method, &params, timeout).await {
                 Ok(v) => return Ok(v),
                 Err(Round::Remote(e)) => return Err(e),
                 Err(Round::Broken { sent, error }) => {
@@ -539,6 +570,59 @@ impl Bridge {
         v.get("revision")
             .and_then(Value::as_u64)
             .ok_or_else(|| BridgeError::Protocol("apply_document without a revision".into()))
+    }
+
+    /// Propone el documento como reemplazo de la pestaña: la app lo muestra con Aplicar / Descartar
+    /// y esta llamada espera la decisión del usuario (hasta `wait_s` segundos, acotados a 5-600).
+    /// Mientras espera, la conexión con la app queda ocupada (el puente atiende una petición a la
+    /// vez por conexión).
+    pub async fn propose_document(
+        &self,
+        tab: &Value,
+        base_revision: u64,
+        document: Value,
+        label: &str,
+        wait_s: u64,
+    ) -> Result<Decision, BridgeError> {
+        let wait_s = wait_s.clamp(PROPOSE_MIN_S, PROPOSE_MAX_S);
+        let v = self
+            .request_within(
+                "propose_document",
+                json!({
+                    "tab_id": tab,
+                    "base_revision": base_revision,
+                    "document": document,
+                    "label": label,
+                    "timeout_s": wait_s,
+                }),
+                Duration::from_secs(wait_s) + PROPOSE_GRACE,
+            )
+            .await
+            .map_err(|e| match e {
+                // Una app anterior a las propuestas no conoce el método.
+                BridgeError::Remote { code, message, .. }
+                    if code == "bad_request" && message.contains("unknown method") =>
+                {
+                    BridgeError::Remote {
+                        code: "unsupported".to_string(),
+                        message,
+                        data: None,
+                    }
+                }
+                other => other,
+            })?;
+        match v.get("decision").and_then(Value::as_str) {
+            Some("applied") => Ok(Decision::Applied {
+                revision: v.get("revision").and_then(Value::as_u64).ok_or_else(|| {
+                    BridgeError::Protocol("propose_document applied without a revision".into())
+                })?,
+            }),
+            Some("discarded") => Ok(Decision::Discarded),
+            Some("expired") => Ok(Decision::Expired),
+            _ => Err(BridgeError::Protocol(
+                "propose_document without a known decision".into(),
+            )),
+        }
     }
 
     /// Abre un archivo en una pestaña nueva; devuelve el id de la pestaña.

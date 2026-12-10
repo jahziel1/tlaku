@@ -3,8 +3,10 @@ import type { Document, McpBridgeReply, McpBridgeRequest } from '@/api/types';
 import { openPathInTab } from '@/features/history/files';
 import { baseName } from '@/features/history/paths';
 import { t } from '@/i18n';
+import { normalizeLayers } from '@/lib/layers';
 import { errorMessage } from '@/lib/errors';
 import { getPref, isJobBusy, tabDoc, tabLabel, tabViews, useStore, type AppState } from '@/store';
+import { hasOpenProposal, useProposals, type Proposal } from './proposalStore';
 
 /**
  * Lado de la interfaz del modo en vivo del MCP: responde a lo que el puente de `src-tauri` reenvía
@@ -17,6 +19,8 @@ import { getPref, isJobBusy, tabDoc, tabLabel, tabViews, useStore, type AppState
  *   `base_revision` es un `conflict`: el usuario cambió algo mientras tanto.
  * - Un lote aplicado es UNA entrada de historial («Agente: …»): un Deshacer lo quita entero.
  * - Nunca se cambia la pestaña desde la que corre un trabajo (`job_running`).
+ * - Con una propuesta abierta en una pestaña (`propose_document`, ver `proposals.ts`), `apply_document`
+ *   en esa pestaña da `conflict`: el usuario está decidiendo sobre otro cambio.
  * - Nada de esto toca la máquina.
  */
 
@@ -97,6 +101,8 @@ export interface ApplyOptions {
    * `BridgeFault`, no se aplica nada. La tablet lo usa para devolverle las rutas del disco que no vio.
    */
   prepare?: (incoming: Document, current: Document) => Document;
+  /** Lo llama la decisión «Aplicar» de una propuesta (que ya es la dueña de la pestaña). */
+  fromProposal?: boolean;
 }
 
 /**
@@ -113,6 +119,13 @@ export function applyToTab(params: ApplyParams, options: ApplyOptions): { revisi
   }
   if (!looksLikeDocument(params.document)) throw new BridgeFault('invalid', 'The document is not a valid design.');
   const current = tabRevision(s, params.tab_id) ?? 0;
+  if (!options.fromProposal && hasOpenProposal(params.tab_id)) {
+    throw new BridgeFault(
+      'conflict',
+      'A proposal of yours is waiting for the user in this tab (Apply / Discard), so the design cannot be changed now. Wait for the decision and then read the design again with get_document.',
+      { current_revision: current, proposal_open: true },
+    );
+  }
   if (current !== params.base_revision) {
     throw new BridgeFault(
       'conflict',
@@ -138,9 +151,118 @@ export function applyToTab(params: ApplyParams, options: ApplyOptions): { revisi
   return { revision };
 }
 
-/** `apply_document`: reemplaza el documento de la pestaña como una sola entrada de historial. */
-export function applyDocumentResult(params: ApplyParams): unknown {
-  return applyToTab(params, { source: 'agent' });
+// ---------------------------------------------------------------------------
+// Modo propuesta
+// ---------------------------------------------------------------------------
+
+/** Espera por omisión y tope de una propuesta, en segundos (el puente ya acota; aquí se repite por si acaso). */
+const PROPOSE_DEFAULT_S = 120;
+const PROPOSE_MAX_S = 600;
+
+export type Decision = 'applied' | 'discarded' | 'expired';
+
+let nextProposal = 0;
+/** Mientras «Aplicar» cambia el diseño, ese cambio no debe caducar a la propia propuesta. */
+let deciding = false;
+const timers = new Map<number, ReturnType<typeof setTimeout>>();
+
+/** Quita la propuesta de la lista y responde al agente (una sola vez). */
+function settleProposal(p: Proposal, reply: McpBridgeReply): void {
+  const t0 = timers.get(p.id);
+  if (t0 !== undefined) clearTimeout(t0);
+  timers.delete(p.id);
+  if (!useProposals.getState().open.some((o) => o.id === p.id)) return;
+  useProposals.setState((s) => ({ open: s.open.filter((o) => o.id !== p.id) }));
+  p.settle(reply);
+}
+
+/** La propuesta caduca: el diseño cambió, la pestaña se cerró o se acabó el tiempo. El agente lo sabe por `expired`. */
+export function expireProposal(p: Proposal, why: 'change' | 'time'): void {
+  const open = useProposals.getState().open.some((o) => o.id === p.id);
+  settleProposal(p, { result: { decision: 'expired' satisfies Decision } });
+  if (open) state().notify('info', t(why === 'time' ? 'help.mcp.proposal.expiredTime' : 'help.mcp.proposal.expiredChange'));
+}
+
+/** `propose_document`: muestra el diseño propuesto y espera la decisión del usuario (Aplicar / Descartar). */
+export function proposeDocumentResult(params: ApplyParams & { timeout_s?: number }): Promise<McpBridgeReply> {
+  const s = state();
+  const view = tabViews(s).find((v) => v.id === params.tab_id);
+  if (!view) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
+  if (isJobOrigin(s, params.tab_id)) {
+    throw new BridgeFault('job_running', 'A job is running from this tab. The design cannot be changed until it finishes.');
+  }
+  if (!looksLikeDocument(params.document)) throw new BridgeFault('invalid', 'The document is not a valid design.');
+  const current = tabRevision(s, params.tab_id) ?? 0;
+  if (current !== params.base_revision) {
+    throw new BridgeFault(
+      'conflict',
+      `The design changed (revision ${current}, you based your proposal on ${params.base_revision}). Read it again with get_document and redo the proposal.`,
+      { current_revision: current },
+    );
+  }
+  if (hasOpenProposal(params.tab_id)) {
+    throw new BridgeFault('conflict', 'Another proposal is already waiting for the user in this tab.', { current_revision: current, proposal_open: true });
+  }
+  const timeoutS = Math.min(PROPOSE_MAX_S, Math.max(1, Number.isFinite(params.timeout_s) ? Math.floor(params.timeout_s as number) : PROPOSE_DEFAULT_S));
+  return new Promise<McpBridgeReply>((settle) => {
+    const proposal: Proposal = {
+      id: ++nextProposal,
+      tabId: params.tab_id,
+      label: params.label.trim() || t('help.mcp.live.defaultLabel'),
+      baseRevision: params.base_revision,
+      document: normalizeLayers(params.document),
+      timeoutS,
+      settle,
+    };
+    useProposals.setState((st) => ({ open: [...st.open, proposal] }));
+    timers.set(proposal.id, setTimeout(() => expireProposal(proposal, 'time'), timeoutS * 1000));
+  });
+}
+
+/** El usuario decide. «Aplicar» es un `apply_document` más (una sola entrada «Agente: …»); «Descartar» no toca nada. */
+export function decideProposal(id: number, decision: 'applied' | 'discarded'): void {
+  const p = useProposals.getState().open.find((o) => o.id === id);
+  if (!p) return;
+  if (decision === 'discarded') {
+    settleProposal(p, { result: { decision: 'discarded' satisfies Decision } });
+    return;
+  }
+  try {
+    deciding = true;
+    const { revision } = applyDocumentResult({ tab_id: p.tabId, base_revision: p.baseRevision, label: p.label, document: p.document }, true) as { revision: number };
+    deciding = false;
+    settleProposal(p, { result: { decision: 'applied' satisfies Decision, revision } });
+  } catch (e) {
+    deciding = false;
+    if (e instanceof BridgeFault && e.code === 'conflict') return expireProposal(p, 'change');
+    const reply: McpBridgeReply =
+      e instanceof BridgeFault ? { error: { code: e.code, message: e.message, ...(e.data !== undefined ? { data: e.data } : {}) } } : { error: { code: 'internal', message: errorMessage(e) } };
+    settleProposal(p, reply);
+  }
+}
+
+/** Cierra todas las propuestas con un error (se apagó la conexión en vivo o la interfaz se desmonta). */
+export function closeProposals(): void {
+  for (const p of useProposals.getState().open) {
+    settleProposal(p, { error: { code: 'live_disabled', message: 'Live connection was turned off in Tlaku before the user decided. Nothing was changed.' } });
+  }
+}
+
+/** Caduca las propuestas cuyo diseño ya no es aquel sobre el que se basaron (el usuario editó, deshizo, cerró la pestaña…). */
+export function expireStaleProposals(): void {
+  if (deciding) return;
+  const s = state();
+  for (const p of useProposals.getState().open) {
+    if (tabRevision(s, p.tabId) !== p.baseRevision) expireProposal(p, 'change');
+  }
+}
+
+/**
+ * `apply_document`: reemplaza el documento de la pestaña como una sola entrada de historial.
+ * `fromProposal`: lo llama la decisión «Aplicar» de una propuesta (que ya es la dueña de la pestaña).
+ */
+export function applyDocumentResult(params: ApplyParams, fromProposal = false): unknown {
+  return applyToTab(params, { source: 'agent', fromProposal });
 }
 
 /** `open_path`: abre un archivo en una pestaña con el flujo normal, sin diálogos. */
@@ -170,13 +292,15 @@ export async function handleRequest(req: McpBridgeRequest): Promise<McpBridgeRep
         return { result: getDocumentResult(state(), textParam(p, 'tab_id')) };
       case 'apply_document':
         return { result: applyDocumentResult(p as unknown as ApplyParams) };
+      case 'propose_document':
+        return await proposeDocumentResult(p as unknown as ApplyParams & { timeout_s?: number });
       case 'open_path': {
         const path = textParam(p, 'path');
         if (!path) throw new BridgeFault('bad_request', 'Missing "path".');
         return { result: await openPathResult(path) };
       }
       default:
-        // El puente solo reenvía los cuatro de arriba; cualquier otra cosa no se atiende.
+        // El puente solo reenvía los de arriba; cualquier otra cosa no se atiende.
         throw new BridgeFault('bad_request', `Unknown method "${String(req.method)}".`);
     }
   } catch (e) {

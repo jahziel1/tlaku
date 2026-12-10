@@ -300,3 +300,109 @@ pub fn trace_overlay(
         .encode_png()
         .map_err(|e| format!("PNG encoding failed: {e}"))
 }
+
+/// Qué capas cuentan como "el diseño" al compararlo con una referencia.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskLayers {
+    /// Capas de corte (modo línea).
+    Cut,
+    /// Capas de grabado (modo relleno).
+    Engrave,
+    /// Las dos.
+    All,
+}
+
+pub struct MaskRequest<'a> {
+    pub doc: &'a Document,
+    /// Solo estos objetos (índices en `doc.objects`); `None` = todos.
+    pub only: Option<&'a HashSet<usize>>,
+    pub layers: MaskLayers,
+    /// Zona `[x0, y0, x1, y1]` en mm y tamaño de la rejilla en píxeles.
+    pub view: [f64; 4],
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Contornos cerrados que aportan material al diseño: `(cortes, grabados)`. Los cortes forman una
+/// sola región por la regla par-impar (un círculo dentro de un contorno es un agujero aunque sea
+/// otro objeto); cada objeto grabado se rellena por su cuenta. También devuelve cuántos contornos
+/// abiertos se ignoraron.
+pub fn design_shapes(
+    doc: &Document,
+    only: Option<&HashSet<usize>>,
+    layers: MaskLayers,
+    tolerance_mm: f64,
+) -> (Vec<Polyline>, Vec<Vec<Polyline>>, usize) {
+    let mut cut: Vec<Polyline> = Vec::new();
+    let mut engrave: Vec<Vec<Polyline>> = Vec::new();
+    let mut open = 0usize;
+    for (i, o) in doc.objects.iter().enumerate() {
+        if only.is_some_and(|s| !s.contains(&i)) || !is_drawn(doc, o) {
+            continue;
+        }
+        if !matches!(o.kind, ObjectKind::Vector(_) | ObjectKind::Text(_)) {
+            continue;
+        }
+        let Some(layer) = doc.layer(o.layer) else {
+            continue;
+        };
+        let wants_cut = layer.mode == LayerMode::Line && layers != MaskLayers::Engrave;
+        let wants_engrave = layer.mode == LayerMode::Fill && layers != MaskLayers::Cut;
+        if !wants_cut && !wants_engrave {
+            continue;
+        }
+        let (closed, not_closed): (Vec<Polyline>, Vec<Polyline>) = o
+            .polylines_with(tolerance_mm)
+            .into_iter()
+            .partition(|p| p.closed && p.points.len() >= 3);
+        open += not_closed.iter().filter(|p| p.points.len() >= 2).count();
+        if wants_cut {
+            cut.extend(closed);
+        } else {
+            engrave.push(closed);
+        }
+    }
+    (cut, engrave, open)
+}
+
+/// Rasteriza el material del diseño en una rejilla de `width` x `height` píxeles (fila 0 arriba):
+/// `true` donde hay pieza. Usa el mismo `tiny-skia` que la vista, con borde suave que se corta a
+/// la mitad de la cobertura.
+pub fn rasterize_mask(req: &MaskRequest) -> Result<Vec<bool>, String> {
+    let [x0, y0, x1, y1] = req.view;
+    let (vw, vh) = (x1 - x0, y1 - y0);
+    if !(vw.is_finite() && vh.is_finite() && vw > 0.0 && vh > 0.0) {
+        return Err("The view has no area.".to_string());
+    }
+    let mut pixmap = Pixmap::new(req.width, req.height).ok_or("Cannot allocate the image.")?;
+    let (sx, sy) = (f64::from(req.width) / vw, f64::from(req.height) / vh);
+    let t = Transform::from_row(
+        sx as f32,
+        0.0,
+        0.0,
+        -sy as f32,
+        (-x0 * sx) as f32,
+        (y1 * sy) as f32,
+    );
+    let tolerance = (0.25 / sx.max(sy)).max(0.002);
+    let (cut, engrave, _) = design_shapes(req.doc, req.only, req.layers, tolerance);
+    let black = paint(Color::BLACK);
+    let mut fill = |polys: &[Polyline]| {
+        let mut pb = PathBuilder::new();
+        add_polylines(&mut pb, polys, true);
+        if let Some(path) = pb.finish() {
+            pixmap.fill_path(&path, &black, FillRule::EvenOdd, t, None);
+        }
+    };
+    fill(&cut);
+    for shape in &engrave {
+        fill(shape);
+    }
+    Ok(pixmap
+        .data()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[3] >= 128)
+        .collect())
+}

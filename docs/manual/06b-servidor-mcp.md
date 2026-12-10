@@ -135,7 +135,7 @@ Por omisión el agente trabaja en **modo archivo**: sobre copias en memoria y ar
 
 ## Las herramientas
 
-El agente ve estas 19 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
+El agente ve estas 22 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
 
 | Grupo | Herramienta | Qué hace |
 |---|---|---|
@@ -152,7 +152,9 @@ El agente ve estas 19 herramientas (todas empiezan con `tlaku_`). Las que devuel
 | | `list_fonts` | Las fuentes disponibles para `add_text`. |
 | Imagen | `trace_image` | Calca un mapa de bits a vectores a un tamaño real en mm, en un solo paso de deshacer (ver abajo). |
 | | `import_image` | Pone una imagen como objeto raster para grabar, con su tamaño y posición. |
+| | `inspect_image` | Qué es esta imagen y cómo usarla: umbral, colores, silueta / dibujo de línea / foto (ver abajo). |
 | Calidad | `check_design` | ¿Se puede cortar? (ver abajo). |
+| | `compare_with_reference` | IoU y diferencias por región contra la imagen de referencia (ver abajo). |
 | | `measure` | Cajas, áreas, perímetros, distancias y tiempo estimado. |
 | En vivo | `app_status`, `open_in_app` | Solo con la app abierta y la conexión en vivo encendida: ver [El agente en vivo](#el-agente-en-vivo-trabajar-en-la-pestaña-abierta). `open_document` también acepta `app: true`. |
 
@@ -171,10 +173,18 @@ Lee el documento (no lo cambia) y devuelve un informe con `ok` (verdadero si no 
 - **Islas**: una pieza dentro de un agujero (el centro de una «O») que se cae al cortar.
 - **Fuera de la cama** (con el tamaño que el agente dio al abrir el documento).
 - **Piezas y agujeros más chicos de lo que el material permite**, si el agente indica `material_thickness_mm` (piezas de al menos 1× el grosor y agujeros de al menos 1,5×) y `kerf_mm` (el corte quita material: las piezas quedan más chicas y los agujeros más grandes).
+- **Cuellos angostos y tiras delgadas**, medidos sobre la forma real y no sobre su caja (`narrow_neck`): la parte de una pieza más angosta que `min_width_mm` (por omisión, el grosor del material, o el doble del kerf si solo hay kerf), con su ubicación. Una forma de hueso con el cuello delgado se avisa; un rectángulo ancho, no.
 - **Segmentos diminutos** y contornos que **se cruzan consigo mismos**.
 - **Capas con la salida apagada** que tienen objetos.
 
 No es lo mismo que [Revisar diseño](07b-revisar-diseno.md) de la app: sus umbrales son otros (por ejemplo, aquí un contorno abierto se cierra solo si el hueco es de 0,1 mm o menos, o de hasta 10 mm si el agente lo pide). Úsalo como una primera revisión y deja la de la app para el final.
+
+### `inspect_image` y `compare_with_reference`: de imagen a pieza, con números
+
+Dos herramientas cierran el ciclo de llevar una imagen a una pieza (el agente no tiene que juzgar solo a ojo):
+
+- **`inspect_image`** mira una imagen (un archivo permitido o un objeto imagen del documento) y no cambia nada. Devuelve su tamaño en píxeles, un histograma de brillo, el **umbral sugerido** (Otsu) y si conviene invertir, el número aproximado de colores, si tiene transparencia y una **clasificación orientativa** con el porqué: *silueta* (forma llena: se calca para cortar), *dibujo de línea* (trazos delgados: se calca para grabar), *foto* (se graba como raster, no se calca), *mixta* o *vacía*. La miniatura de 256 px solo viene si el agente la pide. Si no se conoce el tamaño real lo dice: el agente debe preguntártelo.
+- **`compare_with_reference`** dibuja el diseño (o algunos ids) y la imagen de referencia binarizada en la misma rejilla y devuelve el **IoU** (1 = idénticos), los mm² de diseño que sobran y de referencia que faltan, y un **desglose de 3×3 o 4×4** que dice en qué región difieren. Alinea por la caja de la forma (por omisión), por la posición de un objeto imagen o dentro de una caja que dé el agente. Con `diff_image` (o `save_to`, en una carpeta permitida) también dibuja una imagen: rojo donde el diseño sobra, azul donde falta. El agente itera: corrige la peor región y vuelve a comparar. Como regla, por encima de 0,9 es un parecido cercano.
 
 ### `measure`: medidas y tiempo
 
@@ -201,9 +211,9 @@ Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspecc
 ## Límites conocidos
 
 - **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
-- **Faltan herramientas previstas:** `inspect_image` (histograma y umbral sugerido), `compare_with_reference` (comparar el diseño con la imagen de referencia), `arrange` (acomodar en la hoja) y la propuesta que apruebas dentro del chat. Tampoco hay prompts ni atajos de flujo predefinidos.
+- **Faltan herramientas previstas:** `arrange` (acomodar en la hoja) y aprobar la propuesta dentro del propio chat (hoy se aprueba en la ventana de Tlaku). Tampoco hay prompts ni atajos de flujo predefinidos.
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
-- **`check_design` no mide el ancho real de las piezas:** usa la caja de cada contorno, así que no detecta tiras diagonales delgadas ni cuellos angostos. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
+- **`check_design` halla cuellos angostos hasta unos 0,1 mm**, y cuenta las puntas muy agudas (menos de unos 50 grados) como angostas; necesita `min_width_mm`, `material_thickness_mm` o `kerf_mm` para correr. Los agujeros y las piezas pequeñas se siguen revisando por su caja. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
 - **Tiempo estimado:** perfil genérico, no el de tu máquina, y sin imágenes raster.
 - **Topes:** 200 operaciones por lote, 20 000 objetos por documento, 32 documentos abiertos, 50 pasos de deshacer por documento, SVG de hasta 4 MB como texto y archivos de hasta 64 MB.
 - **Las imágenes** que devuelve el servidor (vista previa y calco) llegan al cliente; cómo las muestra depende de él, y algunos clientes las pliegan o no las pintan. Cada una también se guarda como PNG en una carpeta temporal (la ruta viene en la respuesta).
@@ -248,6 +258,19 @@ Con Tlaku abierto y la **conexión en vivo** encendida (**Ayuda > Conectar un ag
 > **Agente:** *(`apply_ops`, otro lote pequeño)* Listo.
 
 Si Tlaku no está abierto, el agente puede igual diseñar en modo archivo, guardar el `.tlaku` y, cuando abras la app, usar `open_in_app` para mostrártelo; si no puede, te dirá cómo abrirla y encender la conexión.
+
+### Modo propuesta: tú decides antes de que cambie nada
+
+Si prefieres revisar antes de que el agente toque tu diseño, pídele que trabaje **en modo propuesta** (abre la pestaña con `open_document` y `{"app": true, "propose": true}`). En ese modo:
+
+- Sus cambios se quedan en **su copia**: tu pestaña no se mueve.
+- Cuando termina, `propose_in_app` te muestra una ventana con el diseño **actual y el propuesto lado a lado** (lo nuevo o modificado va resaltado), con la etiqueta del agente, un resumen («2 objetos nuevos…») y dos botones grandes: **Aplicar** y **Descartar**. Tlaku se trae al frente para que lo veas.
+- **Aplicar** lo deja como **una sola entrada de historial** («Agente: …»); un Deshacer lo quita entero. **Descartar** (o Esc) no cambia nada; el agente recibe el aviso, su copia vuelve a ser la tuya y te preguntará qué prefieres.
+- Si **cambias el diseño mientras la ventana está abierta**, o pasa el tiempo (2 minutos por omisión), o cierras la pestaña, la propuesta **caduca** sola y no se aplica nada; el agente lo sabe.
+- Mientras hay una propuesta abierta en esa pestaña, el agente no puede cambiarla por otra vía. Si hay un trabajo en curso desde la pestaña, **Aplicar** queda desactivado.
+- Nunca se envía nada a la máquina: ni aplicar ni descartar la conectan, la mueven ni inician trabajos.
+
+Si tu Tlaku es de una versión anterior a este modo, el agente recibe un mensaje claro que pide actualizar la app.
 
 ---
 

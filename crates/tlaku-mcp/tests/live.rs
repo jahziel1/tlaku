@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::fake_bridge::{FakeBridge, tab};
+use common::fake_bridge::{FakeBridge, ProposeMode, tab};
 use common::{Client, TempDir};
 use serde_json::{Value, json};
 
@@ -611,4 +611,313 @@ async fn file_mode_documents_are_not_touched_by_the_app() {
     .await;
     assert!(bridge.state.lock().unwrap().applied.is_empty());
     assert_eq!(bridge.state.lock().unwrap().connections, 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Modo propuesta (`propose: true` + `tlaku_propose_in_app`)
+// ---------------------------------------------------------------------------------------------
+
+async fn open_proposal(c: &mut Client) -> String {
+    let r = c
+        .ok("tlaku_open_document", json!({"app": true, "propose": true}))
+        .await;
+    assert_eq!(r["linked"]["proposal_mode"], true, "{r}");
+    r["doc_id"].as_str().unwrap().to_string()
+}
+
+async fn object_ids(c: &mut Client, doc: &str) -> Vec<String> {
+    let objs = c.ok("tlaku_list_objects", json!({"doc_id": doc})).await;
+    objs["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn proposal_mode_keeps_edits_local_until_the_user_applies_them() {
+    let (bridge, mut c, _dir) = live("pa", vec![tab("t1", "A")]).await;
+    let doc = open_proposal(&mut c).await;
+    // Los lotes no llegan a la app: se quedan en la copia local.
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "label": "dos piezas", "ops": [rect("a"), rect("b")]}),
+    )
+    .await;
+    assert!(bridge.state.lock().unwrap().applied.is_empty());
+    assert_eq!(bridge.object_count("t1"), 0);
+    assert_eq!(bridge.tab("t1").revision, 1);
+
+    let r = c
+        .ok(
+            "tlaku_propose_in_app",
+            json!({"doc_id": doc, "label": "dos piezas", "wait_s": 30}),
+        )
+        .await;
+    assert_eq!(r["decision"], "applied", "{r}");
+    assert_eq!(r["app_revision"], 2);
+    {
+        let s = bridge.state.lock().unwrap();
+        assert_eq!(s.proposals.len(), 1);
+        assert_eq!(s.proposals[0].base_revision, 1);
+        assert_eq!(s.proposals[0].label, "dos piezas");
+        assert_eq!(s.proposals[0].timeout_s, 30);
+        assert!(s.focused >= 1, "la ventana se trae al frente");
+        assert!(s.applied.is_empty(), "no pasó por apply_document");
+    }
+    assert_eq!(bridge.object_count("t1"), 2);
+    // La copia local queda igual que la app y vinculada a su revisión nueva.
+    assert_eq!(object_ids(&mut c, &doc).await, ["a", "b"]);
+    let info = c.ok("tlaku_doc_info", json!({"doc_id": doc})).await;
+    assert_eq!(info["linked"]["app_revision"], 2);
+    assert_eq!(info["linked"]["proposal_mode"], true);
+
+    // Sin cambios nuevos no hay nada que proponer.
+    let e = c.err("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+    assert!(e.contains("Nothing to propose"), "{e}");
+    // Una segunda ronda se basa en la revisión nueva.
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "ops": [rect("c")]}),
+    )
+    .await;
+    let r = c.ok("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+    assert_eq!(r["decision"], "applied");
+    let s = bridge.state.lock().unwrap();
+    assert_eq!(s.proposals[1].base_revision, 2);
+    assert_eq!(s.proposals[1].timeout_s, 120, "120 s por omisión");
+    assert!(
+        s.proposals[1].label.starts_with("add_shape"),
+        "{}",
+        s.proposals[1].label
+    );
+}
+
+#[tokio::test]
+async fn a_discarded_or_expired_proposal_resets_the_local_copy_to_the_app() {
+    for (mode, decision) in [
+        (ProposeMode::Discard, "discarded"),
+        (ProposeMode::Expire, "expired"),
+    ] {
+        let (bridge, mut c, _dir) = live(decision, vec![tab("t1", "A")]).await;
+        bridge.state.lock().unwrap().propose_mode = mode;
+        let doc = open_proposal(&mut c).await;
+        c.ok(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [rect("a")]}),
+        )
+        .await;
+        assert_eq!(object_ids(&mut c, &doc).await, ["a"]);
+        let r = c.ok("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+        assert_eq!(r["decision"], decision, "{r}");
+        assert!(
+            r["note"].as_str().unwrap().contains("reset to the app's"),
+            "{r}"
+        );
+        // La app no cambió y la copia vuelve a ser la suya.
+        assert_eq!(bridge.object_count("t1"), 0);
+        assert_eq!(bridge.tab("t1").revision, 1);
+        assert!(object_ids(&mut c, &doc).await.is_empty());
+        let info = c.ok("tlaku_doc_info", json!({"doc_id": doc})).await;
+        assert_eq!(info["linked"]["app_revision"], 1);
+        assert_eq!(
+            info["linked"]["proposal_mode"], true,
+            "sigue en modo propuesta"
+        );
+        // Y se puede volver a intentar.
+        c.ok(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [rect("b")]}),
+        )
+        .await;
+        bridge.state.lock().unwrap().propose_mode = ProposeMode::Apply;
+        let r = c.ok("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+        assert_eq!(r["decision"], "applied");
+        assert_eq!(bridge.object_count("t1"), 1);
+    }
+}
+
+#[tokio::test]
+async fn the_call_waits_for_the_users_decision() {
+    for decision in ["applied", "discarded"] {
+        let (bridge, mut c, _dir) = live("w", vec![tab("t1", "A")]).await;
+        bridge.state.lock().unwrap().propose_mode = ProposeMode::Wait;
+        let doc = open_proposal(&mut c).await;
+        c.ok(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [rect("a")]}),
+        )
+        .await;
+        let (r, ()) = tokio::join!(
+            c.ok("tlaku_propose_in_app", json!({"doc_id": doc, "wait_s": 60})),
+            async {
+                bridge.wait_for_proposal().await;
+                // El usuario tarda: la llamada sigue esperando.
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                assert!(bridge.state.lock().unwrap().proposal_open);
+                bridge.decide(decision);
+            }
+        );
+        assert_eq!(r["decision"], decision, "{r}");
+        assert_eq!(
+            bridge.object_count("t1"),
+            usize::from(decision == "applied")
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_user_editing_meanwhile_expires_the_proposal_and_the_copy_follows_the_app() {
+    let (bridge, mut c, _dir) = live("pe", vec![tab("t1", "A")]).await;
+    bridge.state.lock().unwrap().propose_mode = ProposeMode::Wait;
+    let doc = open_proposal(&mut c).await;
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "ops": [rect("mio")]}),
+    )
+    .await;
+    let user = user_objects().await;
+    let (r, ()) = tokio::join!(
+        c.ok("tlaku_propose_in_app", json!({"doc_id": doc})),
+        async {
+            bridge.wait_for_proposal().await;
+            let mut user_doc = bridge.tab("t1").doc;
+            user_doc["objects"] = user.clone();
+            bridge.user_edit("t1", user_doc);
+        }
+    );
+    assert_eq!(r["decision"], "expired", "{r}");
+    assert!(
+        r["note"].as_str().unwrap().contains("changed the design"),
+        "{r}"
+    );
+    assert_eq!(object_ids(&mut c, &doc).await, ["user_rect"]);
+    assert_eq!(bridge.object_count("t1"), 1, "lo del usuario se conserva");
+}
+
+#[tokio::test]
+async fn proposing_after_the_user_changed_the_design_is_a_conflict() {
+    let (bridge, mut c, _dir) = live("pc", vec![tab("t1", "A")]).await;
+    let doc = open_proposal(&mut c).await;
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "ops": [rect("mio")]}),
+    )
+    .await;
+    let mut user_doc = bridge.tab("t1").doc;
+    user_doc["objects"] = user_objects().await;
+    bridge.user_edit("t1", user_doc);
+    let e = c.err("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+    assert!(e.contains("Conflict"), "{e}");
+    assert!(e.contains("NOT applied"), "{e}");
+    assert_eq!(object_ids(&mut c, &doc).await, ["user_rect"]);
+}
+
+#[tokio::test]
+async fn proposal_errors_are_clear_and_keep_the_local_edits() {
+    let (bridge, mut c, _dir) = live("pj", vec![tab("t1", "A")]).await;
+    let doc = open_proposal(&mut c).await;
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "ops": [rect("a")]}),
+    )
+    .await;
+    // Un trabajo en curso en esa pestaña.
+    bridge.set_job_running("t1", true);
+    let e = c.err("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+    assert!(e.contains("running job"), "{e}");
+    assert!(e.contains("keeps your local edits"), "{e}");
+    assert_eq!(object_ids(&mut c, &doc).await, ["a"]);
+    bridge.set_job_running("t1", false);
+    // La pestaña se cerró.
+    bridge.close_tab("t1");
+    let e = c.err("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+    assert!(e.contains("no longer exists"), "{e}");
+}
+
+#[tokio::test]
+async fn proposing_needs_a_document_in_proposal_mode() {
+    let (_bridge, mut c, _dir) = live("pm", vec![tab("t1", "A")]).await;
+    // Documento de archivo.
+    let file = c.open_empty().await;
+    let e = c.err("tlaku_propose_in_app", json!({"doc_id": file})).await;
+    assert!(e.contains("not linked"), "{e}");
+    // Documento en vivo normal: ya llega todo a la app.
+    let live_doc = open_linked(&mut c).await;
+    let e = c
+        .err("tlaku_propose_in_app", json!({"doc_id": live_doc}))
+        .await;
+    assert!(e.contains("live mode"), "{e}");
+    assert!(e.contains("propose: true"), "{e}");
+    // `propose` solo con `app`.
+    let e = c.err("tlaku_open_document", json!({"propose": true})).await;
+    assert!(e.contains("only applies with app"), "{e}");
+}
+
+#[tokio::test]
+async fn the_wait_is_clamped_and_an_old_app_is_explained() {
+    let (bridge, mut c, _dir) = live("pt", vec![tab("t1", "A")]).await;
+    let doc = open_proposal(&mut c).await;
+    for (asked, sent) in [(1, 5), (9999, 600), (45, 45)] {
+        c.ok(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [rect(&format!("r{asked}"))]}),
+        )
+        .await;
+        c.ok(
+            "tlaku_propose_in_app",
+            json!({"doc_id": doc, "wait_s": asked}),
+        )
+        .await;
+        let s = bridge.state.lock().unwrap();
+        assert_eq!(s.proposals.last().unwrap().timeout_s, sent);
+    }
+    // Una app anterior a las propuestas no conoce el método.
+    bridge.state.lock().unwrap().no_propose = true;
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "ops": [rect("viejo")]}),
+    )
+    .await;
+    let e = c.err("tlaku_propose_in_app", json!({"doc_id": doc})).await;
+    assert!(e.contains("does not support proposals"), "{e}");
+    assert!(e.contains("keeps your local edits"), "{e}");
+}
+
+#[tokio::test]
+async fn a_connection_lost_while_waiting_says_the_outcome_is_unknown() {
+    let (bridge, mut c, _dir) = live("pk", vec![tab("t1", "A")]).await;
+    bridge.state.lock().unwrap().propose_mode = ProposeMode::Wait;
+    let doc = open_proposal(&mut c).await;
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "ops": [rect("a")]}),
+    )
+    .await;
+    let (e, ()) = tokio::join!(
+        c.err("tlaku_propose_in_app", json!({"doc_id": doc})),
+        async {
+            bridge.wait_for_proposal().await;
+            bridge.kick_connections();
+        }
+    );
+    assert!(e.contains("outcome is unknown"), "{e}");
+    assert!(e.contains("still has your local edits"), "{e}");
+    assert_eq!(object_ids(&mut c, &doc).await, ["a"]);
+}
+
+#[tokio::test]
+async fn undo_in_proposal_mode_stays_local() {
+    let (bridge, mut c, _dir) = live("pu", vec![tab("t1", "A")]).await;
+    let doc = open_proposal(&mut c).await;
+    c.ok(
+        "tlaku_apply_ops",
+        json!({"doc_id": doc, "ops": [rect("a")]}),
+    )
+    .await;
+    c.ok("tlaku_undo", json!({"doc_id": doc})).await;
+    assert!(object_ids(&mut c, &doc).await.is_empty());
+    assert!(bridge.state.lock().unwrap().applied.is_empty());
+    assert_eq!(bridge.tab("t1").revision, 1);
 }

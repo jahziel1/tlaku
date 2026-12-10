@@ -1,0 +1,576 @@
+//! `tlaku_compare_with_reference`: ¿se parece el diseño a la imagen de referencia?
+//!
+//! Rasteriza el diseño (o los objetos indicados) y la referencia binarizada en la misma rejilla,
+//! las alinea (por caja, por la posición de un objeto imagen o por una caja dada) y devuelve la
+//! intersección sobre unión (IoU), lo que sobra y lo que falta, el desglose por casillas de una
+//! rejilla de 3 x 3 o 4 x 4 y, si se pide, una imagen de diferencias. Solo lee el documento.
+
+use super::image::IMPORT_EXTS;
+use super::inspect::decode_checked;
+use super::{file_uri, finish, next_counter, prune, reply, select};
+use crate::compare::{Frame, compare_masks, diff_png};
+use crate::describe::r3;
+use crate::error::{ToolError, ToolResult};
+use crate::fail;
+use crate::inspect::{analyze, downscale};
+use crate::project::write_atomic;
+use crate::render::{MaskLayers, MaskRequest, design_shapes, rasterize_mask};
+use crate::schema::schema_of;
+use crate::server::TlakuServer;
+use base64::Engine as _;
+use rmcp::ErrorData;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock, Resource};
+use rmcp::{tool, tool_router};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use tlaku_doc::{ObjectKind, affine};
+use tlaku_raster::Luma;
+use tlaku_raster::gray::from_dynamic;
+
+/// Lado mayor (px) al que se reduce la referencia antes de binarizarla.
+const REFERENCE_MAX_PX: u32 = 2048;
+/// Lado mayor por omisión de la rejilla de comparación.
+const DEFAULT_COMPARE_PX: u32 = 640;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AlignArg {
+    /// Scale the reference (keeping its proportions) so the box of its ink fits the box of the
+    /// design, centered (default).
+    Bbox,
+    /// Use the position, size and rotation of the image object in the document (needs object_id).
+    Placement,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayersArg {
+    /// Cut layers only.
+    Cut,
+    /// Engrave (fill) layers only.
+    Engrave,
+    /// Both (default).
+    All,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompareInput {
+    pub doc_id: String,
+    /// Compare only these object or group ids. Default: every visible vector or text object.
+    pub ids: Option<Vec<String>>,
+    /// Reference image file inside an allowed folder. Give this or object_id.
+    pub path: Option<String>,
+    /// Id of an image object of the document to use as the reference. Give this or path.
+    pub object_id: Option<String>,
+    /// Brightness threshold 0 to 1: darker pixels are the shape. Default: the suggested one of
+    /// tlaku_inspect_image.
+    pub threshold: Option<f64>,
+    /// Treat the light pixels as the shape (dark background). Default: as suggested by
+    /// tlaku_inspect_image.
+    pub invert: Option<bool>,
+    /// How to place the reference over the design: `bbox` (default) or `placement`. Ignored when
+    /// reference_box_mm is given.
+    pub align: Option<AlignArg>,
+    /// Place the whole reference image in this box `[x, y, width, height]` mm (bottom-left corner
+    /// and size) instead of aligning by boxes. Use it to test a given placement or to measure a
+    /// shift.
+    pub reference_box_mm: Option<[f64; 4]>,
+    /// Which layers count as the design. Default `all`.
+    pub layers: Option<LayersArg>,
+    /// Split the compared area into a grid of 3 x 3 (default) or 4 x 4 cells.
+    pub grid: Option<u32>,
+    /// Longest side of the comparison grid in pixels (64 up to the server's maximum; default 640).
+    pub max_px: Option<u32>,
+    /// Also draw a difference image (red: the design has what the reference lacks; blue: the
+    /// reference has what the design lacks; dark gray: both) and return it. Default false.
+    pub diff_image: Option<bool>,
+    /// Save the difference PNG to this path inside an allowed folder (implies diff_image).
+    pub save_to: Option<String>,
+    /// Replace save_to if it exists. Default false.
+    pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CellOut {
+    /// Row from the top (0 = top) and column from the left (0 = left).
+    pub row: usize,
+    pub col: usize,
+    /// For example `top-left`.
+    pub position: String,
+    /// `[x_min, y_min, x_max, y_max]` in mm.
+    pub bbox_mm: [f64; 4],
+    /// Overlap of the two in this cell; absent when both are empty here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iou: Option<f64>,
+    /// Design material in this cell, mm2, and reference material.
+    pub design_mm2: f64,
+    pub reference_mm2: f64,
+    /// Design material the reference does not have here, mm2.
+    pub extra_mm2: f64,
+    /// Reference material the design does not cover here, mm2.
+    pub missing_mm2: f64,
+    /// `ok`, `extra material`, `missing material` or `shifted or reshaped`.
+    pub verdict: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Alignment {
+    /// `bbox`, `placement` or `box`.
+    pub mode: String,
+    /// Where the shape of the reference ended up, `[x_min, y_min, x_max, y_max]` in mm.
+    pub reference_box_mm: [f64; 4],
+    /// Box of the design, same format.
+    pub design_box_mm: [f64; 4],
+    /// Size in mm of one pixel of the reference.
+    pub mm_per_reference_px: f64,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CompareOutput {
+    pub doc_id: String,
+    pub revision: u64,
+    /// Intersection over union of the design and the reference, 0 to 1 (1 = identical).
+    pub iou: f64,
+    /// `excellent` (0.95+), `good` (0.85+), `fair` (0.7+) or `poor`.
+    pub verdict: String,
+    pub design_mm2: f64,
+    pub reference_mm2: f64,
+    pub intersection_mm2: f64,
+    /// Design material outside the reference.
+    pub extra_mm2: f64,
+    /// Reference material outside the design.
+    pub missing_mm2: f64,
+    pub alignment: Alignment,
+    /// Threshold and inversion used to binarize the reference.
+    pub threshold: f64,
+    pub invert: bool,
+    /// Size of the comparison grid in pixels and its resolution.
+    pub grid_px: [u32; 2],
+    pub px_per_mm: f64,
+    /// Cells of the N x N split of the compared area, row by row from the top-left.
+    pub cells: Vec<CellOut>,
+    /// The three worst cells, as sentences.
+    pub worst: Vec<String>,
+    pub warnings: Vec<String>,
+    /// Where the difference PNG was saved, when drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff_png_path: Option<String>,
+}
+
+fn position_name(row: usize, col: usize, n: usize) -> String {
+    if n == 3 {
+        let r = ["top", "middle", "bottom"][row];
+        let c = ["left", "center", "right"][col];
+        match (r, c) {
+            ("middle", "center") => "center".to_string(),
+            ("middle", c) => c.to_string(),
+            (r, "center") => r.to_string(),
+            (r, c) => format!("{r}-{c}"),
+        }
+    } else {
+        format!("row {} of {n}, column {} of {n}", row + 1, col + 1)
+    }
+}
+
+fn verdict_of(iou: f64) -> &'static str {
+    if iou >= 0.95 {
+        "excellent"
+    } else if iou >= 0.85 {
+        "good"
+    } else if iou >= 0.7 {
+        "fair"
+    } else {
+        "poor"
+    }
+}
+
+/// Inversa de la afín `[a b c d e f]` aplicada a `(x, y)`; `None` si no es invertible.
+fn invert_apply(t: &affine::Transform, x: f64, y: f64) -> Option<(f64, f64)> {
+    let det = t[0] * t[3] - t[1] * t[2];
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    let (dx, dy) = (x - t[4], y - t[5]);
+    Some((
+        (t[3] * dx - t[2] * dy) / det,
+        (-t[1] * dx + t[0] * dy) / det,
+    ))
+}
+
+#[tool_router(router = compare_router, vis = "pub(crate)")]
+impl TlakuServer {
+    #[tool(
+        name = "tlaku_compare_with_reference",
+        description = "How close is the design to the reference image? Draws the design (all visible vector and text \
+objects, or the ids you give; cut layers are filled with holes respected, engrave layers filled) and the reference image \
+binarized (threshold and invert as tlaku_inspect_image suggests, or yours) on one grid, aligned by the box of the shape \
+(default), by the placement of an image object, or into a reference_box_mm you give. Returns the IoU (1 = identical, 0 = \
+disjoint) with a verdict, the area of design that sticks out (extra_mm2) and of reference that is missing (missing_mm2), and \
+a 3x3 or 4x4 breakdown by region saying where it differs, in mm. diff_image: true (or save_to) also draws a difference \
+picture (red: extra, blue: missing). Reads only: nothing in the document changes. Use it after tlaku_render_view and iterate with \
+the numbers: fix the worst cell, check again. Open contours are ignored; close them first (tlaku_check_design).",
+        input_schema = schema_of::<CompareInput>(),
+        output_schema = schema_of::<CompareOutput>(),
+        annotations(
+            title = "Compare the design with a reference image",
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn compare_with_reference(
+        &self,
+        Parameters(input): Parameters<CompareInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        finish(self.compare_impl(&input))
+    }
+}
+
+impl TlakuServer {
+    fn compare_impl(&self, input: &CompareInput) -> ToolResult<CallToolResult> {
+        let n = match input.grid.unwrap_or(3) {
+            g @ (3 | 4) => g as usize,
+            g => fail!("grid must be 3 or 4 (got {g})."),
+        };
+        let ceiling = self.shared.max_render_px;
+        let max_px = input.max_px.unwrap_or(ceiling.min(DEFAULT_COMPARE_PX));
+        if !(64..=ceiling).contains(&max_px) {
+            fail!("max_px must be between 64 and {ceiling} (got {max_px}).");
+        }
+        if let Some(t) = input.threshold
+            && !(0.0..=1.0).contains(&t)
+        {
+            fail!("threshold must be between 0 and 1 (got {t}).");
+        }
+        if let Some(b) = input.reference_box_mm
+            && (b.iter().any(|v| !v.is_finite()) || b[2] <= 0.0 || b[3] <= 0.0)
+        {
+            fail!(
+                "reference_box_mm must be [x, y, width, height] in mm with width and height above 0."
+            );
+        }
+        let want_diff = input.diff_image.unwrap_or(false) || input.save_to.is_some();
+        let save_to = match &input.save_to {
+            Some(p) => Some(self.shared.allowed.resolve_write(
+                p,
+                &["png"],
+                input.overwrite.unwrap_or(false),
+            )?),
+            None => None,
+        };
+        let layers = match input.layers.unwrap_or(LayersArg::All) {
+            LayersArg::Cut => MaskLayers::Cut,
+            LayersArg::Engrave => MaskLayers::Engrave,
+            LayersArg::All => MaskLayers::All,
+        };
+
+        self.with_doc(&input.doc_id, |d| {
+            let (bytes, name) = self.image_source(
+                Some(d),
+                input.path.as_deref(),
+                input.object_id.as_deref(),
+                IMPORT_EXTS,
+            )?;
+            let only: Option<HashSet<usize>> = match &input.ids {
+                Some(ids) => Some(select(&d.doc, ids)?.into_iter().collect()),
+                None => None,
+            };
+
+            // --- Referencia binarizada ------------------------------------------------------
+            let full = decode_checked(&bytes, &name)?;
+            let (orig_w, orig_h) = (f64::from(full.width()), f64::from(full.height()));
+            let suggestion = analyze(&full);
+            let threshold = input.threshold.unwrap_or(suggestion.threshold);
+            let invert = input.invert.unwrap_or(suggestion.invert);
+            let small = downscale(&full, REFERENCE_MAX_PX);
+            let gray = from_dynamic(&small, Luma::Rec601);
+            let (rw, rh) = (gray.width, gray.height);
+            let limit = threshold as f32;
+            let ink: Vec<bool> = gray.data.iter().map(|&l| (l < limit) != invert).collect();
+            let (mut minx, mut miny, mut maxx, mut maxy) = (usize::MAX, usize::MAX, 0usize, 0usize);
+            for (i, _) in ink.iter().enumerate().filter(|(_, v)| **v) {
+                let (x, y) = (i % rw, i / rw);
+                minx = minx.min(x);
+                maxx = maxx.max(x);
+                miny = miny.min(y);
+                maxy = maxy.max(y);
+            }
+            if minx == usize::MAX {
+                fail!(
+                    "The reference has no shape at threshold {threshold}{}: nothing is darker than that. Try another threshold or invert, \
+                     or look at the image with tlaku_inspect_image.",
+                    if invert { " with invert" } else { "" }
+                );
+            }
+            // Caja de la tinta en coordenadas de imagen (0..1, v hacia abajo).
+            let (u0, u1) = (minx as f64 / rw as f64, (maxx + 1) as f64 / rw as f64);
+            let (v0, v1) = (miny as f64 / rh as f64, (maxy + 1) as f64 / rh as f64);
+
+            // --- Diseño ----------------------------------------------------------------------
+            let (cut, engrave, open_ignored) =
+                design_shapes(&d.doc, only.as_ref(), layers, 0.02);
+            let all: Vec<_> = cut.iter().chain(engrave.iter().flatten()).cloned().collect();
+            let Some(db) = tlaku_doc::bounds_of(&all) else {
+                fail!(
+                    "The design has no closed contours to compare{}. Add shapes (tlaku_apply_ops) or choose other layers.",
+                    if open_ignored > 0 {
+                        format!(" ({open_ignored} open contour(s) were ignored: close them first)")
+                    } else {
+                        String::new()
+                    }
+                );
+            };
+            let design_box = [db.min.x, db.min.y, db.max.x, db.max.y];
+            let (dw, dh) = (design_box[2] - design_box[0], design_box[3] - design_box[1]);
+
+            // --- Alineación: (u, v) de la imagen a mm del documento ---------------------------
+            let mut warnings = Vec::new();
+            let (mode, m): (&str, affine::Transform) = if let Some([x, y, w, h]) = input.reference_box_mm {
+                ("box", [w, 0.0, 0.0, -h, x, y + h])
+            } else if input.align == Some(AlignArg::Placement) {
+                let Some(id) = &input.object_id else {
+                    fail!("align placement needs object_id (an image object of the document); with a file use bbox or reference_box_mm.");
+                };
+                let Some(o) = d.doc.object(id) else {
+                    fail!("No object with id '{id}'.");
+                };
+                let ObjectKind::Image(img) = &o.kind else {
+                    fail!("Object '{id}' is not an image.");
+                };
+                let [w, h] = img.size_mm;
+                ("placement", affine::compose(&o.transform, &[w, 0.0, 0.0, -h, 0.0, h]))
+            } else {
+                let (inkw, inkh) = ((u1 - u0) * orig_w, (v1 - v0) * orig_h);
+                if dw <= 0.0 || dh <= 0.0 {
+                    fail!("The design has no area (it is a line): nothing to align by box.");
+                }
+                let s = (dw / inkw).min(dh / inkh);
+                let ratio = (dw / dh) / (inkw / inkh);
+                if !(0.92..=1.08).contains(&ratio) {
+                    warnings.push(format!(
+                        "Proportions differ: the design is {} x {} mm ({}:1) and the reference shape is {}:1; the reference was scaled uniformly \
+                         and centered, so the IoU is limited by the mismatch. Fix the proportions (check the real size) before polishing details.",
+                        r3(dw),
+                        r3(dh),
+                        r3(dw / dh),
+                        r3(inkw / inkh)
+                    ));
+                }
+                let (cx, cy) = ((design_box[0] + design_box[2]) / 2.0, (design_box[1] + design_box[3]) / 2.0);
+                let (uc, vc) = ((u0 + u1) / 2.0 * orig_w, (v0 + v1) / 2.0 * orig_h);
+                (
+                    "bbox",
+                    [orig_w * s, 0.0, 0.0, -orig_h * s, cx - uc * s, cy + vc * s],
+                )
+            };
+            if !affine::is_finite(&m) {
+                fail!("The placement is not a valid transform.");
+            }
+            // Dónde cae la caja de la tinta de la referencia.
+            let corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(|p| affine::apply(&m, p));
+            let ref_box = corners.iter().fold(
+                [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY],
+                |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+            );
+            let cmp_box = [
+                design_box[0].min(ref_box[0]),
+                design_box[1].min(ref_box[1]),
+                design_box[2].max(ref_box[2]),
+                design_box[3].max(ref_box[3]),
+            ];
+            let (cw, ch) = (cmp_box[2] - cmp_box[0], cmp_box[3] - cmp_box[1]);
+            if !(cw > 0.0 && ch > 0.0 && cw.is_finite() && ch.is_finite()) {
+                fail!("The compared area is empty or not finite.");
+            }
+
+            // --- Rejilla común -----------------------------------------------------------------
+            let ppm = f64::from(max_px) / cw.max(ch);
+            let (gw, gh) = ((cw * ppm).ceil() as usize + 2, (ch * ppm).ceil() as usize + 2);
+            let x0 = cmp_box[0] - 1.0 / ppm;
+            let y1 = cmp_box[3] + 1.0 / ppm;
+            let view = [x0, y1 - gh as f64 / ppm, x0 + gw as f64 / ppm, y1];
+            let frame = Frame {
+                width: gw,
+                height: gh,
+                view,
+                px_per_mm: ppm,
+            };
+            let design_mask = rasterize_mask(&MaskRequest {
+                doc: &d.doc,
+                only: only.as_ref(),
+                layers,
+                view,
+                width: gw as u32,
+                height: gh as u32,
+            })?;
+            let mut reference_mask = vec![false; gw * gh];
+            for iy in 0..gh {
+                for ix in 0..gw {
+                    let (x, y) = frame.center(ix, iy);
+                    let Some((u, v)) = invert_apply(&m, x, y) else {
+                        fail!("The placement has no area (a zero scale).");
+                    };
+                    if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
+                        let (px, py) = ((u * rw as f64) as usize, (v * rh as f64) as usize);
+                        reference_mask[iy * gw + ix] = ink[py.min(rh - 1) * rw + px.min(rw - 1)];
+                    }
+                }
+            }
+
+            let cmp = compare_masks(&design_mask, &reference_mask, &frame, cmp_box, n);
+            let cell_area = (cw / n as f64) * (ch / n as f64);
+            let cells: Vec<CellOut> = cmp
+                .cells
+                .iter()
+                .map(|c| {
+                    let tol = (cell_area * 0.02).max(0.5 / (ppm * ppm));
+                    let verdict = match (c.extra_mm2 > tol, c.missing_mm2 > tol) {
+                        (false, false) => "ok",
+                        (true, false) => "extra material",
+                        (false, true) => "missing material",
+                        (true, true) => "shifted or reshaped",
+                    };
+                    CellOut {
+                        row: c.row,
+                        col: c.col,
+                        position: position_name(c.row, c.col, n),
+                        bbox_mm: c.bbox_mm.map(r3),
+                        iou: c.iou.map(|v| (v * 1000.0).round() / 1000.0),
+                        design_mm2: r3(c.design_mm2),
+                        reference_mm2: r3(c.reference_mm2),
+                        extra_mm2: r3(c.extra_mm2),
+                        missing_mm2: r3(c.missing_mm2),
+                        verdict: verdict.to_string(),
+                    }
+                })
+                .collect();
+            let mut order: Vec<&CellOut> = cells.iter().filter(|c| c.verdict != "ok").collect();
+            order.sort_by(|a, b| {
+                (b.extra_mm2 + b.missing_mm2)
+                    .partial_cmp(&(a.extra_mm2 + a.missing_mm2))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let worst: Vec<String> = order
+                .iter()
+                .take(3)
+                .map(|c| {
+                    format!(
+                        "{} [{}, {}, {}, {}] mm: {} (extra {} mm2, missing {} mm2)",
+                        c.position, c.bbox_mm[0], c.bbox_mm[1], c.bbox_mm[2], c.bbox_mm[3], c.verdict, c.extra_mm2, c.missing_mm2
+                    )
+                })
+                .collect();
+
+            if open_ignored > 0 {
+                warnings.push(format!(
+                    "{open_ignored} open contour(s) were ignored (only closed shapes count as material)."
+                ));
+            }
+            if cmp.design_mm2 <= 0.0 {
+                warnings.push("The design covers no area on the grid (shapes thinner than a pixel?).".to_string());
+            }
+
+            // --- Imagen de diferencias ----------------------------------------------------------
+            let mut diff_path = None;
+            let mut diff_bytes = None;
+            if want_diff {
+                let png = diff_png(&design_mask, &reference_mask, &frame, cmp_box, n)?;
+                let p = match save_to {
+                    Some(p) => p,
+                    None => {
+                        std::fs::create_dir_all(&self.shared.render_dir).map_err(|e| {
+                            ToolError::new(format!("Cannot create the temporary render folder: {e}"))
+                        })?;
+                        let p = self.shared.render_dir.join(format!(
+                            "compare-{}-r{}-{}.png",
+                            d.id,
+                            d.revision,
+                            next_counter()
+                        ));
+                        prune(&self.shared.render_dir);
+                        p
+                    }
+                };
+                write_atomic(&p, &png)?;
+                diff_path = Some(p);
+                diff_bytes = Some(png);
+            }
+
+            let iou = (cmp.iou * 10000.0).round() / 10000.0;
+            let out = CompareOutput {
+                doc_id: d.id.clone(),
+                revision: d.revision,
+                iou,
+                verdict: verdict_of(cmp.iou).to_string(),
+                design_mm2: r3(cmp.design_mm2),
+                reference_mm2: r3(cmp.reference_mm2),
+                intersection_mm2: r3(cmp.intersection_mm2),
+                extra_mm2: r3(cmp.extra_mm2),
+                missing_mm2: r3(cmp.missing_mm2),
+                alignment: Alignment {
+                    mode: mode.to_string(),
+                    reference_box_mm: ref_box.map(r3),
+                    design_box_mm: design_box.map(r3),
+                    mm_per_reference_px: r3((ref_box[2] - ref_box[0]) / ((u1 - u0) * orig_w)),
+                },
+                threshold: (threshold * 1000.0).round() / 1000.0,
+                invert,
+                grid_px: [gw as u32, gh as u32],
+                px_per_mm: r3(ppm),
+                cells,
+                worst,
+                warnings,
+                diff_png_path: diff_path.as_ref().map(|p| p.display().to_string()),
+            };
+            let mut text = format!(
+                "{} rev {}: IoU {} ({}). Design {} mm2, reference {} mm2, overlap {} mm2; {} mm2 of design sticks out, {} mm2 of reference is missing. \
+Aligned by {}; reference threshold {}{}.",
+                out.doc_id,
+                out.revision,
+                out.iou,
+                out.verdict,
+                out.design_mm2,
+                out.reference_mm2,
+                out.intersection_mm2,
+                out.extra_mm2,
+                out.missing_mm2,
+                out.alignment.mode,
+                out.threshold,
+                if out.invert { " (inverted)" } else { "" }
+            );
+            if out.worst.is_empty() {
+                text.push_str(" Every region matches.");
+            } else {
+                text.push_str(" Worst regions: ");
+                text.push_str(&out.worst.join("; "));
+                text.push('.');
+            }
+            for w in &out.warnings {
+                text.push_str(&format!(" Note: {w}"));
+            }
+            let mut result = reply(text, &out)?;
+            if let (Some(png), Some(p)) = (diff_bytes, diff_path) {
+                result.content.push(ContentBlock::image(
+                    base64::engine::general_purpose::STANDARD.encode(&png),
+                    "image/png",
+                ));
+                result.content.push(ContentBlock::resource_link(
+                    Resource::new(
+                        file_uri(&p),
+                        p.file_name().map_or_else(
+                            || "compare.png".to_string(),
+                            |n| n.to_string_lossy().into_owned(),
+                        ),
+                    )
+                    .with_mime_type("image/png")
+                    .with_size(png.len() as u64),
+                ));
+            }
+            Ok(result)
+        })
+    }
+}

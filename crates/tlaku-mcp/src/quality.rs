@@ -3,9 +3,14 @@
 //! autointersecciones.
 //!
 //! Solo lee el documento. Cada aviso trae una sugerencia de arreglo en texto y, cuando existe,
-//! una operación de `tlaku_apply_ops` lista para usar (`fix_op`). El ancho mínimo real de una pieza
-//! (hacerla desaparecer con un offset negativo) todavía no existe: aquí se usa la caja de cada
-//! contorno, y la respuesta lo dice en `limitations`.
+//! una operación de `tlaku_apply_ops` lista para usar (`fix_op`).
+//!
+//! **Ancho mínimo real:** además de la caja de cada contorno (agujeros y piezas pequeñas), se
+//! buscan los cuellos y tiras angostas con una apertura morfológica: se encoge la pieza `r` mm
+//! (offset negativo), se vuelve a inflar `r` y lo que no regresó es más angosto que `2 r`
+//! (`narrow_spots`). Para no confundir las esquinas con cuellos, el resto se encoge un poco más y
+//! solo cuenta lo que sobrevive (las esquinas rectas dejan restos de radio 0,17 r). Se repite con
+//! `r` a la mitad para cazar también los cuellos mucho más finos.
 
 use crate::describe::{bbox_of, layer_name, r3};
 use schemars::JsonSchema;
@@ -30,6 +35,12 @@ const MAX_DEDUPE_POINTS: usize = 150_000;
 const MAX_NESTING_PATHS: usize = 4_000;
 const MAX_CROSSING_SEGMENTS: usize = 800;
 const MAX_CROSSING_PAIRS: u64 = 30_000_000;
+/// Radio más chico (mm) con que se busca un cuello: por debajo ya no es cortable.
+const NECK_MIN_RADIUS_MM: f64 = 0.05;
+/// Puntos de una capa por encima de los cuales no se mide el ancho (cada paso hace varios offsets).
+const MAX_NECK_POINTS: usize = 40_000;
+/// Cuellos que se citan en el mensaje de un objeto.
+const NECK_LISTED: usize = 3;
 /// Avisos que se devuelven como máximo (los conteos son de todos).
 pub const MAX_ISSUES: usize = 100;
 
@@ -62,7 +73,7 @@ pub struct FixOp {
 pub struct Issue {
     pub severity: Severity,
     /// Stable code: `open_contour`, `duplicate`, `shared_edge`, `island`, `outside_bed`, `too_small`,
-    /// `tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.
+    /// `narrow_neck`, `tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.
     pub code: String,
     pub message: String,
     /// Objects involved.
@@ -87,6 +98,9 @@ pub struct CheckParams<'a> {
     pub bed_mm: [f64; 2],
     pub material_thickness_mm: Option<f64>,
     pub kerf_mm: Option<f64>,
+    /// Ancho mínimo (mm) que debe tener cualquier parte de una pieza de corte. Por omisión, el
+    /// grosor del material, o el doble del kerf si solo hay kerf.
+    pub min_width_mm: Option<f64>,
 }
 
 pub struct Report {
@@ -162,6 +176,103 @@ fn self_crossings(poly: &Polyline) -> (usize, Option<Point>) {
         }
     }
     (count, first)
+}
+
+/// Un tramo más angosto que el mínimo: dónde y qué tan ancho (aprox.).
+#[derive(Debug, Clone, Copy)]
+pub struct NarrowSpot {
+    pub at: Point,
+    pub width_mm: f64,
+}
+
+fn signed_area(p: &Polyline) -> f64 {
+    let n = p.points.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (p.points[i], p.points[(i + 1) % n]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum::<f64>()
+        / 2.0
+}
+
+/// Radio del mayor círculo que cabe dentro de `outer` (aprox., por búsqueda binaria sobre el
+/// offset negativo), con tope en `limit`.
+fn inscribed_radius(outer: &Polyline, limit: f64, tol: f64) -> f64 {
+    let region = std::slice::from_ref(outer);
+    let (mut lo, mut hi) = (0.0_f64, limit);
+    for _ in 0..9 {
+        let mid = (lo + hi) / 2.0;
+        if tlaku_geom::offset(region, -mid, tlaku_geom::Join::Round, tol).is_empty() {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    lo
+}
+
+/// Cuellos, tiras y puntas más angostas que `min_width` mm en la región que forman `polys`
+/// (contornos cerrados con huecos por la regla par-impar). Ver el encabezado del archivo.
+pub fn narrow_spots(polys: &[Polyline], min_width: f64) -> Vec<NarrowSpot> {
+    let mut found: Vec<NarrowSpot> = Vec::new();
+    // Un pelo menos que la mitad: una pieza de justo el mínimo no debe avisar.
+    let mut r = 0.97 * min_width / 2.0;
+    while r >= NECK_MIN_RADIUS_MM {
+        let tol = (r / 20.0).clamp(0.002, 0.01);
+        let eroded = tlaku_geom::offset(polys, -r, tlaku_geom::Join::Round, tol);
+        let opened = tlaku_geom::offset(&eroded, r, tlaku_geom::Join::Round, tol);
+        let residue = tlaku_geom::boolean(polys, &opened, tlaku_geom::BoolOp::Difference);
+        // Las esquinas dejan restos de radio inscrito <= 0,17 r; lo angosto de verdad, más.
+        let eps = 0.4 * r;
+        let core = tlaku_geom::offset(&residue, -eps, tlaku_geom::Join::Round, tol);
+        for outer in core.iter().filter(|c| c.closed && signed_area(c) > 0.0) {
+            let Some(b) = box_of(&outer.points) else {
+                continue;
+            };
+            let at = Point::new((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+            let rho = inscribed_radius(outer, 2.0 * r, tol);
+            let width = 2.0 * (eps + rho);
+            match found
+                .iter_mut()
+                .find(|f| f.at.dist(at) < min_width.max(2.0 * r))
+            {
+                // El mismo cuello visto a otra escala: se queda la medida más fina.
+                Some(f) => {
+                    if width < f.width_mm {
+                        *f = NarrowSpot {
+                            at,
+                            width_mm: width,
+                        };
+                    }
+                }
+                None => found.push(NarrowSpot {
+                    at,
+                    width_mm: width,
+                }),
+            }
+        }
+        r /= 2.0;
+    }
+    found
+}
+
+fn point_in_object(polys: &[&Polyline], p: Point) -> bool {
+    // Par-impar sobre todos los contornos cerrados del objeto.
+    let mut inside = false;
+    for poly in polys {
+        let pts = &poly.points;
+        let n = pts.len();
+        let mut j = n - 1;
+        for i in 0..n {
+            let (a, b) = (pts[i], pts[j]);
+            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+                inside = !inside;
+            }
+            j = i;
+        }
+    }
+    inside
 }
 
 fn ids_of(doc: &Document, objs: &[usize]) -> Vec<String> {
@@ -321,6 +432,7 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
         });
     }
 
+    let mut neck_skipped = false;
     // --- por capa: abiertos, duplicados, islas y tamaños --------------------------------------
     for (key, pieces) in &pieces_by_layer {
         let color = layer_of(key);
@@ -549,6 +661,7 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
         let thick = p
             .material_thickness_mm
             .filter(|t| t.is_finite() && *t > 0.0);
+        let mut small_objs: HashSet<usize> = HashSet::new();
         if thick.is_some() || kerf > 0.0 {
             let mut small: BTreeMap<usize, Vec<(f64, bool, bool)>> = BTreeMap::new(); // (size, hole, vanishes)
             for (i, pc) in closed.iter().enumerate() {
@@ -569,6 +682,7 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                 }
             }
             for (obj, list) in small {
+                small_objs.insert(obj);
                 let o = &doc.objects[obj];
                 let vanish = list.iter().any(|x| x.2);
                 let pieces_n = list.iter().filter(|x| !x.1).count();
@@ -604,6 +718,103 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                     fix_op: None,
                 });
             }
+        }
+
+        // Cuellos y tiras angostas: el ancho real, no la caja.
+        let min_width = p
+            .min_width_mm
+            .filter(|w| w.is_finite() && *w > 0.0)
+            .or(thick)
+            .or((kerf > 0.0).then_some(2.0 * kerf));
+        if let Some(min_width) = min_width {
+            let total_points: usize = polys.iter().map(|q| q.points.len()).sum();
+            if total_points > MAX_NECK_POINTS {
+                limitations.push(format!(
+                    "Layer '{lname}' has {total_points} points: the narrow-neck check was skipped (limit {MAX_NECK_POINTS})."
+                ));
+            } else {
+                // Lo que queda tras el corte mide `ancho - kerf`.
+                let spots = narrow_spots(&polys, min_width + kerf);
+                let mut per_obj: BTreeMap<usize, Vec<NarrowSpot>> = BTreeMap::new();
+                for sp in spots {
+                    // Dueño del tramo: el objeto más chico (por caja) que contiene el punto.
+                    let mut owner: Option<(usize, f64)> = None;
+                    for obj in closed
+                        .iter()
+                        .map(|pc| pc.obj)
+                        .collect::<std::collections::BTreeSet<_>>()
+                    {
+                        let mine: Vec<&Polyline> = closed
+                            .iter()
+                            .filter(|pc| pc.obj == obj)
+                            .map(|pc| &pc.poly)
+                            .collect();
+                        if !point_in_object(&mine, sp.at) {
+                            continue;
+                        }
+                        let area = doc.objects[obj]
+                            .bounds()
+                            .map_or(f64::INFINITY, |b| (b.max.x - b.min.x) * (b.max.y - b.min.y));
+                        if owner.is_none_or(|(_, a)| area < a) {
+                            owner = Some((obj, area));
+                        }
+                    }
+                    if let Some((obj, _)) = owner
+                        && !small_objs.contains(&obj)
+                    {
+                        per_obj.entry(obj).or_default().push(sp);
+                    }
+                }
+                for (obj, mut list) in per_obj {
+                    list.sort_by(|a, b| a.width_mm.total_cmp(&b.width_mm));
+                    let o = &doc.objects[obj];
+                    let narrowest = list[0];
+                    let vanish = kerf > 0.0 && narrowest.width_mm <= kerf;
+                    let others: Vec<String> = list
+                        .iter()
+                        .skip(1)
+                        .take(NECK_LISTED - 1)
+                        .map(|s| {
+                            format!("~{} mm at [{}, {}]", r3(s.width_mm), r3(s.at.x), r3(s.at.y))
+                        })
+                        .collect();
+                    issues.push(Issue {
+                        severity: if vanish { Severity::Error } else { Severity::Warning },
+                        code: "narrow_neck".into(),
+                        message: format!(
+                            "Object '{}' has {} spot(s) in layer '{lname}' narrower than {} mm{}: the narrowest is about {} mm at [{}, {}] mm{}{}. Thin necks and strips break, burn through or snap after cutting.",
+                            o.id,
+                            list.len(),
+                            r3(min_width),
+                            if kerf > 0.0 {
+                                format!(" (counting the {} mm kerf)", r3(kerf))
+                            } else {
+                                String::new()
+                            },
+                            r3(narrowest.width_mm),
+                            r3(narrowest.at.x),
+                            r3(narrowest.at.y),
+                            if others.is_empty() {
+                                String::new()
+                            } else {
+                                format!("; also {}", others.join(", "))
+                            },
+                            if vanish { "; it is narrower than the kerf and disappears when cut" } else { "" }
+                        ),
+                        objects: vec![o.id.clone()],
+                        layer: Some(lname.clone()),
+                        location_mm: Some([r3(narrowest.at.x), r3(narrowest.at.y)]),
+                        fix: Some(format!(
+                            "Widen the narrow part to at least {} mm (redraw it thicker, or grow the whole shape with the offset op), \
+                             round the notch that creates it, or accept the risk. Pass a smaller min_width_mm if a thin part is intended.",
+                            r3(min_width)
+                        )),
+                        fix_op: None,
+                    });
+                }
+            }
+        } else {
+            neck_skipped = true;
         }
     }
 
@@ -705,8 +916,14 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             "Self-intersection was not checked on contours with more than {MAX_CROSSING_SEGMENTS} segments (or past the work budget)."
         ));
     }
+    if neck_skipped {
+        limitations.push(
+            "The narrow-neck check (true minimum width of each piece) did not run: pass min_width_mm, material_thickness_mm or kerf_mm."
+                .into(),
+        );
+    }
     limitations.push(
-        "Minimum size uses each contour's bounding box, not its true narrowest width: thin diagonal strips and narrow necks are not detected. Text objects are not checked for self-intersections (single-line fonts cross themselves on purpose)."
+        "Pieces and holes are also checked against their bounding box. Narrow necks are found down to about 0.1 mm and sharp tips (under 50 degrees) count as narrow. Text objects are not checked for self-intersections (single-line fonts cross themselves on purpose)."
             .into(),
     );
 

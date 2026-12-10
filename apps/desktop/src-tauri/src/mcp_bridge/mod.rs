@@ -5,7 +5,8 @@
 //! carpeta de datos con el socket y un token nuevo en cada arranque. El cliente MCP lo lee, conecta,
 //! se identifica con `hello` y desde ahí puede **ver y editar el diseño abierto**: leer el
 //! documento de una pestaña, reemplazarlo (una sola entrada de historial «Agente: …», así un
-//! deshacer quita el lote entero), abrir un archivo en pestaña nueva y traer la ventana al frente.
+//! deshacer quita el lote entero), proponerlo (la interfaz lo muestra con Aplicar / Descartar y
+//! la respuesta llega cuando el usuario decide), abrir un archivo en pestaña nueva y traer la ventana al frente.
 //! Protocolo completo: `docs/app-api/mcp-puente.md`.
 //!
 //! # Seguridad
@@ -53,6 +54,9 @@ pub const EVENT_REQUEST: &str = "mcp://request";
 pub const UI_TIMEOUT: Duration = Duration::from_secs(10);
 /// `open_path` puede importar archivos grandes.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(60);
+/// Margen que se suma a la espera de una propuesta: la interfaz caduca la suya a los `timeout_s`
+/// exactos y contesta `expired`; este plazo solo cubre una interfaz que no responde.
+pub const PROPOSE_GRACE: Duration = Duration::from_secs(15);
 
 // ---------------------------------------------------------------------------
 // Peticiones en vuelo hacia la interfaz
@@ -110,10 +114,27 @@ pub struct AppBackend<L: UiLink> {
     pub pending: Arc<Pending>,
     pub timeout: Duration,
     pub open_timeout: Duration,
+    /// Cuánto vale un «segundo» de `timeout_s` en una propuesta (1 s de verdad; las pruebas lo acortan).
+    pub propose_second: Duration,
+    pub propose_grace: Duration,
 }
 
 impl<L: UiLink> AppBackend<L> {
     fn forward(&self, method: Method, params: Value) -> Result<Value, BridgeError> {
+        let wait = if method == Method::OpenPath {
+            self.open_timeout
+        } else {
+            self.timeout
+        };
+        self.forward_wait(method, params, wait)
+    }
+
+    fn forward_wait(
+        &self,
+        method: Method,
+        params: Value,
+        wait: Duration,
+    ) -> Result<Value, BridgeError> {
         let (req, rx) = self.pending.register();
         if let Err(e) = self.link.send(req, method.name(), &params) {
             self.pending.cancel(req);
@@ -122,11 +143,6 @@ impl<L: UiLink> AppBackend<L> {
                 format!("could not reach the Tlaku window: {e}"),
             ));
         }
-        let wait = if method == Method::OpenPath {
-            self.open_timeout
-        } else {
-            self.timeout
-        };
         match rx.recv_timeout(wait) {
             Ok(reply) => reply.into_result(),
             Err(_) => {
@@ -155,6 +171,22 @@ impl<L: UiLink> Backend for AppBackend<L> {
                 let doc = protocol::normalize_document(&params["document"])?;
                 params["document"] = doc;
                 self.forward(method, params)
+            }
+            Method::ProposeDocument => {
+                // Igual que `apply_document`, pero la respuesta llega cuando el usuario decide: este
+                // hilo es el de la conexión (no el de la interfaz ni el de otras ventanas), así que
+                // esperar aquí no bloquea la app; la interfaz caduca la propuesta a los `timeout_s`.
+                let mut params = params;
+                let doc = protocol::normalize_document(&params["document"])?;
+                params["document"] = doc;
+                let secs = params["timeout_s"]
+                    .as_u64()
+                    .unwrap_or(protocol::PROPOSE_DEFAULT_S);
+                let wait = self
+                    .propose_second
+                    .saturating_mul(u32::try_from(secs).unwrap_or(u32::MAX))
+                    .saturating_add(self.propose_grace);
+                self.forward_wait(method, params, wait)
             }
             Method::Status | Method::GetDocument | Method::OpenPath => self.forward(method, params),
         }
@@ -263,6 +295,8 @@ fn start(app: &AppHandle, pending: &Arc<Pending>) -> Result<BridgeServer, String
         pending: Arc::clone(pending),
         timeout: UI_TIMEOUT,
         open_timeout: OPEN_TIMEOUT,
+        propose_second: Duration::from_secs(1),
+        propose_grace: PROPOSE_GRACE,
     };
     BridgeServer::start(
         ServerConfig {

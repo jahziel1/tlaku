@@ -20,7 +20,9 @@
 //! - `paths.rs`: carpetas permitidas. `project.rs`: leer y escribir `.tlaku`.
 //! - `render.rs`: la vista PNG y el calco sobre el original. `describe.rs`: cajas, nodos y capas
 //!   para el agente.
-//! - `quality.rs`: `tlaku_check_design`. `measure.rs`: `tlaku_measure`.
+//! - `quality.rs`: `tlaku_check_design` (con el ancho mínimo real). `measure.rs`: `tlaku_measure`.
+//! - `inspect.rs` y `compare.rs`: el análisis de imagen y la comparación de máscaras detrás de
+//!   `tlaku_inspect_image` y `tlaku_compare_with_reference`.
 //! - `bridge.rs`: cliente del puente con la app abierta (modo en vivo, protocolo v1). `live.rs`:
 //!   documentos vinculados a una pestaña de la app y cómo se confirman los cambios allí.
 //!
@@ -29,9 +31,11 @@
 
 mod args;
 mod bridge;
+mod compare;
 mod config;
 mod describe;
 mod error;
+mod inspect;
 mod layers;
 mod live;
 mod measure;

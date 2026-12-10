@@ -31,6 +31,8 @@ pub struct LinkedInfo {
     /// Revision of the tab in the app after the last exchange (not the same number as the
     /// document's own `revision`).
     pub app_revision: u64,
+    /// Proposal mode: your edits stay local until tlaku_propose_in_app (the user approves them).
+    pub proposal_mode: bool,
 }
 
 impl LinkedInfo {
@@ -39,6 +41,7 @@ impl LinkedInfo {
             tab_id: tab_text(&l.tab_id),
             tab_name: l.tab_name.clone(),
             app_revision: l.app_revision,
+            proposal_mode: l.propose,
         }
     }
 }
@@ -123,6 +126,38 @@ pub struct OpenInAppOutput {
     pub note: Option<String>,
 }
 
+// ---------------------------------------------------------------------------------------------
+// propose_in_app
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProposeInput {
+    /// Document opened with tlaku_open_document (app: true, propose: true).
+    pub doc_id: String,
+    /// Short description of the change, shown to the user and in the app's history ("Agent: ...").
+    /// Default: the label of your last batch.
+    pub label: Option<String>,
+    /// Seconds to wait for the user's decision, 5 to 600 (default 120). After that the proposal
+    /// expires and nothing changes.
+    pub wait_s: Option<u64>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ProposeOutput {
+    pub doc_id: String,
+    /// `applied` (the app now has this design), `discarded` (the user said no) or `expired`
+    /// (no decision in time, or the user changed the design meanwhile). In the last two cases
+    /// the local copy was reset to the app's current design.
+    pub decision: String,
+    /// Revision of the local document after this.
+    pub revision: u64,
+    /// Revision of the tab in the app after this.
+    pub app_revision: u64,
+    /// What happened and what to do next.
+    pub note: String,
+}
+
 #[tool_router(router = live_router, vis = "pub(crate)")]
 impl TlakuServer {
     #[tool(
@@ -199,6 +234,51 @@ when the app is closed: live is false and note says what to do.",
                     format!("Not live. {}", out.note.as_deref().unwrap_or_default())
                 };
                 reply(summary, &out)
+            }
+            .await,
+        )
+    }
+
+    #[tool(
+        name = "tlaku_propose_in_app",
+        description = "Proposal mode: send your local design to the Tlaku app for the user to approve. Use it on a document opened with \
+tlaku_open_document (app: true, propose: true): your edits stay in your copy until now. The app comes to the front and shows the \
+current design next to yours (new or changed shapes highlighted) with Apply and Discard buttons, and this call WAITS for the \
+decision (up to wait_s seconds, default 120, max 600; it blocks the connection with the app meanwhile, so do not call other app \
+tools at the same time). Returns decision: applied (the app has your design as one undoable step), discarded (the user said no: \
+your copy is reset to the app's design; ask what they want) or expired (no answer in time, or the user changed the design \
+meanwhile: copy reset too). A discarded or expired proposal changes nothing in the app. Nothing here touches the machine. Fails \
+if the app is closed, the live connection is off, the tab is busy with a running job, or there is nothing to propose.",
+        input_schema = schema_of::<ProposeInput>(),
+        output_schema = schema_of::<ProposeOutput>(),
+        annotations(
+            title = "Propose the design to the user in the Tlaku app",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn propose_in_app(
+        &self,
+        Parameters(input): Parameters<ProposeInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        finish(
+            async {
+                let p = self
+                    .propose_in_app_impl(&input.doc_id, input.label.as_deref(), input.wait_s)
+                    .await?;
+                let summary = format!("Proposal {}. {}", p.decision, p.note);
+                reply(
+                    summary,
+                    &ProposeOutput {
+                        doc_id: input.doc_id.clone(),
+                        decision: p.decision.to_string(),
+                        revision: p.revision,
+                        app_revision: p.app_revision,
+                        note: p.note,
+                    },
+                )
             }
             .await,
         )

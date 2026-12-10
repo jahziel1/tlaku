@@ -6053,6 +6053,7 @@ dependencies = [
  "tlaku-i18n",
  "tlaku-parts",
  "tlaku-pipeline",
+ "tlaku-raster",
  "tlaku-text",
  "tlaku-trace",
  "tokio",

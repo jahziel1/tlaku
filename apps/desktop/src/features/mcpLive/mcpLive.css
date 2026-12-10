@@ -1,0 +1,59 @@
+/* ---- ventana de una propuesta del agente (modo propuesta del MCP en vivo) ------------------- */
+
+.modal__card.mcp-prop {
+  width: min(960px, 100%);
+  max-height: min(760px, calc(100dvh - 2 * var(--s-6)));
+}
+.mcp-prop__head {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.mcp-prop__from {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-prop__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.mcp-prop__panes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--s-4);
+}
+.mcp-prop__pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  min-width: 0;
+}
+.mcp-prop__pane figcaption {
+  font-weight: 600;
+}
+.mcp-prop__canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 7 / 5;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.mcp-prop__summary {
+  margin: 0;
+  font-weight: 560;
+}
+.mcp-prop__foot {
+  justify-content: flex-end;
+  gap: var(--s-4);
+}
+/* Botones grandes: es la decisión de la ventana. */
+.mcp-prop__btn {
+  min-width: 140px;
+  height: calc(var(--control-h) * 1.35);
+}
