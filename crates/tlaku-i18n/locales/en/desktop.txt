@@ -400,6 +400,18 @@ desktop.design_remote.bad_json = The message is not valid JSON.
 desktop.design_remote.bad_id = Every message needs a numeric or text "id".
 desktop.design_remote.missing_cmd = The "cmd" field is missing.
 desktop.design_remote.too_many = Too many commands are running; wait for them to finish.
+desktop.design_remote.sync.bad_tab = The tab id is not valid.
+desktop.design_remote.sync.not_loaded = Load the document first (get_document): the tablet can only change the tab it loaded.
+desktop.design_remote.sync.bad_revision = "base_revision" is missing (an unsigned integer).
+desktop.design_remote.sync.missing_document = "document" is missing (an object with the design).
+desktop.design_remote.sync.bad_label = "label" is missing (a text).
+desktop.design_remote.sync.invalid = The document is not a valid design: {err}
+desktop.design_remote.sync.paths_rejected = The tablet cannot bring in file paths from the disk ({field}). Files are only linked from the computer.
+desktop.design_remote.sync.not_answered = The Tlaku window on the computer did not answer in time.
+desktop.design_remote.sync.unreachable = Could not reach the Tlaku window on the computer: {err}
+desktop.design_remote.trace.bad_data = The image did not arrive properly: the data is not valid base64.
+desktop.design_remote.trace.too_big = The image is too large ({size} MiB): the maximum from the tablet is {max} MiB.
+desktop.design_remote.trace.bad_format = Only PNG or JPEG images can be traced.
 desktop.lhymicro.profile_changed = The machine profile changed (board, bed, origin or max speed) since you connected. Disconnect and reconnect to apply it.
 # --- fin resto de src-tauri ---
 

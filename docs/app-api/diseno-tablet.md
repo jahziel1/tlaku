@@ -1,4 +1,4 @@
-# Diseñar desde una tablet (fase T2a)
+# Diseñar desde una tablet (fases T2a y T2b-1)
 
 Servidor HTTP + WebSocket opcional que sirve la interfaz a una tablet por la red local y deja que
 llame a los comandos de **edición** (nunca a los de máquina ni a los de archivos). Diseño completo,
@@ -20,6 +20,8 @@ Los llama el diálogo Ayuda > «Diseñar desde una tablet…». **No están en l
 | `design_remote_configure` | `config: {enabled, ip}` | `DesignRemoteStatus` (enciende, apaga o mueve a otra IP; apagar o mover borra todas las sesiones) |
 | `design_remote_new_code` | — | `DesignRemoteStatus` con un código nuevo (el anterior deja de valer) |
 | `design_remote_kick` | `id` | `DesignRemoteStatus` (expulsa una tablet y libera su candado) |
+| `design_remote_reply` | `req: number`, `reply: {result?, error?: {code, message, data?}}` | — (la ventana principal contesta una petición de documento de la tablet; ver abajo) |
+| `design_remote_document_changed` | `tab_id: string`, `revision: number` | `boolean` (hay una tablet escuchando esa pestaña; `false` = no hace falta avisar más) |
 
 `DesignRemoteStatus` (`api.ts`): `running`, `port`, `ip`, `url` (sin código), `pair_url` (con
 `#pair=<código>`, la del QR; `null` si el código ya se usó o caducó), `qr_svg`, `code_expires_in_s`,
@@ -46,8 +48,44 @@ del diseño.
 
 Comandos permitidos (lista cerrada; el resto responde `forbidden`): `freehand_fit`, `geometry_op`,
 `shape_op`, `warp_objects`, `hull_outline`, `tangent_circles`, `text_outline`, `font_capabilities`,
-`list_fonts`, `generate_code`, `list_generators`, `generate_part`, `review_design`. Sus argumentos y
-resultados son los de [edicion.md](edicion.md).
+`list_fonts`, `generate_code`, `list_generators`, `generate_part`, `review_design` y
+`trace_image_bytes`. Sus argumentos y resultados son los de [edicion.md](edicion.md).
+
+### Idioma de los errores
+
+Tras el `hello` del servidor, la tablet puede mandar `{"event":"hello","lang":"es"|"en"}` (sin `id`,
+sin respuesta). Desde ahí los errores de esa conexión salen en ese idioma. Un idioma que no se conoce
+se ignora. Los cálculos que corren en otros hilos (salvo `trace_image_bytes`) contestan en el de la PC.
+
+### Mensajes del documento (T2b-1)
+
+No son comandos de Tauri ni están en la lista blanca (`dispatch` los rechaza como `forbidden`): los
+atiende `design_remote/docsync.rs`, que reenvía la petición a la ventana principal por el evento
+`design://request` `{req, method: "get_document" | "tablet_apply_document", params}`; la ventana
+contesta con `design_remote_reply`. Sin respuesta en 10 s: `internal`.
+
+| Mensaje | Argumentos | Resultado |
+|---|---|---|
+| `get_document` | `{tab_id?}` (sin él, la pestaña activa de la PC) | `{tab_id, name, revision, document, device: {id, name, bed, origin}}`. Sin ninguna ruta del disco. La pestaña queda ligada a la conexión |
+| `apply_document` | `{tab_id, base_revision, document, label?}` | `{revision}`. Una sola entrada de historial «Tablet: {label}» (es) / «From tablet: {label}» (en) |
+
+Errores: `bad_request` (argumentos mal formados o no es la pestaña ligada), `not_found` (pestaña
+cerrada), `conflict` (`error.data.current_revision`), `job_running` (la pestaña es el origen de un
+trabajo), `invalid` (documento que no es un diseño, o con una ruta del disco: el servidor rechaza
+cualquier ruta no vacía y la ventana rechaza imágenes nuevas), `internal` (la ventana no contestó).
+El servidor quita estas rutas de `get_document`: `path` de la pestaña, `kind.source_path`,
+`kind.variable.source`, `variable_text.csv_path` y `variable_text.sources[].path`; la ventana las
+devuelve al aplicar (por id de objeto y nombre de fuente).
+
+Evento servidor a cliente: `{"event":"document","tab_id","revision"}` cuando la PC cambia la pestaña
+ligada (no cuando la cambia la propia tablet). La ventana avisa con `design_remote_document_changed`.
+
+### `trace_image_bytes`
+
+`{ data: string (base64), settings: TraceSettings, size_mm: [number, number] }` → `{ paths, warnings }`
+(como `trace_image`, [edicion.md](edicion.md)). Solo PNG o JPEG (por la firma, no por el nombre), hasta
+12 MiB decodificados y dentro de los límites de píxeles de `tlaku-trace`; se calcula en memoria, sin
+escribir nada. Errores `bad_args` (argumentos mal formados) o `failed` (base64 inválido, formato o tamaño no permitidos, con el mensaje en el idioma de la tablet).
 
 ## Interfaz
 

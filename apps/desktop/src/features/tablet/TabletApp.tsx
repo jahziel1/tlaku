@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { getTabletTransport, type LinkState } from '@/api/remote';
 import { detectLanguage, setLanguage, t } from '@/i18n';
 import { bootTablet } from './boot';
+import { TabletEditor } from './TabletEditor';
+import { useTabletSync } from './sync';
 import './tablet.css';
 
 export interface TabletAppViewProps {
@@ -50,11 +52,22 @@ export function TabletAppView({ link, pairError, onRetry }: TabletAppViewProps) 
 }
 
 /**
- * La interfaz cuando la página la abre una tablet (`getApiKind() === 'remote'`). En la fase T2a solo
- * empareja, abre el canal y dice cómo va; el editor táctil llega con la fase T2b.
+ * ¿Se ve el editor? Con el canal abierto, sí. Si se cae la red (`lost`) y ya había un documento cargado
+ * también: el editor sigue a la vista mientras reconecta y no se pierde lo que se estaba dibujando.
+ * Cualquier otro cierre (no emparejada, otra tablet edita, expulsada) vuelve a la página de estado.
+ */
+export function showsEditor(link: LinkState, loaded: boolean): boolean {
+  return link.kind === 'open' || (loaded && (link.kind === 'connecting' || (link.kind === 'closed' && link.reason === 'lost')));
+}
+
+/**
+ * La interfaz cuando la página la abre una tablet (`getApiKind() === 'remote'`): empareja, abre el canal
+ * y, con el canal abierto, muestra el editor con el documento de la computadora (`TabletEditor`). La
+ * interfaz táctil propia llega con la fase T2b-2.
  */
 export function TabletApp() {
   const [link, setLink] = useState<LinkState>(() => getTabletTransport().state);
+  const loaded = useTabletSync((s) => s.tabId !== null);
   const [pairError, setPairError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,5 +88,6 @@ export function TabletApp() {
     void bootTablet().then((r) => setPairError(r.pairError));
   };
 
+  if (!pairError && showsEditor(link, loaded)) return <TabletEditor />;
   return <TabletAppView link={link} pairError={pairError} onRetry={retry} />;
 }

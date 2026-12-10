@@ -5,7 +5,11 @@ Complementa la sección 2 de [plan-mcp-y-tablet.md](plan-mcp-y-tablet.md). T2 se
 - **T2a (hecho):** servir la interfaz, transporte WebSocket con lista blanca, emparejamiento,
   candado de editor y el diálogo de la computadora. Código en `apps/desktop/src-tauri/src/design_remote/`
   y `apps/desktop/src/api/remote.ts`.
-- **T2b (pendiente):** sincronizar el documento (sección 8), la interfaz táctil y el manual.
+- **T2b-1 (hecho):** sincronizar el documento (sección 8), calco por bytes, idioma en el `hello` y el
+  arranque en modo tablet con el lienzo existente. Código en `design_remote/docsync.rs`,
+  `features/tablet/{sync,deskSync,diskPaths,TabletEditor,traceBytes}.ts(x)`.
+- **T2b-2 (pendiente):** la interfaz táctil propia (barra inferior, zonas de 44 px, barra flotante,
+  campos grandes), la interfaz del calco y el manual de usuario.
 
 Regla de oro: **ningún cliente de diseño puede conectar, mover, enviar ni arrancar la máquina, ni leer
 o escribir archivos del disco.** Se rechaza en el servidor, con prueba.
@@ -96,7 +100,8 @@ red; (4) no deja nada guardado.
 - Estado global: `load_preferences`, `save_preferences`, `set_engine_locale`, plantillas, materiales,
   actualizador, automatización, `remote_*`, `design_remote_*`, ventanas.
 - `trace_image` (calco) y `preview_image`/`tonal_preview`/`vectors_to_bitmap`: reciben **rutas** del
-  disco. El calco desde la tablet necesita subir la imagen: comando nuevo que recibe los bytes (T2b).
+  disco. El calco desde la tablet usa el comando nuevo **`trace_image_bytes`** (T2b-1, ya en la lista):
+  recibe los bytes en base64, nunca una ruta.
 - `compute_job`, `nest_*`: guardan estado o son de la fase de trabajo; la vista previa de T2b decidirá
   si entran.
 
@@ -155,25 +160,49 @@ iguales o con trucos de mayúsculas, espacios o `\0`; y, en vitest, que `REMOTE_
 - La PC ve «Conectada y editando: …» o «Libre», y «Desconectar» expulsa la sesión (libera el candado).
 - Sigue siendo **un solo documento**: el de la PC. Varios editores simultáneos (CRDT) quedan para el futuro.
 
-## 8. Cómo se conectará el documento (T2b)
+## 8. Cómo se conecta el documento (T2b-1, hecho)
 
 Reutiliza el protocolo del puente de M2 (`get_document` / `apply_document`), pero **sobre este
 WebSocket y con la sesión de diseño**, no sobre el socket local del puente MCP. Son mensajes del
-transporte, no comandos de Tauri: no pasan por la lista blanca y se atienden en el propio servidor.
+transporte, no comandos de Tauri: **no están en la lista blanca** (`dispatch` los sigue rechazando como
+`forbidden`) y los atiende `design_remote/docsync.rs`. Contrato exacto: [app-api/diseno-tablet.md](app-api/diseno-tablet.md).
 
-- `get_document {tab_id?}` → `{tab_id, name, revision, document}` (el JSON del proyecto, sin ruta: la
-  tablet **no ve** `path` ni `source_path` de imágenes del disco; el servidor los quita).
+- **El servidor no conoce el documento.** Lo tiene la ventana principal. `docsync` reenvía la petición
+  con el evento de Tauri `design://request` `{req, method, params}`; `features/tablet/deskSync.ts` la
+  contesta con el store (la misma lógica de `mcpLive`: `applyToTab`) y responde con el comando
+  `design_remote_reply`. Si la ventana no contesta en 10 s: `internal`. Una ventana muda no congela el canal.
+- `get_document {tab_id?}` → `{tab_id, name, revision, document, device}`. Sin `tab_id`, la pestaña activa
+  de la PC; esa pestaña queda **ligada** a la conexión (la tablet solo escribe en la que cargó). El
+  servidor **quita todas las rutas del disco**: `path` de la pestaña, `source_path` de las imágenes,
+  `variable.source` de las imágenes variables y `csv_path`/`sources[].path` del texto variable.
+  `device` trae solo `{id, name, bed, origin}` para dibujar la cama.
 - `apply_document {tab_id, base_revision, document, label}` → `{revision}`, como **una sola entrada de
-  historial** con la etiqueta `history.tablet` (es: «Tablet: {label}», en: «Tablet: {label}»); deshacer en
-  la PC quita el lote entero. Errores `conflict` (con `current_revision`), `job_running`, `not_found`,
+  historial** con la etiqueta `history.tablet` (es: «Tablet: {label}», en: «From tablet: {label}»);
+  deshacer en la PC quita el lote entero. Errores `conflict` (con `data.current_revision`), `job_running`
+  (la pestaña es el origen de un trabajo), `not_found`, `bad_request` (no es la pestaña ligada),
   `invalid`.
-- Cada trazo se pinta en la tablet y se envía al soltar el lápiz: `freehand_fit` y luego `apply_document`
-  con la revisión base. Si hay `conflict` (la PC editó mientras tanto), la tablet pide el documento otra
-  vez y reintenta o avisa.
-- Evento servidor a cliente `{"event":"document","tab_id","revision"}` cuando la PC cambia el documento,
-  para que la tablet lo refresque sin preguntar.
-- Un trabajo en curso (`job_running`) bloquea la edición de esa pestaña desde la tablet.
-- Para el calco: comando nuevo que reciba los bytes de la imagen (con límite de tamaño), nunca una ruta.
+- **La tablet no puede introducir rutas.** El servidor rechaza (`invalid`, sin molestar a la ventana)
+  cualquier documento entrante con una ruta no vacía. La ventana restituye las rutas que ya existían
+  (por id de objeto y por nombre de fuente de datos: `restoreDiskPaths`) y rechaza una **imagen nueva**
+  (id que no estaba): la tablet no enlaza archivos, para eso está el calco por bytes. Un documento que
+  queda igual no crea entrada ni sube la revisión.
+- Evento servidor a cliente `{"event":"document","tab_id","revision"}` cuando la PC cambia la pestaña
+  ligada. La ventana avisa con `design_remote_document_changed` (devuelve si hay alguien escuchando) y
+  no avisa de lo que la propia tablet cambió. La tablet recarga; si tenía cambios sin enviar, lo dice.
+- Cada gesto se pinta en la tablet y se envía **cuando el lápiz o el dedo se levantan** (más una calma
+  de 250 ms), con la revisión base. `conflict` o `job_running`: recarga y avisa. Sin conexión el editor
+  sigue; al reconectar (espera 1, 2, 4, 8, 10 s; se rinde tras varios intentos y ofrece reintentar)
+  vuelve a pedir el documento: si la PC no cambió, manda lo pendiente; si cambió, recarga y avisa.
+- **Calco** (`trace_image_bytes`, en la lista blanca): bytes en base64, PNG o JPEG, tope de 12 MiB y
+  dimensiones leídas de la cabecera antes de decodificar; se calca en memoria con `tlaku-trace`, sin
+  tocar el disco. `features/tablet/traceBytes.ts` es el cliente (`traceBlob`). La interfaz para elegir la
+  imagen es de T2b-2.
+- **Idioma:** la tablet manda `{"event":"hello","lang":"en"}` tras el `hello` del servidor (sin id, sin
+  respuesta); los errores de esa conexión salen en ese idioma (los textos de `tlaku-i18n`). Los
+  cálculos que corren en otros hilos (salvo el calco) siguen respondiendo en el idioma de la PC.
+- Limitaciones conocidas: las imágenes del disco se ven como marcador en la tablet (no hay forma de
+  verlas sin rutas); el estado vacío del lienzo ofrece «Importar», que no está disponible en la tablet;
+  una sola pestaña por conexión.
 
 ## 9. Riesgos y lo que queda para T3
 
@@ -184,11 +213,11 @@ transporte, no comandos de Tauri: no pasan por la lista blanca y se atienden en 
 | Otro equipo de la red adivina el código | 128 bits, un uso, 120 s, bloqueo por dirección | — |
 | Una página web ajena intenta hablar con el servidor desde el navegador de la tablet | `Host` IP, `Origin` propio, `SameSite=Strict`, sin CORS | — |
 | Un comando de máquina o de archivos se cuela por el WebSocket | Lista blanca cerrada en el servidor; pruebas sobre todo el registro de comandos | Revisar la lista al agregar cualquier comando nuevo |
-| Wi-Fi con aislamiento de clientes (la tablet no ve la computadora) | El diálogo muestra la dirección y el error si no abre | Mensaje de ayuda en el manual (T2b) |
+| Wi-Fi con aislamiento de clientes (la tablet no ve la computadora) | El diálogo muestra la dirección y el error si no abre | Mensaje de ayuda en el manual (T2b-2) |
 | Cálculos pesados que atascan la PC | 4 comandos por conexión y un solo editor | Límite de tiempo por comando |
 | Reconexiones y el candado | 30 s de gracia, relevo de la misma sesión, pruebas | Probar con una tablet real |
 | Desarrollo (`tauri dev`) sin `dist` compilado | La tablet recibe 404 | Compilar la interfaz antes de probar |
-| El navegador de la tablet no tiene el idioma del motor | Los errores del servidor salen en el idioma de la PC | Mandar el idioma en el `hello` (T2b) |
+| El navegador de la tablet no tiene el idioma del motor | La tablet manda su idioma en el `hello` y el servidor contesta en él (T2b-1) | Los cálculos en otros hilos aún contestan en el de la PC |
 
 Dispositivos reales (iPad con Pencil, tablet Samsung con S Pen, Surface) y la página de diagnóstico del
 plan (sección 2.8) siguen pendientes: ningún simulador da presión ni hover.

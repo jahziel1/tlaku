@@ -76,7 +76,7 @@ export function getDocumentResult(s: AppState, tabId: string | undefined): unkno
   };
 }
 
-interface ApplyParams {
+export interface ApplyParams {
   tab_id: string;
   base_revision: number;
   label: string;
@@ -89,8 +89,22 @@ function looksLikeDocument(d: unknown): d is Document {
   return typeof o === 'object' && o !== null && Array.isArray(o.objects) && Array.isArray(o.layers);
 }
 
-/** `apply_document`: reemplaza el documento de la pestaña como una sola entrada de historial. */
-export function applyDocumentResult(params: ApplyParams): unknown {
+/** Quién aplica el documento: cambia la etiqueta del historial y el aviso. */
+export interface ApplyOptions {
+  source: 'agent' | 'tablet';
+  /**
+   * Ajusta el documento que llega antes de aplicarlo (recibe el actual de la pestaña). Si lanza un
+   * `BridgeFault`, no se aplica nada. La tablet lo usa para devolverle las rutas del disco que no vio.
+   */
+  prepare?: (incoming: Document, current: Document) => Document;
+}
+
+/**
+ * Reemplaza el documento de una pestaña como UNA entrada de historial. Es el núcleo de `apply_document`
+ * del MCP y de `tablet_apply_document` de la tablet: mismas reglas (pestaña existente, sin trabajo en
+ * curso, revisión base al día), distinta etiqueta («Agente: …» o «Tablet: …»).
+ */
+export function applyToTab(params: ApplyParams, options: ApplyOptions): { revision: number } {
   const s = state();
   const view = tabViews(s).find((v) => v.id === params.tab_id);
   if (!view) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
@@ -106,16 +120,27 @@ export function applyDocumentResult(params: ApplyParams): unknown {
       { current_revision: current },
     );
   }
-  const label = params.label.trim() || t('help.mcp.live.defaultLabel');
-  const changed = s.runInTab(params.tab_id, () => state().applyAgentDocument(params.document, label));
+  let document = params.document;
+  if (options.prepare) {
+    const now = tabDoc(s, params.tab_id);
+    if (!now) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
+    document = options.prepare(document, now);
+  }
+  const label = params.label.trim() || t(options.source === 'tablet' ? 'tablet.sync.defaultLabel' : 'help.mcp.live.defaultLabel');
+  const changed = s.runInTab(params.tab_id, () => state().applyAgentDocument(document, label, options.source));
   if (changed === undefined) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
   const after = state();
   const revision = tabRevision(after, params.tab_id) ?? current;
   if (changed) {
     const name = tabLabel(tabViews(after).find((v) => v.id === params.tab_id) ?? view, after.tabs.length > 1);
-    after.notify('info', t('help.mcp.live.applied', { name, label }));
+    after.notify('info', t(options.source === 'tablet' ? 'tablet.sync.applied' : 'help.mcp.live.applied', { name, label }));
   }
   return { revision };
+}
+
+/** `apply_document`: reemplaza el documento de la pestaña como una sola entrada de historial. */
+export function applyDocumentResult(params: ApplyParams): unknown {
+  return applyToTab(params, { source: 'agent' });
 }
 
 /** `open_path`: abre un archivo en una pestaña con el flujo normal, sin diálogos. */

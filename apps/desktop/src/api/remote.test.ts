@@ -19,13 +19,17 @@ import {
 /** WebSocket falso: guarda lo enviado y deja a la prueba hablar como el servidor. */
 class FakeSocket implements SocketLike {
   sent: { id: number; cmd: string; args?: unknown }[] = [];
+  /** Lo que la tablet dijo sin ser una petición (su saludo con el idioma). */
+  greetings: { event: string; lang?: string }[] = [];
   closed = false;
   onopen: ((ev: unknown) => void) | null = null;
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onclose: ((ev: { code?: number }) => void) | null = null;
   onerror: ((ev: unknown) => void) | null = null;
   send(data: string): void {
-    this.sent.push(JSON.parse(data) as { id: number; cmd: string });
+    const msg = JSON.parse(data) as { id: number; cmd: string; event?: string; lang?: string };
+    if (msg.event) this.greetings.push(msg as { event: string; lang?: string });
+    else this.sent.push(msg);
   }
   close(): void {
     this.closed = true;
@@ -263,6 +267,49 @@ describe('RemoteTransport', () => {
     last().say(HELLO);
     await p;
     expect(transport.state.kind).toBe('open');
+  });
+
+  it('al entrar saluda con su idioma para que los errores salgan en él', async () => {
+    setLanguage('en');
+    const { last } = await opened();
+    expect(last().greetings).toEqual([{ event: 'hello', lang: 'en' }]);
+    // Una reconexión vuelve a saludar (el servidor no recuerda nada entre conexiones).
+    setLanguage('es');
+    const h = await opened();
+    expect(h.last().greetings).toEqual([{ event: 'hello', lang: 'es' }]);
+  });
+
+  it('los avisos `document` del servidor llegan a quien los escucha, y se puede dejar de escuchar', async () => {
+    const { transport, last } = await opened();
+    const seen: [string, Record<string, unknown>][] = [];
+    const off = transport.onServerEvent((ev, msg) => seen.push([ev, msg]));
+    last().say({ event: 'document', tab_id: 't1', revision: 8 });
+    // Los eventos del canal (hello, closed...) no se reparten: tienen su propio estado.
+    last().say({ event: 'closed', reason: 'revoked' });
+    expect(seen).toEqual([['document', { event: 'document', tab_id: 't1', revision: 8 }]]);
+    off();
+    last().say({ event: 'document', tab_id: 't1', revision: 9 });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('los errores de sincronización conservan su código y sus datos', async () => {
+    const { transport, last } = await opened();
+    const p = transport.request('apply_document', { tab_id: 't1' });
+    last().say({ id: 1, ok: false, error: { code: 'conflict', message: 'x', data: { current_revision: 9 } } });
+    const err = await p.catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'conflict', data: { current_revision: 9 } });
+    for (const [i, code] of (['job_running', 'not_found', 'invalid', 'internal'] as const).entries()) {
+      const q = transport.request('get_document');
+      last().say({ id: i + 2, ok: false, error: { code, message: 'x' } });
+      await expect(q).rejects.toMatchObject({ code });
+    }
+  });
+
+  it('los mensajes del documento no son comandos de la lista blanca', () => {
+    expect(isRemoteCommand('get_document')).toBe(false);
+    expect(isRemoteCommand('apply_document')).toBe(false);
+    expect(isRemoteCommand('trace_image_bytes')).toBe(true);
+    expect(isRemoteCommand('trace_image')).toBe(false);
   });
 
   it('close() cierra por decisión propia', async () => {

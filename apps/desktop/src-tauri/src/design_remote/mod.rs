@@ -22,6 +22,7 @@
 //! redes de confianza.
 
 pub mod dispatch;
+pub mod docsync;
 pub mod pairing;
 pub mod server;
 
@@ -29,15 +30,19 @@ pub mod server;
 mod tests;
 
 use crate::remote::net::{self, LocalAddr};
+use docsync::{DocLink, DocPending, TauriDocLink};
 use pairing::{Pairing, SessionView};
 use serde::{Deserialize, Serialize};
-use server::{Asset, Assets, Server};
+use server::{Asset, Assets, DocBus, Server};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{AppHandle, State};
 use tlaku_i18n::tr;
+use tokio::sync::broadcast;
+
+use crate::mcp_bridge::protocol::UiReply;
 
 /// Puerto de preferencia (si está ocupado se usa uno libre).
 pub const DEFAULT_PORT: u16 = 47803;
@@ -85,6 +90,8 @@ struct Running {
     requested_ip: Option<String>,
     /// El código que sigue vigente, para armar el QR.
     code: Option<String>,
+    /// Avisos `document` hacia las tablets conectadas.
+    events: broadcast::Sender<serde_json::Value>,
 }
 
 #[derive(Default)]
@@ -97,6 +104,8 @@ struct Inner {
 #[derive(Default)]
 pub struct DesignRemoteState {
     inner: Mutex<Inner>,
+    /// Peticiones de las tablets que esperan la respuesta de la ventana (`design_remote_reply`).
+    pending: Arc<DocPending>,
 }
 
 fn open_error(e: &io::Error, ip: Ipv4Addr) -> String {
@@ -115,16 +124,18 @@ fn open_error(e: &io::Error, ip: Ipv4Addr) -> String {
 fn start_server(
     pairing: Arc<Pairing>,
     assets: Arc<dyn Assets>,
+    bus: DocBus,
     ip: Ipv4Addr,
     port: u16,
 ) -> io::Result<Server> {
     match Server::start(
         pairing.clone(),
         assets.clone(),
+        bus.clone(),
         SocketAddr::from((ip, port)),
     ) {
         Err(e) if e.kind() == io::ErrorKind::AddrInUse && port != 0 => {
-            Server::start(pairing, assets, SocketAddr::from((ip, 0)))
+            Server::start(pairing, assets, bus, SocketAddr::from((ip, 0)))
         }
         other => other,
     }
@@ -184,6 +195,7 @@ impl DesignRemoteState {
         &self,
         config: &DesignConfig,
         assets: Arc<dyn Assets>,
+        link: Arc<dyn DocLink>,
         addrs: Vec<LocalAddr>,
         port: u16,
     ) -> DesignStatus {
@@ -212,8 +224,10 @@ impl DesignRemoteState {
         }
         let result = net::pick_addr(config.ip.as_deref(), &addrs).and_then(|ip| {
             let pairing = Arc::new(Pairing::new());
-            let server =
-                start_server(pairing.clone(), assets, ip, port).map_err(|e| open_error(&e, ip))?;
+            let bus = DocBus::new(link);
+            let events = bus.events.clone();
+            let server = start_server(pairing.clone(), assets, bus, ip, port)
+                .map_err(|e| open_error(&e, ip))?;
             let (code, _) = pairing.new_code(Instant::now());
             Ok(Running {
                 pairing,
@@ -222,6 +236,7 @@ impl DesignRemoteState {
                 ip,
                 requested_ip: config.ip.clone(),
                 code: Some(code),
+                events,
             })
         });
         let mut g = self.lock();
@@ -240,6 +255,21 @@ impl DesignRemoteState {
             r.code = Some(code);
         }
         self.status(addrs)
+    }
+
+    /// El documento de una pestaña cambió en la computadora: avisa a las tablets que la tienen
+    /// cargada. `true` si hay alguna tablet conectada escuchando (si no, la ventana puede dejar de avisar).
+    pub fn notify_document(&self, tab_id: &str, revision: u64) -> bool {
+        self.lock().running.as_ref().is_some_and(|r| {
+            r.events
+                .send(docsync::document_event(tab_id, revision))
+                .is_ok()
+        })
+    }
+
+    /// Entrega la respuesta de la ventana a una petición de la tablet.
+    pub fn reply(&self, req: u64, reply: UiReply) -> bool {
+        self.pending.fulfil(req, reply)
     }
 
     /// Expulsa a una tablet por su id. `true` si existía.
@@ -287,9 +317,14 @@ pub fn design_remote_configure(
     state: State<'_, DesignRemoteState>,
     config: DesignConfig,
 ) -> DesignStatus {
+    let link = TauriDocLink {
+        app: app.clone(),
+        pending: state.pending.clone(),
+    };
     state.configure(
         &config,
         Arc::new(TauriAssets(app)),
+        Arc::new(link),
         net::local_addrs(),
         DEFAULT_PORT,
     )
@@ -306,4 +341,23 @@ pub fn design_remote_new_code(state: State<'_, DesignRemoteState>) -> DesignStat
 pub fn design_remote_kick(state: State<'_, DesignRemoteState>, id: String) -> DesignStatus {
     state.kick(&id);
     state.status(net::local_addrs())
+}
+
+/// La ventana contesta una petición de la tablet (`design://request`). `false` si ya nadie la esperaba.
+/// Solo la ventana de la computadora puede llamarlo; no está en la lista blanca de la tablet.
+#[tauri::command(rename_all = "snake_case")]
+pub fn design_remote_reply(state: State<'_, DesignRemoteState>, req: u64, reply: UiReply) -> bool {
+    state.reply(req, reply)
+}
+
+/// El documento de una pestaña cambió en la computadora. Avisa a las tablets que la tienen cargada
+/// (evento `document`). Devuelve si hay alguna tablet escuchando: con `false` la ventana deja de avisar
+/// hasta que una tablet vuelva a pedir el documento.
+#[tauri::command(rename_all = "snake_case")]
+pub fn design_remote_document_changed(
+    state: State<'_, DesignRemoteState>,
+    tab_id: String,
+    revision: u64,
+) -> bool {
+    state.notify_document(&tab_id, revision)
 }

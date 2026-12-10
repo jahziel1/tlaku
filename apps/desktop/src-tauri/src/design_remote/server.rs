@@ -12,11 +12,14 @@
 //!   [`ws`]) **solo** pasan los comandos de la lista blanca de
 //!   [`super::dispatch`]; cualquier otro se rechaza con `forbidden`. Y solo una sesión a la vez
 //!   puede editar (candado, ver [`super::pairing`]).
+//! - El documento viaja por mensajes aparte (`get_document`, `apply_document`, evento `document`;
+//!   ver [`super::docsync`]): sin rutas del disco y solo sobre la pestaña que la tablet cargó.
 //! - Respuestas con `Cache-Control: no-store` (salvo los archivos con huella), `nosniff`, sin
 //!   `Referer`, sin ningún encabezado CORS y con una política de contenido que solo deja ejecutar
 //!   el código de la propia interfaz y conectar con este mismo servidor.
 
 use super::dispatch::{CmdError, dispatch};
+use super::docsync::{self, Conn, DocLink};
 use super::pairing::{EditorBusy, EditorTicket, PairError, Pairing, SessionInfo};
 use crate::remote::auth::friendly_agent;
 use crate::remote::net::is_local_peer;
@@ -37,7 +40,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tlaku_i18n::tr;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 
 /// Versión del protocolo del WebSocket.
 pub const PROTOCOL: u32 = 1;
@@ -66,9 +69,29 @@ pub trait Assets: Send + Sync {
     fn get(&self, path: &str) -> Option<Asset>;
 }
 
+/// Lo que el servidor necesita de la ventana de la computadora: pedirle el documento y avisar a las
+/// tablets cuando cambia.
+#[derive(Clone)]
+pub struct DocBus {
+    /// Cómo se le pide el documento a la ventana (en pruebas, un doble).
+    pub link: Arc<dyn DocLink>,
+    /// Eventos `document` hacia las tablets conectadas.
+    pub events: broadcast::Sender<Value>,
+}
+
+impl DocBus {
+    pub fn new(link: Arc<dyn DocLink>) -> Self {
+        Self {
+            link,
+            events: broadcast::channel(64).0,
+        }
+    }
+}
+
 pub(crate) struct Shared {
     pub pairing: Arc<Pairing>,
     pub assets: Arc<dyn Assets>,
+    pub bus: DocBus,
 }
 
 type SharedRef = Arc<Shared>;
@@ -403,7 +426,11 @@ fn reply(id: &Value, out: Result<Value, CmdError>) -> Value {
     match out {
         Ok(result) => json!({ "id": id, "ok": true, "result": result }),
         Err(e) => {
-            json!({ "id": id, "ok": false, "error": { "code": e.code, "message": e.message } })
+            let mut error = json!({ "code": e.code, "message": e.message });
+            if let Some(data) = e.data {
+                error["data"] = data;
+            }
+            json!({ "id": id, "ok": false, "error": error })
         }
     }
 }
@@ -421,6 +448,8 @@ async fn run_socket(
 ) {
     // Se suscribe **antes** del hola: quien vea el hola y expulse enseguida no se nos escapa.
     let mut changed = sh.pairing.subscribe();
+    let mut events = sh.bus.events.subscribe();
+    let conn = Arc::new(Conn::new(sh.bus.link.clone()));
     if !sh.pairing.is_current(&session.id, ticket.conn) {
         return;
     }
@@ -445,10 +474,12 @@ async fn run_socket(
                 last_heard = Instant::now();
                 match msg {
                     Message::Text(t) => {
-                        handle_text(&t, &tx, &inflight);
+                        handle_text(&t, &tx, &inflight, &conn);
                     }
                     Message::Binary(_) => {
-                        let e = error_reply(&Value::Null, "bad_request", &tr!("desktop.design_remote.text_only"));
+                        let e = tlaku_i18n::with_locale(conn.locale(), || {
+                            error_reply(&Value::Null, "bad_request", &tr!("desktop.design_remote.text_only"))
+                        });
                         let _ = tx.send(e);
                     }
                     Message::Close(_) => break,
@@ -458,6 +489,22 @@ async fn run_socket(
             Some(v) = done.recv() => {
                 if socket.send(text(&v)).await.is_err() {
                     break;
+                }
+            }
+            event = events.recv() => {
+                match event {
+                    // Solo lo que pasa en la pestaña que esta tablet cargó.
+                    Ok(v) => {
+                        let mine = conn.bound();
+                        if mine.is_some() && v["tab_id"].as_str() == mine.as_deref()
+                            && socket.send(text(&v)).await.is_err()
+                        {
+                            break;
+                        }
+                    }
+                    // Si se perdieron avisos, el siguiente (o la próxima lectura) pone al día.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
             _ = changed.changed() => {
@@ -486,6 +533,17 @@ pub(super) fn handle_text(
     raw: &str,
     tx: &mpsc::UnboundedSender<Value>,
     inflight: &Arc<AtomicUsize>,
+    conn: &Arc<Conn>,
+) {
+    // Los textos de error salen en el idioma de la tablet.
+    tlaku_i18n::with_locale(conn.locale(), || handle_text_in(raw, tx, inflight, conn));
+}
+
+fn handle_text_in(
+    raw: &str,
+    tx: &mpsc::UnboundedSender<Value>,
+    inflight: &Arc<AtomicUsize>,
+    conn: &Arc<Conn>,
 ) {
     let Ok(msg) = serde_json::from_str::<Value>(raw) else {
         let _ = tx.send(error_reply(
@@ -495,6 +553,11 @@ pub(super) fn handle_text(
         ));
         return;
     };
+    // El saludo de la tablet (`{"event":"hello","lang":"en"}`): no lleva `id` y no tiene respuesta.
+    if msg.get("event").and_then(Value::as_str) == Some("hello") {
+        conn.greet(&msg);
+        return;
+    }
     let id = msg.get("id").cloned().unwrap_or(Value::Null);
     if !(id.is_u64() || id.is_string()) {
         let _ = tx.send(error_reply(
@@ -512,8 +575,10 @@ pub(super) fn handle_text(
         ));
         return;
     };
-    // La lista blanca se aplica antes de ocupar un cupo: lo prohibido responde siempre.
-    if !super::dispatch::is_allowed(&cmd) {
+    // La lista blanca se aplica antes de ocupar un cupo: lo prohibido responde siempre. Los mensajes
+    // del documento (`get_document`, `apply_document`) no son comandos: los atiende `docsync`.
+    let sync = docsync::is_sync_cmd(&cmd);
+    if !sync && !super::dispatch::is_allowed(&cmd) {
         let _ = tx.send(reply(&id, Err(CmdError::forbidden(&cmd))));
         return;
     }
@@ -529,11 +594,17 @@ pub(super) fn handle_text(
     let slot = Inflight(inflight.clone());
     let args = msg.get("args").cloned().unwrap_or(Value::Null);
     let tx = tx.clone();
-    tokio::spawn(async move {
+    let conn = conn.clone();
+    let locale = conn.locale();
+    tokio::spawn(docsync::in_locale(locale, async move {
         let _slot = slot;
-        let out = dispatch(&cmd, args).await;
+        let out = if sync {
+            docsync::handle(&conn, &cmd, args).await
+        } else {
+            dispatch(&cmd, args).await
+        };
         let _ = tx.send(reply(&id, out));
-    });
+    }));
 }
 
 // ---------------------------------------------------------------------------
@@ -569,13 +640,18 @@ impl Server {
     pub fn start(
         pairing: Arc<Pairing>,
         assets: Arc<dyn Assets>,
+        bus: DocBus,
         addr: SocketAddr,
     ) -> io::Result<Self> {
         let listener = TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
         let addr = listener.local_addr()?;
         let (stop, stopped) = oneshot::channel::<()>();
-        let shared: SharedRef = Arc::new(Shared { pairing, assets });
+        let shared: SharedRef = Arc::new(Shared {
+            pairing,
+            assets,
+            bus,
+        });
         let thread = thread::Builder::new()
             .name("tlaku-design-remote".into())
             .spawn(move || {

@@ -62,8 +62,18 @@ export function mockTracePaths(settings: TraceSettings, [w, h]: [number, number]
 }
 
 /** Métodos simulados del área `trace`: formas de ejemplo que cambian con los ajustes. */
-export function mockTrace(lag: Lag): Pick<LaserApi, 'traceImage'> {
+export function mockTrace(lag: Lag): Pick<LaserApi, 'traceImage' | 'traceImageBytes'> {
+  const traced = (settings: TraceSettings, size_mm: [number, number]) => {
+    if (!(size_mm[0] > 0 && size_mm[1] > 0)) throw new Error('El tamaño de salida en mm debe ser positivo y finito');
+    const paths = mockTracePaths(settings, size_mm);
+    return { paths, warnings: paths.length === 0 ? ['La imagen no tiene zonas que trazar con estos ajustes; revisa el umbral o la opción de invertir'] : [] };
+  };
   return {
+    traceImageBytes: ({ data, settings, size_mm }) =>
+      lag(() => {
+        if (!data) throw new Error('La imagen no llegó bien: los datos no son base64 válido.');
+        return traced(settings, size_mm);
+      }),
     traceImage: ({ path, settings, size_mm }) =>
       lag(() => {
         if (!path) throw new Error('La imagen no tiene una ruta de archivo');

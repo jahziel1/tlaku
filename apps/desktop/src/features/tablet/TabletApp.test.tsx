@@ -4,7 +4,9 @@ import { type LinkState } from '@/api/remote';
 import { setLanguage } from '@/i18n';
 import { audit, cleanup, click, describeViolations, mount } from '@/test/dom';
 import { runBoot } from './boot';
-import { TabletAppView } from './TabletApp';
+import { showsEditor, TabletAppView } from './TabletApp';
+import { syncText, TabletEditorView } from './TabletEditor';
+import type { SyncView } from './sync';
 
 beforeEach(() => setLanguage('es'));
 afterEach(cleanup);
@@ -101,5 +103,88 @@ describe('arranque', () => {
   it('si conectar falla no lanza: el estado del enlace lo cuenta', async () => {
     const transport = { connect: vi.fn().mockRejectedValue(new Error('busy')) };
     await expect(runBoot({ transport: transport as never, pair: vi.fn(), location: location(''), forget: vi.fn() })).resolves.toEqual({ pairError: null });
+  });
+});
+
+describe('cuándo se ve el editor', () => {
+  const lost: LinkState = { kind: 'closed', reason: 'lost' };
+  it('con el canal abierto; y, si ya había un documento, también mientras reconecta', () => {
+    expect(showsEditor(open, false)).toBe(true);
+    expect(showsEditor({ kind: 'connecting' }, false)).toBe(false);
+    expect(showsEditor({ kind: 'connecting' }, true)).toBe(true);
+    expect(showsEditor(lost, false)).toBe(false);
+    expect(showsEditor(lost, true)).toBe(true);
+  });
+
+  it('un cierre que no es de red (no emparejada, otra tablet, expulsada) vuelve a la página de estado', () => {
+    for (const reason of ['unauthorized', 'busy', 'revoked', 'local'] as const) {
+      expect(showsEditor({ kind: 'closed', reason }, true), reason).toBe(false);
+    }
+    expect(showsEditor({ kind: 'idle' }, true)).toBe(false);
+  });
+});
+
+describe('editor de la tablet', () => {
+  const base: SyncView = { status: 'ready', name: 'plano.tlaku', tabId: 't1', revision: 7, unsent: false, error: null, gaveUp: false };
+  const props = { canUndo: true, canRedo: false, onUndo: () => undefined, onRedo: () => undefined, onRetry: () => undefined };
+
+  it('dice cómo va la sincronización en cada estado y en los dos idiomas', () => {
+    const cases: [Partial<SyncView>, string, string][] = [
+      [{ status: 'loading' }, 'Cargando el diseño', 'Loading the design'],
+      [{ status: 'saving' }, 'Enviando a la computadora', 'Sending to the computer'],
+      [{ status: 'ready' }, 'Al día con la computadora', 'Up to date with the computer'],
+      [{ status: 'ready', unsent: true }, 'Cambios por enviar', 'Changes waiting'],
+      [{ status: 'offline' }, 'reconectando', 'reconnecting'],
+      [{ status: 'offline', unsent: true }, 'Tus cambios se enviarán al volver', 'will be sent when it is back'],
+      [{ status: 'offline', gaveUp: true }, 'No se pudo reconectar', 'Could not reconnect'],
+      [{ status: 'error', error: 'algo' }, 'No se pudo sincronizar: algo', 'Could not sync: algo'],
+    ];
+    for (const [patch, es, en] of cases) {
+      setLanguage('es');
+      expect(syncText({ ...base, ...patch }), JSON.stringify(patch)).toContain(es);
+      setLanguage('en');
+      expect(syncText({ ...base, ...patch }), JSON.stringify(patch)).toContain(en);
+    }
+  });
+
+  it('mientras no hay documento solo muestra que está cargando', async () => {
+    await mount(<TabletEditorView {...props} view={{ ...base, status: 'loading', tabId: null, name: '' }} />);
+    expect(text()).toContain('Cargando el diseño');
+    expect(document.querySelector('.tablet-editor__body')).toBeNull();
+  });
+
+  it('con documento muestra el nombre, el estado, deshacer/rehacer y el lienzo que le pasen', async () => {
+    const onUndo = vi.fn();
+    await mount(
+      <TabletEditorView {...props} onUndo={onUndo} view={base}>
+        <p>el lienzo</p>
+      </TabletEditorView>,
+    );
+    expect(text()).toContain('plano.tlaku');
+    expect(text()).toContain('Al día con la computadora');
+    expect(text()).toContain('el lienzo');
+    const undo = document.querySelector<HTMLButtonElement>('button[aria-label="Deshacer"]')!;
+    const redo = document.querySelector<HTMLButtonElement>('button[aria-label="Rehacer"]')!;
+    expect(undo.disabled).toBe(false);
+    expect(redo.disabled).toBe(true);
+    await click(undo);
+    expect(onUndo).toHaveBeenCalledOnce();
+  });
+
+  it('al rendirse la reconexión ofrece reintentar', async () => {
+    const onRetry = vi.fn();
+    await mount(<TabletEditorView {...props} onRetry={onRetry} view={{ ...base, status: 'offline', gaveUp: true }} />);
+    const retry = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Reintentar')!;
+    await click(retry);
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('pasa la auditoría de accesibilidad', async () => {
+    for (const view of [base, { ...base, status: 'offline', unsent: true } as SyncView, { ...base, status: 'loading', tabId: null } as SyncView]) {
+      const m = await mount(<TabletEditorView {...props} view={view} />);
+      const results = await audit(m.host);
+      expect(results.violations, describeViolations(results).join('\n')).toEqual([]);
+      await m.unmount();
+    }
   });
 });

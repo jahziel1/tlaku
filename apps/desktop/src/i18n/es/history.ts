@@ -7,6 +7,7 @@ export const history = {
   'history.group': 'Agrupar',
   'history.ungroup': 'Desagrupar',
   'history.agent': 'Agente: {label}',
+  'history.tablet': 'Tablet: {label}',
 
   // ---- comandos ---------------------------------------------------------------
   'history.cmd.pasteInPlace': 'Pegar en el mismo lugar',

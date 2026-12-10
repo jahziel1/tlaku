@@ -27,7 +27,7 @@ Este contrato se partió por área (antes era un solo archivo de 55 KB). Busca e
 | [k40.md](k40.md) | Placa M2 Nano (`tlaku-lhymicro`) por USB. | 3 |
 | [automatizacion.md](automatizacion.md) | Servidor UDP local con comandos de texto. | 4 |
 | [control-remoto.md](control-remoto.md) | Servidor HTTP, seguridad, API, vista en vivo y aviso al terminar. | 9 |
-| [diseno-tablet.md](diseno-tablet.md) | Diseñar desde una tablet por la red local (T2a): servidor, emparejamiento, WebSocket con lista blanca de comandos de edición. | 4 |
+| [diseno-tablet.md](diseno-tablet.md) | Diseñar desde una tablet por la red local (T2a y T2b-1): servidor, emparejamiento, WebSocket con lista blanca de comandos de edición, sincronización del documento y calco por bytes. | 4 |
 | [camara.md](camara.md) | Comandos de la cámara (ola 4). | 3 |
 | [mcp-puente.md](mcp-puente.md) | Puente del MCP en vivo (un agente de IA ve y edita el diseño abierto): socket local, protocolo de líneas JSON, métodos, errores; instancia única y asociación de `.tlaku`. | 3 |
 | [versiones.md](versiones.md) | Historial de versiones del proyecto (mejora 10): almacén, retención, instantáneas, restaurar. | 10 |
@@ -40,7 +40,7 @@ Los nombres salen de la primera columna de las tablas de comandos de cada archiv
 |---|---|
 | [documento.md](documento.md) | (sin tabla de comandos; ver el texto del archivo) |
 | [conexion-y-trabajo.md](conexion-y-trabajo.md) | `import_file`, `compute_job`, `tonal_preview`, `export_gcode`, `save_project`, `load_project`, `list_devices`, `save_device`, `delete_device`, `reorder_devices`, `job_link_warning`, `list_ports`, `connect`, `disconnect`, `machine_command`, `machine_realtime`, `jog`, `start_job`, `pause_job`, `resume_job`, `cancel_job`, `frame_job` |
-| [edicion.md](edicion.md) | `list_fonts`, `read_csv`, `probe_images`, `text_outline`, `font_capabilities`, `geometry_op`, `shape_op`, `freehand_fit`, `review_design`, `nest_start`, `nest_poll`, `nest_cancel`, `load_remnants`, `save_remnants`, `list_generators`, `generate_part`, `trace_image`, `vectors_to_bitmap`, `save_processed_image`, `preview_image`, `fit_registration`, `plan_tiles`, `art_import_svg`, `art_list_user`, `art_add_user`, `art_remove_user`, `art_save_user`, `component_list_user`, `component_save_user`, `component_rename_user`, `component_remove_user`, `detect_board`, `calibrate_lens`, `load_camera_setup`, `save_camera_setup`, `save_board_file`, `fetch_camera_frame`, `camera_marks`, `detect_camera_marks`, `camera_head_align_plan`, `camera_head_align_refine`, `camera_head_align_solve`, `camera_head_align_shift` |
+| [edicion.md](edicion.md) | `list_fonts`, `read_csv`, `probe_images`, `text_outline`, `font_capabilities`, `geometry_op`, `shape_op`, `freehand_fit`, `review_design`, `nest_start`, `nest_poll`, `nest_cancel`, `load_remnants`, `save_remnants`, `list_generators`, `generate_part`, `trace_image`, `trace_image_bytes`, `vectors_to_bitmap`, `save_processed_image`, `preview_image`, `fit_registration`, `plan_tiles`, `art_import_svg`, `art_list_user`, `art_add_user`, `art_remove_user`, `art_save_user`, `component_list_user`, `component_save_user`, `component_rename_user`, `component_remove_user`, `detect_board`, `calibrate_lens`, `load_camera_setup`, `save_camera_setup`, `save_board_file`, `fetch_camera_frame`, `camera_marks`, `detect_camera_marks`, `camera_head_align_plan`, `camera_head_align_refine`, `camera_head_align_solve`, `camera_head_align_shift` |
 | [taller.md](taller.md) | (sin tabla de comandos; ver el texto del archivo) |
 | [materiales.md](materiales.md) | `load_material_library`, `load_factory_materials`, `save_material_library`, `import_material_library`, `export_material_library`, `material_test`, `community_catalog_cached`, `community_catalog_refresh` |
 | [maquinas.md](maquinas.md) | `device_defaults`, `rotary_test`, `read_lbdev`, `probe_port`, `simulate_fault`, `probe_touch`, `interrupted_job`, `interrupted_job_view`, `discard_interrupted_job`, `continue_check`, `continue_frame`, `continue_job` |
@@ -50,7 +50,7 @@ Los nombres salen de la primera columna de las tablas de comandos de cada archiv
 | [k40.md](k40.md) | `lhy_preview`, `lhy_home`, `lhy_state` |
 | [automatizacion.md](automatizacion.md) | `PING`, `START`, `STATUS`, `STOP` |
 | [control-remoto.md](control-remoto.md) | `remote_configure`, `remote_status`, `remote_regenerate`, `remote_kick`, `remote_update`, `remote_set_route`, `remote_set_live`, `remote_camera_frame`, `remote_start_result` |
-| [diseno-tablet.md](diseno-tablet.md) | `design_remote_status`, `design_remote_configure`, `design_remote_new_code`, `design_remote_kick` |
+| [diseno-tablet.md](diseno-tablet.md) | `design_remote_status`, `design_remote_configure`, `design_remote_new_code`, `design_remote_kick`, `design_remote_reply`, `design_remote_document_changed` |
 | [camara.md](camara.md) | `calibrate_lens`, `compose_bed_image`, `detect_circle_in_image`, `fetch_camera_frame` |
 | [mcp-puente.md](mcp-puente.md) | `mcp_bridge_configure`, `mcp_bridge_reply`, `open_requests_take` |
 | [versiones.md](versiones.md) | `versions_list`, `versions_thumb`, `versions_read`, `versions_capture`, `versions_snapshot`, `versions_delete`, `versions_clear`, `versions_projects`, `versions_config_get`, `versions_config_set` |

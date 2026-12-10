@@ -1,3 +1,4 @@
+import type { McpBridgeReply } from '../types';
 import type { DesignRemoteConfig, DesignRemoteSession, DesignRemoteStatus, LaserApi, RemoteAddr } from '../api';
 
 type Lag = <T>(value: () => T) => Promise<T>;
@@ -16,6 +17,11 @@ export interface MockDesignRemote {
   /** Segundos que le quedan al código; `null` = ya se usó o caducó. */
   codeSeconds: number | null;
   code: string;
+  /** Lo que la ventana contestó a la tablet (`designRemoteReply`) y los avisos de documento que mandó. */
+  replies: { req: number; reply: McpBridgeReply }[];
+  changes: { tab_id: string; revision: number }[];
+  /** ¿Hay una tablet escuchando? Es lo que devuelve `designRemoteDocumentChanged`. */
+  listening: boolean;
 }
 
 function randomCode(): string {
@@ -23,8 +29,8 @@ function randomCode(): string {
 }
 
 /** Servidor de diseño para tablets simulado: no abre ningún socket; guarda la configuración y el código. */
-export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigure' | 'designRemoteStatus' | 'designRemoteNewCode' | 'designRemoteKick'> & { designRemote: MockDesignRemote } {
-  const designRemote: MockDesignRemote = { config: null, sessions: [], codeSeconds: null, code: randomCode() };
+export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigure' | 'designRemoteStatus' | 'designRemoteNewCode' | 'designRemoteKick' | 'designRemoteReply' | 'designRemoteDocumentChanged'> & { designRemote: MockDesignRemote } {
+  const designRemote: MockDesignRemote = { config: null, sessions: [], codeSeconds: null, code: randomCode(), replies: [], changes: [], listening: true };
   const status = (): DesignRemoteStatus => {
     const c = designRemote.config;
     const running = !!c && c.enabled;
@@ -67,6 +73,16 @@ export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigur
           designRemote.codeSeconds = 120;
         }
         return status();
+      }),
+    designRemoteReply: ({ req, reply }) =>
+      lag(() => {
+        designRemote.replies.push({ req, reply });
+        return true;
+      }),
+    designRemoteDocumentChanged: (change) =>
+      lag(() => {
+        designRemote.changes.push(change);
+        return designRemote.listening;
       }),
     designRemoteKick: ({ id }) =>
       lag(() => {

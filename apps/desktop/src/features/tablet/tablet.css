@@ -92,3 +92,51 @@
   min-height: 44px;
   align-self: flex-start;
 }
+
+/* Editor de la tablet (T2b-1): barra, herramientas y lienzo. La interfaz táctil propia llega con T2b-2. */
+.tablet-editor {
+  display: grid;
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+  height: 100%;
+  background: var(--bg-app);
+}
+.tablet-editor__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-width: 0;
+  padding: 0 var(--s-4);
+  background: var(--bg-chrome);
+  border-bottom: 1px solid var(--border);
+}
+.tablet-editor__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tablet-editor__sync {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.tablet-editor__sync[data-status='offline'],
+.tablet-editor__sync[data-status='error'] {
+  color: var(--warn, #b7791f);
+}
+.tablet-editor__spacer {
+  flex: 1 1 0;
+}
+.tablet-editor__body {
+  display: grid;
+  grid-template-columns: var(--tools-w) minmax(0, 1fr);
+  min-height: 0;
+}
+.tablet-editor__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.tablet-editor__loading {
+  margin: var(--s-8, 32px) auto;
+  color: var(--text-muted);
+}

@@ -554,6 +554,10 @@ export interface LaserApi {
   designRemoteNewCode(): Promise<DesignRemoteStatus>;
   /** Desconecta a una tablet (y libera el candado de editor si lo tenía). */
   designRemoteKick(args: { id: string }): Promise<DesignRemoteStatus>;
+  /** Contesta una petición `design://request` de la tablet. `false` si ya nadie la esperaba (venció). Solo la ventana de la PC. */
+  designRemoteReply(args: { req: number; reply: McpBridgeReply }): Promise<boolean>;
+  /** El documento de una pestaña cambió en la PC. Avisa a las tablets que la cargaron; `false` si no hay ninguna escuchando. */
+  designRemoteDocumentChanged(args: { tab_id: string; revision: number }): Promise<boolean>;
   /**
    * Conecta. `device` es el perfil activo: con `kind = ruida` el motor usa su IP (`connection`),
    * su magic y su cama en lugar del puerto serie (`port` solo se usa para `virtual:ruida`). Con
@@ -793,6 +797,11 @@ export interface LaserApi {
   /** Círculos tangentes a 2 o 3 operandos, de menor a mayor radio; vacío si no hay solución. */
   tangentCircles(args: TangentArgs): Promise<TangentCircle[]>;
   traceImage(args: { path: string; settings: TraceSettings; size_mm: [number, number] }): Promise<TraceResult>;
+  /**
+   * Como `traceImage`, pero la imagen llega por sus bytes (base64 de un PNG o JPEG, hasta 12 MiB): no
+   * toca el disco. Es la que usa la tablet (`REMOTE_COMMANDS`).
+   */
+  traceImageBytes(args: { data: string; settings: TraceSettings; size_mm: [number, number] }): Promise<TraceResult>;
   /**
    * Convierte las formas de `selection` (vectores y texto) en un PNG negro sobre blanco a `options.dpi`,
    * escrito en `dir` (o en la carpeta temporal si es `null`) con el nombre `<stem>-bitmap-<n>.png`.
@@ -1100,6 +1109,8 @@ export const COMMAND_NAMES = {
   designRemoteStatus: 'design_remote_status',
   designRemoteNewCode: 'design_remote_new_code',
   designRemoteKick: 'design_remote_kick',
+  designRemoteReply: 'design_remote_reply',
+  designRemoteDocumentChanged: 'design_remote_document_changed',
   connect: 'connect',
   disconnect: 'disconnect',
   machineCommand: 'machine_command',
@@ -1173,6 +1184,7 @@ export const COMMAND_NAMES = {
   generatePart: 'generate_part',
   tangentCircles: 'tangent_circles',
   traceImage: 'trace_image',
+  traceImageBytes: 'trace_image_bytes',
   vectorsToBitmap: 'vectors_to_bitmap',
   saveProcessedImage: 'save_processed_image',
   previewImage: 'preview_image',
@@ -1276,6 +1288,7 @@ export const EVENT_NAMES: readonly EventName[] = [
   'remote://start',
   'remote://action',
   'mcp://request',
+  'design://request',
   'app://open-files',
   'menu://preferences',
 ];

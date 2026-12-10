@@ -11,8 +11,8 @@
 //!
 //! # Criterios para entrar en la lista
 //!
-//! 1. No recibe una ruta ni lee o escribe el disco (`trace_image` recibe una ruta: queda fuera hasta
-//!    que haya una variante que reciba los bytes, ver `docs/diseno-tablet-t2.md`).
+//! 1. No recibe una ruta ni lee o escribe el disco (`trace_image` recibe una ruta: queda fuera; la
+//!    tablet usa `trace_image_bytes`, que recibe los bytes, con tope de tamaño y sin tocar el disco).
 //! 2. No toca estado global de la app: preferencias, biblioteca de materiales, idioma del motor.
 //! 3. No habla con la máquina ni con la red.
 //! 4. Devuelve lo que calcula; no deja nada guardado.
@@ -44,6 +44,7 @@ pub const ALLOWED: &[&str] = &[
     "list_generators",
     "generate_part",
     "review_design",
+    "trace_image_bytes",
 ];
 
 /// ¿Puede un cliente de diseño llamar a este comando?
@@ -55,34 +56,46 @@ pub fn is_allowed(cmd: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CmdError {
     /// `forbidden` (fuera de la lista), `bad_args` (los argumentos no encajan) o `failed` (el
-    /// comando falló; `message` es su texto, ya en el idioma de la app).
+    /// comando falló; `message` es su texto, ya en el idioma de la app). Los mensajes de
+    /// sincronización del documento (`docsync`) añaden `conflict`, `job_running`, `not_found`,
+    /// `invalid`, `bad_request` e `internal`.
     pub code: &'static str,
     pub message: String,
+    /// Datos del error (en `conflict`, `{ current_revision }`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 impl CmdError {
-    pub fn forbidden(cmd: &str) -> Self {
+    pub fn new(code: &'static str, message: String, data: Option<Value>) -> Self {
         Self {
-            code: "forbidden",
-            message: tr!(
+            code,
+            message,
+            data,
+        }
+    }
+
+    pub fn forbidden(cmd: &str) -> Self {
+        Self::new(
+            "forbidden",
+            tr!(
                 "desktop.design_remote.forbidden",
                 cmd = cmd.chars().take(64).collect::<String>()
             ),
-        }
+            None,
+        )
     }
 
     fn bad_args(cmd: &str, e: &serde_json::Error) -> Self {
-        Self {
-            code: "bad_args",
-            message: tr!("desktop.design_remote.bad_args", cmd = cmd, err = e),
-        }
+        Self::new(
+            "bad_args",
+            tr!("desktop.design_remote.bad_args", cmd = cmd, err = e),
+            None,
+        )
     }
 
     fn failed(message: String) -> Self {
-        Self {
-            code: "failed",
-            message,
-        }
+        Self::new("failed", message, None)
     }
 }
 
@@ -186,6 +199,14 @@ struct ReviewArgs {
 }
 
 #[derive(Deserialize)]
+struct TraceBytesArgs {
+    /// PNG o JPEG en base64 (con tope de tamaño; nunca una ruta).
+    data: String,
+    settings: tlaku_trace::TraceSettings,
+    size_mm: [f64; 2],
+}
+
+#[derive(Deserialize)]
 struct NoArgs {}
 
 // ---------------------------------------------------------------------------
@@ -266,6 +287,12 @@ pub async fn dispatch(cmd: &str, args: Value) -> Result<Value, CmdError> {
             })
             .await
         }
+        "trace_image_bytes" => {
+            call(cmd, args, |a: TraceBytesArgs| {
+                edit::trace::trace_image_bytes(a.data, a.settings, a.size_mm)
+            })
+            .await
+        }
         // Inalcanzable mientras `ALLOWED` y este `match` estén de acuerdo; la prueba
         // `every_allowed_command_has_an_arm` lo vigila.
         _ => Err(CmdError::forbidden(cmd)),
@@ -337,6 +364,7 @@ pub(crate) mod tests {
                 "list_generators",
                 "generate_part",
                 "review_design",
+                "trace_image_bytes",
             ]
         );
     }
@@ -456,6 +484,10 @@ pub(crate) mod tests {
             "design_remote_status",
             "design_remote_new_code",
             "design_remote_kick",
+            "design_remote_reply",
+            "design_remote_document_changed",
+            "mcp_bridge_configure",
+            "mcp_bridge_reply",
             // actualizador y cámara (red y dispositivos)
             "fetch_camera_frame",
             "save_camera_setup",
@@ -514,6 +546,10 @@ pub(crate) mod tests {
             "invoke",
             "plugin:dialog|open",
             "get_document",
+            "apply_document",
+            "tablet_apply_document",
+            "status",
+            "open_path",
             "ping",
         ] {
             let err = block_on(dispatch(name, json!({}))).unwrap_err();

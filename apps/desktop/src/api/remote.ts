@@ -7,12 +7,16 @@
  *   método de `LaserApi` falla aquí mismo con `not_available` y, si alguien lo forzara, el servidor lo
  *   rechaza con `forbidden`. **La máquina y los archivos del disco nunca salen de la computadora.**
  * - Protocolo v1 (JSON de texto). Cliente a servidor: `{id, cmd, args}`. Servidor a cliente:
- *   `{id, ok: true, result}` o `{id, ok: false, error: {code, message}}`, y eventos `{event: ...}`:
- *   `hello` (entró), `unauthorized` / `busy` (no entró; el servidor cierra con 4401 / 4409) y `closed`
- *   (la PC expulsó esta sesión, o otra conexión de la misma tablet tomó el candado).
+ *   `{id, ok: true, result}` o `{id, ok: false, error: {code, message, data?}}`, y eventos `{event: ...}`:
+ *   `hello` (entró), `unauthorized` / `busy` (no entró; el servidor cierra con 4401 / 4409), `closed`
+ *   (la PC expulsó esta sesión, o otra conexión de la misma tablet tomó el candado) y `document` (el
+ *   documento de la pestaña cargada cambió en la PC; ver `features/tablet/sync.ts`). Al entrar, la tablet
+ *   responde con su idioma (`{event: 'hello', lang}`) para que los errores del motor salgan en él.
+ * - `get_document` y `apply_document` viajan con el mismo formato de petición, pero **no son comandos de
+ *   Tauri** ni están en `REMOTE_COMMANDS`: son mensajes del transporte (`getDocument`, `applyDocument`).
  * - El WebSocket se inyecta (`open`), así que todo se prueba con un socket falso.
  */
-import { t } from '@/i18n';
+import { getLanguage, t } from '@/i18n';
 import { COMMAND_NAMES, type LaserApi } from './api';
 
 /** Versión del protocolo que habla este cliente. */
@@ -33,6 +37,7 @@ export const REMOTE_COMMANDS: readonly string[] = [
   'list_generators',
   'generate_part',
   'review_design',
+  'trace_image_bytes',
 ];
 
 const ALLOWED = new Set(REMOTE_COMMANDS);
@@ -49,6 +54,12 @@ export type RemoteErrorCode =
   | 'failed'
   | 'bad_request'
   | 'too_many_requests'
+  // de la sincronización del documento
+  | 'conflict'
+  | 'job_running'
+  | 'not_found'
+  | 'invalid'
+  | 'internal'
   // del canal
   | 'unauthorized'
   | 'busy'
@@ -69,6 +80,8 @@ export class RemoteError extends Error {
     message: string,
     /** Si `code` es `busy`: la tablet que está editando. */
     readonly holder?: string,
+    /** Datos del error del servidor (en `conflict`, `{ current_revision }`). */
+    readonly data?: unknown,
   ) {
     super(message);
     this.name = 'RemoteError';
@@ -121,6 +134,7 @@ export class RemoteTransport {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly listeners = new Set<(s: LinkState) => void>();
+  private readonly eventListeners = new Set<(event: string, msg: Record<string, unknown>) => void>();
   private refusal: Extract<LinkState, { kind: 'closed' }> | null = null;
   private hello: ((h: Hello) => void) | null = null;
   private helloFail: ((e: RemoteError) => void) | null = null;
@@ -136,6 +150,12 @@ export class RemoteTransport {
   onState(listener: (s: LinkState) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Avisa de cada evento del servidor que no es del canal (hoy, `document`). Devuelve la función para cancelar. */
+  onServerEvent(listener: (event: string, msg: Record<string, unknown>) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
   }
 
   private set(state: LinkState): void {
@@ -224,8 +244,8 @@ export class RemoteTransport {
       p.resolve(msg.result);
       return;
     }
-    const e = (msg.error ?? {}) as { code?: unknown; message?: unknown };
-    p.reject(new RemoteError(knownCode(e.code), typeof e.message === 'string' ? e.message : t('tablet.err.unknown')));
+    const e = (msg.error ?? {}) as { code?: unknown; message?: unknown; data?: unknown };
+    p.reject(new RemoteError(knownCode(e.code), typeof e.message === 'string' ? e.message : t('tablet.err.unknown'), undefined, e.data));
   }
 
   private onEvent(event: string, msg: Record<string, unknown>): void {
@@ -244,6 +264,12 @@ export class RemoteTransport {
         this.set({ kind: 'open', hello });
         this.hello?.(hello);
         this.hello = this.helloFail = null;
+        // El servidor responde los errores en este idioma (si no, en el de la computadora).
+        try {
+          this.socket?.send(JSON.stringify({ event: 'hello', lang: getLanguage() }));
+        } catch {
+          /* si el canal ya se cayó, `onclose` lo cuenta */
+        }
         return;
       }
       case 'unauthorized':
@@ -261,7 +287,9 @@ export class RemoteTransport {
         this.refusal = { kind: 'closed', reason: 'revoked', message: text };
         return;
       default:
-        return; // eventos que esta versión no conoce: se ignoran
+        // Los que no son del canal (`document`) van a quien los escuche; los desconocidos se ignoran.
+        for (const l of [...this.eventListeners]) l(event, msg);
+        return;
     }
   }
 
@@ -308,7 +336,18 @@ export class RemoteTransport {
   }
 }
 
-const CODES: ReadonlySet<string> = new Set<RemoteErrorCode>(['forbidden', 'bad_args', 'failed', 'bad_request', 'too_many_requests']);
+const CODES: ReadonlySet<string> = new Set<RemoteErrorCode>([
+  'forbidden',
+  'bad_args',
+  'failed',
+  'bad_request',
+  'too_many_requests',
+  'conflict',
+  'job_running',
+  'not_found',
+  'invalid',
+  'internal',
+]);
 
 function knownCode(raw: unknown): RemoteErrorCode {
   return typeof raw === 'string' && CODES.has(raw) ? (raw as RemoteErrorCode) : 'failed';

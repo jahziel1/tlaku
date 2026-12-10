@@ -1,15 +1,17 @@
 //! Pruebas del servidor de diseño de punta a punta: HTTP y WebSocket reales sobre `127.0.0.1`.
 
 use super::dispatch::{ALLOWED, tests::registered_commands};
+use super::docsync::{BoxFut, Conn, DocError, DocLink};
 use super::pairing::{GRACE, Pairing};
-use super::server::{Asset, Assets, MAX_INFLIGHT, Server};
+use super::server::{Asset, Assets, DocBus, MAX_INFLIGHT, Server};
 use super::{DesignConfig, DesignRemoteState};
 use crate::remote::auth::MAX_FAILS;
 use crate::remote::net::LocalAddr;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{HandshakeError, Message, WebSocket};
@@ -196,15 +198,122 @@ fn call(ws: &mut Ws, id: impl Into<Value>, cmd: &str, args: Value) -> Value {
 
 /// Un servidor con su estado de emparejamiento.
 fn start() -> (Server, Arc<Pairing>, SocketAddr) {
+    let (s, p, a, _) = start_doc(Arc::new(FakeDoc::new()));
+    (s, p, a)
+}
+
+/// Un servidor cuya «ventana» es `doc`; devuelve también el bus de eventos.
+fn start_doc(doc: Arc<FakeDoc>) -> (Server, Arc<Pairing>, SocketAddr, DocBus) {
     let pairing = Arc::new(Pairing::new());
+    let bus = DocBus::new(doc);
     let server = Server::start(
         pairing.clone(),
         Arc::new(FakeAssets),
+        bus.clone(),
         "127.0.0.1:0".parse().unwrap(),
     )
     .unwrap();
     let addr = server.addr();
-    (server, pairing, addr)
+    (server, pairing, addr, bus)
+}
+
+// ---------------------------------------------------------------------------
+// Doble de la ventana de la computadora: lo que haría `features/mcpLive` + `features/tablet`
+// ---------------------------------------------------------------------------
+
+/// Una pestaña `t1` con un documento que trae rutas del disco, y las reglas que aplica la ventana:
+/// conflicto por revisión y `job_running`. Anota cada petición que recibe.
+struct FakeDoc {
+    calls: Mutex<Vec<(String, Value)>>,
+    revision: AtomicU64,
+    job_running: AtomicBool,
+    silent: AtomicBool,
+}
+
+impl FakeDoc {
+    fn new() -> Self {
+        Self {
+            calls: Mutex::new(Vec::new()),
+            revision: AtomicU64::new(7),
+            job_running: AtomicBool::new(false),
+            silent: AtomicBool::new(false),
+        }
+    }
+
+    fn calls(&self) -> Vec<(String, Value)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+/// El documento de la pestaña, con las rutas de la computadora que la tablet no debe ver.
+fn desk_document() -> Value {
+    json!({
+        "version": 2,
+        "objects": [
+            { "id": "rect", "layer": "#000000", "transform": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+              "kind": { "type": "vector", "paths": [] }, "locked": false, "hidden": false, "group": null },
+            { "id": "foto", "layer": "#000000", "transform": [1.0, 0.0, 0.0, 1.0, 5.0, 5.0],
+              "kind": { "type": "image", "source_path": "/Users/yo/Secreto/foto.png",
+                        "width_px": 4, "height_px": 4, "size_mm": [10.0, 10.0] },
+              "locked": false, "hidden": false, "group": null },
+        ],
+        "layers": [],
+        "device_id": null,
+        "variable_text": { "csv_path": "/Users/yo/Secreto/datos.csv",
+                           "sources": [ { "name": "main", "path": "/Users/yo/Secreto/datos.csv" } ] }
+    })
+}
+
+impl DocLink for FakeDoc {
+    fn request(&self, method: &'static str, params: Value) -> BoxFut<Result<Value, DocError>> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((method.to_string(), params.clone()));
+        let revision = self.revision.load(Ordering::SeqCst);
+        let silent = self.silent.load(Ordering::SeqCst);
+        let job = self.job_running.load(Ordering::SeqCst);
+        let bump = &self.revision;
+        let out = match method {
+            "get_document" => {
+                let wanted = params.get("tab_id").and_then(Value::as_str).unwrap_or("t1");
+                if wanted != "t1" {
+                    Err(("not_found", None))
+                } else {
+                    Ok(json!({
+                        "tab_id": "t1", "name": "plano.tlaku", "path": "/Users/yo/Secreto/plano.tlaku",
+                        "revision": revision, "document": desk_document(),
+                        "device": { "id": "d1", "name": "Mi láser", "bed": [400.0, 300.0], "origin": "bottom_left" },
+                    }))
+                }
+            }
+            "tablet_apply_document" => {
+                if job {
+                    Err(("job_running", None))
+                } else if params["base_revision"] != json!(revision) {
+                    Err(("conflict", Some(json!({ "current_revision": revision }))))
+                } else {
+                    Ok(json!({ "revision": bump.fetch_add(1, Ordering::SeqCst) + 1 }))
+                }
+            }
+            _ => Err(("bad_request", None)),
+        };
+        Box::pin(async move {
+            if silent {
+                // La ventana no contesta nunca: la prueba no espera, solo no se resuelve.
+                std::future::pending::<()>().await;
+            }
+            out.map_err(|(code, data)| DocError {
+                code: code.into(),
+                message: format!("fake {code}"),
+                data,
+            })
+        })
+    }
+}
+
+fn conn() -> Arc<Conn> {
+    Arc::new(Conn::new(Arc::new(FakeDoc::new())))
 }
 
 /// Empareja una tablet nueva y devuelve su cookie.
@@ -587,6 +696,7 @@ fn too_many_commands_in_flight_are_refused() {
         &json!({ "id": 7, "cmd": "list_generators" }).to_string(),
         &tx,
         &inflight,
+        &conn(),
     );
     let r = rx.try_recv().unwrap();
     assert_eq!(r["id"], 7);
@@ -597,6 +707,7 @@ fn too_many_commands_in_flight_are_refused() {
         &json!({ "id": 8, "cmd": "start_job" }).to_string(),
         &tx,
         &inflight,
+        &conn(),
     );
     assert_eq!(rx.try_recv().unwrap()["error"]["code"], "forbidden");
 }
@@ -626,7 +737,13 @@ fn the_state_starts_pairs_and_stops() {
     let off = state.status(loopback());
     assert!(!off.running && off.pair_url.is_none() && off.error.is_none());
 
-    let on = state.configure(&enabled(), Arc::new(FakeAssets), loopback(), 0);
+    let on = state.configure(
+        &enabled(),
+        Arc::new(FakeAssets),
+        Arc::new(FakeDoc::new()),
+        loopback(),
+        0,
+    );
     assert!(on.running, "{:?}", on.error);
     let url = on.pair_url.clone().expect("debe haber QR");
     assert!(
@@ -664,6 +781,7 @@ fn the_state_starts_pairs_and_stops() {
             ip: None,
         },
         Arc::new(FakeAssets),
+        Arc::new(FakeDoc::new()),
         loopback(),
         0,
     );
@@ -674,7 +792,13 @@ fn the_state_starts_pairs_and_stops() {
 #[test]
 fn without_a_local_network_it_reports_why() {
     let state = DesignRemoteState::default();
-    let st = state.configure(&enabled(), Arc::new(FakeAssets), Vec::new(), 0);
+    let st = state.configure(
+        &enabled(),
+        Arc::new(FakeAssets),
+        Arc::new(FakeDoc::new()),
+        Vec::new(),
+        0,
+    );
     assert!(!st.running);
     assert!(st.error.is_some_and(|e| !e.is_empty()));
 }
@@ -684,7 +808,486 @@ fn a_busy_preferred_port_falls_back_to_a_free_one() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port();
     let state = DesignRemoteState::default();
-    let st = state.configure(&enabled(), Arc::new(FakeAssets), loopback(), port);
+    let st = state.configure(
+        &enabled(),
+        Arc::new(FakeAssets),
+        Arc::new(FakeDoc::new()),
+        loopback(),
+        port,
+    );
     assert!(st.running, "{:?}", st.error);
     assert_ne!(st.port, port);
+}
+
+// ---------------------------------------------------------------------------
+// Sincronizar el documento (T2b-1)
+// ---------------------------------------------------------------------------
+
+/// Una tablet emparejada con el canal abierto (`hello` ya leído).
+fn tablet(addr: SocketAddr, p: &Pairing) -> Ws {
+    let cookie = paired_cookie(p, addr);
+    let mut ws = ws_open(addr, Some(&cookie), None).unwrap();
+    assert_eq!(read_json(&mut ws)["event"], "hello");
+    ws
+}
+
+fn all_text(v: &Value) -> String {
+    v.to_string()
+}
+
+#[test]
+fn get_document_returns_the_active_tab_without_any_disk_path() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    let r = call(&mut ws, 1, "get_document", json!({}));
+    assert_eq!(r["ok"], true, "{r}");
+    let res = &r["result"];
+    assert_eq!(res["tab_id"], "t1");
+    assert_eq!(res["revision"], 7);
+    assert_eq!(res["name"], "plano.tlaku");
+    assert_eq!(res["device"]["bed"][0], 400.0);
+    assert!(
+        res.get("path").is_none(),
+        "la ruta de la pestaña no sale: {res}"
+    );
+    // Ninguna ruta del disco viaja a la tablet, en ningún campo.
+    assert!(!all_text(&r).contains("/Users/yo"), "{r}");
+    assert!(!all_text(&r).contains("Secreto"), "{r}");
+    // Pero el resto del diseño sí.
+    assert_eq!(res["document"]["objects"].as_array().unwrap().len(), 2);
+    assert_eq!(res["document"]["objects"][1]["kind"]["width_px"], 4);
+    // Sin `tab_id` se pidió la activa; la ventana recibió exactamente eso.
+    assert_eq!(doc.calls(), vec![("get_document".to_string(), json!({}))]);
+}
+
+#[test]
+fn get_document_for_an_unknown_tab_is_not_found() {
+    let (_s, p, addr, _) = start_doc(Arc::new(FakeDoc::new()));
+    let mut ws = tablet(addr, &p);
+    let r = call(&mut ws, 1, "get_document", json!({ "tab_id": "zzz" }));
+    assert_eq!(r["error"]["code"], "not_found", "{r}");
+    // Un tab_id mal tipado se rechaza antes de molestar a la ventana.
+    let r = call(&mut ws, 2, "get_document", json!({ "tab_id": 5 }));
+    assert_eq!(r["error"]["code"], "bad_args", "{r}");
+}
+
+/// El documento tal como lo manda la tablet: el que recibió, con un cambio.
+fn edited(from: &Value) -> Value {
+    let mut d = from["result"]["document"].clone();
+    d["notes"] = json!("hecho en la tablet");
+    d
+}
+
+#[test]
+fn apply_document_bumps_the_revision_and_reaches_the_window_clean() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    let got = call(&mut ws, 1, "get_document", json!({}));
+    let r = call(
+        &mut ws,
+        2,
+        "apply_document",
+        json!({ "tab_id": "t1", "base_revision": 7, "label": "  trazo   libre ", "document": edited(&got) }),
+    );
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["revision"], 8);
+    let calls = doc.calls();
+    let (method, params) = calls.last().unwrap();
+    assert_eq!(method, "tablet_apply_document");
+    assert_eq!(params["label"], "trazo libre");
+    assert_eq!(params["base_revision"], 7);
+    assert_eq!(params["document"]["notes"], "hecho en la tablet");
+    // Lo que llega a la ventana pasó por la lectura del motor y no trae rutas.
+    assert!(!all_text(params).contains("/Users/yo"), "{params}");
+}
+
+#[test]
+fn a_stale_revision_is_a_conflict_that_says_the_current_one() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    let got = call(&mut ws, 1, "get_document", json!({}));
+    // La computadora cambió mientras tanto.
+    doc.revision.store(9, Ordering::SeqCst);
+    let r = call(
+        &mut ws,
+        2,
+        "apply_document",
+        json!({ "tab_id": "t1", "base_revision": 7, "label": "x", "document": edited(&got) }),
+    );
+    assert_eq!(r["ok"], false);
+    assert_eq!(r["error"]["code"], "conflict", "{r}");
+    assert_eq!(r["error"]["data"]["current_revision"], 9);
+}
+
+#[test]
+fn a_tab_with_a_running_job_cannot_be_changed_from_the_tablet() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    let got = call(&mut ws, 1, "get_document", json!({}));
+    doc.job_running.store(true, Ordering::SeqCst);
+    let r = call(
+        &mut ws,
+        2,
+        "apply_document",
+        json!({ "tab_id": "t1", "base_revision": 7, "label": "x", "document": edited(&got) }),
+    );
+    assert_eq!(r["error"]["code"], "job_running", "{r}");
+    assert_eq!(doc.revision.load(Ordering::SeqCst), 7);
+}
+
+#[test]
+fn a_document_that_brings_a_disk_path_never_reaches_the_window() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    let got = call(&mut ws, 1, "get_document", json!({}));
+    let calls_before = doc.calls().len();
+    type Patch = Box<dyn Fn(&mut Value)>;
+    let patches: Vec<(&str, Patch)> = vec![
+        (
+            "imagen",
+            Box::new(|d| d["objects"][1]["kind"]["source_path"] = json!("/etc/passwd")),
+        ),
+        (
+            "csv",
+            Box::new(|d| d["variable_text"]["csv_path"] = json!("/etc/hosts")),
+        ),
+        (
+            "fuente",
+            Box::new(|d| d["variable_text"]["sources"][0]["path"] = json!("../../secreto.csv")),
+        ),
+        (
+            "plantilla",
+            Box::new(|d| {
+                d["objects"][1]["kind"]["variable"] =
+                    json!({ "source": "/etc/{csv:x}", "fit": "contain" })
+            }),
+        ),
+    ];
+    for (what, patch) in patches {
+        let mut d = edited(&got);
+        patch(&mut d);
+        let r = call(
+            &mut ws,
+            10,
+            "apply_document",
+            json!({ "tab_id": "t1", "base_revision": 7, "label": "x", "document": d }),
+        );
+        assert_eq!(r["ok"], false, "{what}: {r}");
+        assert_eq!(r["error"]["code"], "invalid", "{what}: {r}");
+    }
+    assert_eq!(
+        doc.calls().len(),
+        calls_before,
+        "la ventana no debió enterarse"
+    );
+    assert_eq!(doc.revision.load(Ordering::SeqCst), 7);
+}
+
+#[test]
+fn apply_only_works_on_the_tab_this_connection_loaded() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    let body = json!({ "version": 2, "objects": [], "layers": [] });
+    // Sin haber cargado nada.
+    let r = call(
+        &mut ws,
+        1,
+        "apply_document",
+        json!({ "tab_id": "t1", "base_revision": 7, "label": "x", "document": body }),
+    );
+    assert_eq!(r["error"]["code"], "bad_request", "{r}");
+    call(&mut ws, 2, "get_document", json!({}));
+    // Otra pestaña distinta de la cargada.
+    let r = call(
+        &mut ws,
+        3,
+        "apply_document",
+        json!({ "tab_id": "t2", "base_revision": 0, "label": "x", "document": body }),
+    );
+    assert_eq!(r["error"]["code"], "bad_request", "{r}");
+    assert!(
+        doc.calls()
+            .iter()
+            .all(|(m, _)| m != "tablet_apply_document")
+    );
+}
+
+#[test]
+fn malformed_sync_messages_are_refused_before_the_window() {
+    let doc = Arc::new(FakeDoc::new());
+    let (_s, p, addr, _) = start_doc(doc.clone());
+    let mut ws = tablet(addr, &p);
+    call(&mut ws, 1, "get_document", json!({}));
+    for (i, args) in [
+        json!({}),
+        json!({ "tab_id": "t1" }),
+        json!({ "tab_id": "t1", "base_revision": "7", "label": "x", "document": {} }),
+        json!({ "tab_id": "t1", "base_revision": 7, "label": "x", "document": "texto" }),
+        json!({ "tab_id": "t1", "base_revision": 7, "label": "x", "document": { "version": 99 } }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = call(&mut ws, 20 + i as u64, "apply_document", args);
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(
+            ["bad_args", "invalid"].contains(&r["error"]["code"].as_str().unwrap()),
+            "{r}"
+        );
+    }
+    assert!(
+        doc.calls()
+            .iter()
+            .all(|(m, _)| m != "tablet_apply_document")
+    );
+}
+
+#[test]
+fn a_window_that_never_answers_does_not_freeze_the_channel() {
+    let doc = Arc::new(FakeDoc::new());
+    doc.silent.store(true, Ordering::SeqCst);
+    let (_s, p, addr, _) = start_doc(doc);
+    let mut ws = tablet(addr, &p);
+    ws.send(Message::text(
+        json!({ "id": 1, "cmd": "get_document", "args": {} }).to_string(),
+    ))
+    .unwrap();
+    // Mientras esa petición espera, el canal sigue atendiendo lo demás.
+    assert_eq!(call(&mut ws, 2, "list_generators", Value::Null)["ok"], true);
+}
+
+#[test]
+fn document_events_reach_only_the_tablet_that_loaded_that_tab() {
+    let (_s, p, addr, bus) = start_doc(Arc::new(FakeDoc::new()));
+    let mut ws = tablet(addr, &p);
+    // Antes de cargar nada, no recibe avisos de ninguna pestaña.
+    bus.events
+        .send(super::docsync::document_event("t1", 8))
+        .unwrap();
+    let got = call(&mut ws, 1, "get_document", json!({}));
+    assert_eq!(
+        got["ok"], true,
+        "el primer mensaje debe ser la respuesta, no un aviso: {got}"
+    );
+    // Ya cargada `t1`: los de otra pestaña no llegan, los de `t1` sí.
+    bus.events
+        .send(super::docsync::document_event("t9", 1))
+        .unwrap();
+    bus.events
+        .send(super::docsync::document_event("t1", 12))
+        .unwrap();
+    let ev = read_json(&mut ws);
+    assert_eq!(ev["event"], "document", "{ev}");
+    assert_eq!(ev["tab_id"], "t1");
+    assert_eq!(ev["revision"], 12);
+}
+
+#[test]
+fn the_state_tells_whether_a_tablet_is_listening_and_closes_with_it() {
+    let state = DesignRemoteState::default();
+    assert!(!state.notify_document("t1", 1), "apagado: nadie escucha");
+    let on = state.configure(
+        &enabled(),
+        Arc::new(FakeAssets),
+        Arc::new(FakeDoc::new()),
+        loopback(),
+        0,
+    );
+    assert!(on.running);
+    assert!(!state.notify_document("t1", 1), "sin tablets conectadas");
+    let addr: SocketAddr = format!("127.0.0.1:{}", on.port).parse().unwrap();
+    let code = on.pair_url.unwrap();
+    let cookie = pair(addr, code.split("#pair=").nth(1).unwrap()).unwrap();
+    let mut ws = ws_open(addr, Some(&cookie), None).unwrap();
+    read_json(&mut ws);
+    call(&mut ws, 1, "get_document", json!({}));
+    assert!(state.notify_document("t1", 30));
+    let ev = read_json(&mut ws);
+    assert_eq!(
+        (ev["event"].as_str(), ev["revision"].as_u64()),
+        (Some("document"), Some(30))
+    );
+}
+
+#[test]
+fn replies_from_the_window_find_their_waiting_request() {
+    use crate::mcp_bridge::protocol::UiReply;
+    let state = DesignRemoteState::default();
+    let reply: UiReply = serde_json::from_value(json!({ "result": { "revision": 1 } })).unwrap();
+    assert!(!state.reply(99, reply), "nadie esperaba la 99");
+}
+
+// --- idioma de los errores ---
+
+#[test]
+fn errors_come_back_in_the_language_the_tablet_greeted_with() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    let say = |ws: &mut Ws, lang: Option<&str>, id: u64| {
+        if let Some(l) = lang {
+            ws.send(Message::text(
+                json!({ "event": "hello", "lang": l }).to_string(),
+            ))
+            .unwrap();
+        }
+        call(ws, id, "start_job", json!({}))["error"]["message"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let en = say(&mut ws, Some("en"), 1);
+    assert!(en.contains("is not available from the tablet"), "{en}");
+    let es = say(&mut ws, Some("es"), 2);
+    assert!(es.contains("no está disponible desde la tablet"), "{es}");
+    // Un idioma que no existe se ignora: queda el anterior.
+    let still = say(&mut ws, Some("fr"), 3);
+    assert_eq!(still, es);
+    // Y los errores de argumentos del comando también.
+    ws.send(Message::text(
+        json!({ "event": "hello", "lang": "en" }).to_string(),
+    ))
+    .unwrap();
+    let r = call(&mut ws, 4, "generate_code", json!({ "spec": 7 }));
+    assert!(
+        r["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Invalid arguments"),
+        "{r}"
+    );
+}
+
+// --- calco por bytes ---
+
+fn png_square() -> String {
+    use base64::Engine as _;
+    let mut img = image::GrayImage::from_pixel(64, 64, image::Luma([255]));
+    for y in 16..48 {
+        for x in 16..48 {
+            img.put_pixel(x, y, image::Luma([0]));
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageLuma8(img)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+}
+
+fn trace_args(data: &str) -> Value {
+    json!({ "data": data, "settings": {
+        "threshold": 0.5, "invert": false, "blur_px": 0.0, "speckle_px": 1,
+        "corner_threshold_deg": 60.0, "smoothing": 0.2, "mode": "spline" },
+        "size_mm": [40.0, 40.0] })
+}
+
+#[test]
+fn the_tablet_can_trace_an_image_sent_as_bytes() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    let r = call(&mut ws, 1, "trace_image_bytes", trace_args(&png_square()));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(!r["result"]["paths"].as_array().unwrap().is_empty(), "{r}");
+}
+
+#[test]
+fn tracing_by_bytes_never_takes_a_path_and_refuses_bad_data() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    // Una ruta no es un argumento de este comando.
+    let mut with_path = trace_args("");
+    with_path.as_object_mut().unwrap().remove("data");
+    with_path["path"] = json!("/etc/passwd");
+    let r = call(&mut ws, 1, "trace_image_bytes", with_path);
+    assert_eq!(r["error"]["code"], "bad_args", "{r}");
+    // Texto que no es base64; base64 de algo que no es PNG ni JPEG; un BMP; datos vacíos.
+    use base64::Engine as _;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    for (i, data) in [
+        "esto no es base64 !!!".to_string(),
+        b64(b"/etc/passwd"),
+        b64(b"BM\x00\x00\x00\x00"),
+        b64(b"GIF89a"),
+        String::new(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = call(
+            &mut ws,
+            10 + i as u64,
+            "trace_image_bytes",
+            trace_args(&data),
+        );
+        assert_eq!(r["ok"], false, "{data:?}: {r}");
+        assert_eq!(r["error"]["code"], "failed", "{data:?}: {r}");
+    }
+}
+
+#[test]
+fn tracing_by_bytes_has_a_size_limit() {
+    use crate::edit::trace::{MAX_TRACE_BYTES, run_trace_bytes};
+    use base64::Engine as _;
+    let settings = tlaku_trace::TraceSettings::default();
+    // Más bytes que el tope: se rechaza sin decodificar siquiera.
+    let big =
+        base64::engine::general_purpose::STANDARD.encode(vec![0x89u8; MAX_TRACE_BYTES + 1024]);
+    let e = run_trace_bytes(&big, &settings, [10.0, 10.0]).unwrap_err();
+    assert!(e.contains("MiB"), "{e}");
+    // Una cabecera PNG que dice 20000x20000 px: se rechaza por sus dimensiones, sin decodificar.
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &byte in data {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+    fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut body = kind.to_vec();
+        body.extend_from_slice(data);
+        let mut out = (data.len() as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(&body);
+        out.extend_from_slice(&crc32(&body).to_be_bytes());
+        out
+    }
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&20000u32.to_be_bytes());
+    ihdr.extend_from_slice(&20000u32.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 0, 0, 0, 0]);
+    let mut hdr = b"\x89PNG\r\n\x1a\n".to_vec();
+    hdr.extend_from_slice(&chunk(b"IHDR", &ihdr));
+    hdr.extend_from_slice(&chunk(b"IDAT", &[0x78, 0x9c]));
+    let huge = base64::engine::general_purpose::STANDARD.encode(hdr);
+    let e = run_trace_bytes(&huge, &settings, [10.0, 10.0]).unwrap_err();
+    assert!(e.contains("20000"), "{e}");
+}
+
+#[test]
+fn tracing_by_bytes_does_not_touch_the_disk() {
+    // Mismo resultado que calcar el mismo PNG desde un archivo, sin que el comando reciba ni lea rutas.
+    use base64::Engine as _;
+    let data = png_square();
+    let settings = tlaku_trace::TraceSettings {
+        speckle_px: 1,
+        ..Default::default()
+    };
+    let by_bytes = crate::edit::trace::run_trace_bytes(&data, &settings, [40.0, 40.0]).unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&data)
+        .unwrap();
+    let direct = tlaku_trace::trace_bytes(&bytes, &settings, [40.0, 40.0]).unwrap();
+    assert_eq!(by_bytes, direct);
 }
