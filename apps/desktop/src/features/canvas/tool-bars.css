@@ -41,3 +41,11 @@
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+
+/* Con puntero grueso (dedo o lápiz en tabletas) las opciones de las barras son zonas de 44 px. */
+@media (pointer: coarse) {
+  .tool-bar--touch .chip {
+    min-height: 44px;
+    padding-inline: var(--s-3);
+  }
+}

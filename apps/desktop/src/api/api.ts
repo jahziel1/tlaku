@@ -70,6 +70,8 @@ import type {
   ShapeOpResult,
   GeneratePartArgs,
   HullArgs,
+  FreehandArgs,
+  FreehandFit,
   TangentArgs,
   TangentCircle,
   WarpArgs,
@@ -726,6 +728,8 @@ export interface LaserApi {
   warpObjects(args: WarpArgs): Promise<DesignObject[]>;
   /** Una forma cerrada con el casco convexo (o cóncavo, con `max_edge`) de los objetos. */
   hullOutline(args: HullArgs): Promise<DesignObject[]>;
+  /** Dibujo a mano: ajusta el trazo (mm) a un camino limpio de línea central; `null` si el trazo es un punto. El cálculo es del motor. */
+  freehandFit(args: FreehandArgs): Promise<FreehandFit | null>;
   /** Generadores de piezas con su formulario y valores de fábrica (`edit/parts.rs`). */
   listGenerators(): Promise<GeneratorInfo[]>;
   /** Genera las piezas de un generador y las acomoda en filas; los parámetros inválidos vuelven en `error`, no como fallo. */
@@ -1101,6 +1105,7 @@ export const COMMAND_NAMES = {
   shapeOp: 'shape_op',
   warpObjects: 'warp_objects',
   hullOutline: 'hull_outline',
+  freehandFit: 'freehand_fit',
   listGenerators: 'list_generators',
   generatePart: 'generate_part',
   tangentCircles: 'tangent_circles',

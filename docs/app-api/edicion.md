@@ -38,6 +38,7 @@ interface TextObject {                // ObjectKind "text"
 | `font_capabilities` | `{ text: TextObject }` (solo cuentan `font_family`, `bold`, `italic` y `variations`) | `{ features: { tag, default_on, sample, changes, on: BezPath[], off: BezPath[] }[], axes: { tag, name \| null, min, default, max }[], instances: { name, coords: { tag, value }[] }[] }`: lo que la fuente declara en GSUB/GPOS (solo las funciones elegibles: `liga clig dlig calt kern salt ssNN cvNN swsh cswh smcp c2sc pcap c2pc lnum onum tnum pnum frac afrc zero case sups subs ordn`) y en `fvar`, con una muestra de letras que cada función cambia (`on`/`off`: curvas a 10 mm). Vacío para las fuentes de una línea. Un error si la familia no está instalada |
 | `geometry_op` | `{ op: "union" \| "difference" \| "intersection" \| "xor" \| "weld" \| "offset", objects: DesignObject[], distance?: number, join?: "round" \| "miter" \| "bevel" }` | `DesignObject[]` (resultado en coordenadas de documento, transform identidad) |
 | `shape_op` | `{ op: "trim" \| "break_apart" \| "optimize" \| "fillet" \| "cut_shapes" \| "resize_slots", objects: DesignObject[], params?: ShapeParams }` | `{ objects: DesignObject[], stats: ShapeStats }` (misma convención de resultado que `join`/`close`/`dedupe`) |
+| `freehand_fit` | `{ points: [number, number][], neighbors: DesignObject[], options: { tolerance: number, close_tolerance?: number, join_tolerance?: number, snap_angles?: boolean } }` | `FreehandFit \| null`: `{ path: BezPath, closed: boolean, joined_start: boolean, joined_end: boolean, nodes: number }`; `null` si el trazo es un punto (menos de 2 puntos distintos o un recorrido menor que dos tolerancias) |
 | `review_design` | `{ doc: Document, bed: [number, number], options?: ReviewOptions }` | `Finding[]` (lo grave primero; solo lee, no cambia nada) |
 | `list_generators` | | `GeneratorInfo[]`: `{ id: 'box' \| 'hinge' \| 'fit_test' \| 'joints' \| 'rounded_box', params: ParamSpec[], defaults: { [clave]: unknown } }` (formulario de cada generador de piezas y sus valores de fábrica; ver abajo) |
 | `generate_part` | `{ generator: string, params: { [clave]: unknown }, max_width_mm?: number \| null, gap_mm?: number \| null }` (snake_case: lleva `rename_all`) | `GenerateResult`: `{ parts: PlacedPart[], warnings: string[], width: number, height: number, error: { field: string \| null, message: string } \| null }` |
@@ -221,6 +222,29 @@ necesita más objetos que los afectados: quitar duplicados), `count`, `value`, `
 la misma con la que se arregla). `options` (todo opcional): `close_mm` 0,5, `join_mm` 0,1, `dedupe_mm` 0,01,
 `tiny_mm` 0,2, `node_mm` 0,02, `dpi_high` 2 y `dpi_low` 0,5. Los ocultos, las guías y las capas sin salida
 no entran en el análisis geométrico, y los bloqueados tampoco en lo que se arregla editando su trazo.
+
+### Dibujo a mano (`freehand_fit`)
+
+Convierte los puntos de un trazo hecho con lápiz, ratón o dedo en un camino limpio de **línea
+central** (sin grosor), listo para cortar o grabar. El cálculo es `tlaku_geom::fit_freehand`; la
+interfaz solo manda el trazo y agrega el resultado como un objeto vectorial con un solo paso de
+historial (herramienta «Dibujo a mano», atajo `D`).
+
+- **`points`**: los puntos del trazo en mm de documento (Y hacia arriba), ya suavizados por la interfaz
+  con un filtro 1€. La presión del lápiz no viaja: solo cambia el grosor de la tinta en pantalla y
+  no entra en la geometría.
+- **`options.tolerance`** (mm, obligatoria): el error máximo entre el trazo y el camino. La interfaz
+  la calcula a partir del zoom (unos 1,5 px de pantalla, entre 0,02 y 1 mm); ningún punto del trazo
+  queda a más de eso del resultado. `close_tolerance` cierra el trazo si el final queda a esa
+  distancia del inicio; `join_tolerance` pega cada extremo del trazo abierto al extremo más cercano
+  de un camino abierto de `neighbors` (el extremo pasa a coincidir exactamente; el otro objeto no
+  se toca, y «Unir» de `geometry_op` puede fundirlos después). `0` (el valor por omisión) apaga el
+  cierre y la unión. `snap_angles` endereza a 0, 45 o 90° una recta que queda a menos de 6° de uno de
+  esos ángulos.
+- **`neighbors`**: objetos del dibujo a los que se puede unir; solo cuentan sus caminos abiertos, con
+  su `transform`. Con `join_tolerance` en 0 se ignoran (la interfaz manda lista vacía).
+- **Resultado**: un solo subtrayecto de rectas y cúbicas de Bézier, con las esquinas del trazo como
+  nodos y `Close` si se cerró. Un trazo que es un punto devuelve `null` y no hay nada que agregar.
 
 ### Acomodo, varias hojas y retazos (`nest_start`, `nest_poll`, `nest_cancel`, `load_remnants`, `save_remnants`)
 

@@ -5,17 +5,17 @@
 //!   lo que la fuente realmente declara (para que la interfaz no ofrezca lo que no existe), con
 //!   una vista previa de cada función encendida y apagada.
 //! - [`selected_features`] y [`selected_variations`] convierten lo guardado en el objeto de
-//!   texto a los tipos de `rustybuzz`.
+//!   texto a los tipos de `harfrust`.
 
+use crate::face::Face;
 use crate::layout::outline;
 use crate::library::FontLibrary;
 use crate::spec::{FontAxis, FontFeature, TextSpec};
-use rustybuzz::{Feature, Variation};
+use harfrust::{Feature, Variation};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use skrifa::raw::types::Tag;
 use tlaku_core::bezpath::BezPath;
 use tlaku_i18n::tr;
-use ttf_parser::Tag;
 
 /// Tamaño (mm) de las muestras de vista previa.
 const PREVIEW_SIZE_MM: f64 = 10.0;
@@ -44,10 +44,10 @@ const MAX_SAMPLE_PARTS: usize = 5;
 pub(crate) fn parse_tag(s: &str) -> Option<Tag> {
     let b = s.as_bytes();
     (b.len() == 4 && b.iter().all(|c| (0x20..=0x7e).contains(c)))
-        .then(|| Tag::from_bytes(&[b[0], b[1], b[2], b[3]]))
+        .then(|| Tag::new(&[b[0], b[1], b[2], b[3]]))
 }
 
-/// Las funciones del objeto en el tipo de `rustybuzz` (las de etiqueta inválida se descartan;
+/// Las funciones del objeto en el tipo de `harfrust` (las de etiqueta inválida se descartan;
 /// `outline` ya las rechazó antes).
 pub(crate) fn selected_features(features: &[FontFeature]) -> Vec<Feature> {
     features
@@ -65,22 +65,6 @@ pub(crate) fn selected_variations(axes: &[FontAxis]) -> Vec<Variation> {
             })
         })
         .collect()
-}
-
-/// Etiquetas de todas las funciones que declaran GSUB y GPOS.
-pub(crate) fn layout_tags(face: &ttf_parser::Face) -> BTreeSet<[u8; 4]> {
-    let mut out = BTreeSet::new();
-    for table in [face.tables().gsub, face.tables().gpos]
-        .into_iter()
-        .flatten()
-    {
-        for i in 0..table.features.len() {
-            if let Some(f) = table.features.get(i) {
-                out.insert(f.tag.to_bytes());
-            }
-        }
-    }
-    out
 }
 
 fn is_user_feature(tag: &str) -> bool {
@@ -149,10 +133,8 @@ struct Probe {
 
 type Signature = Vec<(u32, i32, i32, i32)>;
 
-fn signature(face: &rustybuzz::Face, text: &str, features: &[Feature]) -> Signature {
-    let mut buffer = rustybuzz::UnicodeBuffer::new();
-    buffer.push_str(text);
-    let shaped = rustybuzz::shape(face, features, buffer);
+fn signature(face: &Face, text: &str, features: &[Feature]) -> Signature {
+    let shaped = face.shape(text, features);
     shaped
         .glyph_infos()
         .iter()
@@ -162,7 +144,7 @@ fn signature(face: &rustybuzz::Face, text: &str, features: &[Feature]) -> Signat
 }
 
 /// Busca letras que cambian al encender/apagar `tag`; devuelve la muestra y si hubo cambio.
-fn find_sample(face: &rustybuzz::Face, tag: Tag) -> (String, bool) {
+fn find_sample(face: &Face, tag: Tag) -> (String, bool) {
     let on = [Feature::new(tag, 1, ..)];
     let off = [Feature::new(tag, 0, ..)];
     let changes = |text: &str| signature(face, text, &on) != signature(face, text, &off);
@@ -191,75 +173,27 @@ fn find_sample(face: &rustybuzz::Face, tag: Tag) -> (String, bool) {
     }
 }
 
-fn name_string(face: &ttf_parser::Face, id: u16) -> Option<String> {
-    let names = face.names();
-    let english = names
+fn axis_tag(tag: Tag) -> String {
+    String::from_utf8_lossy(&tag.to_be_bytes()).into_owned()
+}
+
+/// Instancias con nombre de la tabla `fvar`.
+fn read_instances(face: &Face) -> Vec<InstanceInfo> {
+    face.named_instances()
         .into_iter()
-        .filter(|n| n.name_id == id && n.language_id == 0x409)
-        .find_map(|n| n.to_string());
-    english.or_else(|| {
-        names
-            .into_iter()
-            .filter(|n| n.name_id == id)
-            .find_map(|n| n.to_string())
-    })
-}
-
-fn be16(d: &[u8], at: usize) -> Option<usize> {
-    Some(usize::from(u16::from_be_bytes([
-        *d.get(at)?,
-        *d.get(at + 1)?,
-    ])))
-}
-
-/// Instancias con nombre de la tabla `fvar` (`ttf-parser` no las expone).
-fn read_instances(
-    face: &ttf_parser::Face,
-    axes: &[ttf_parser::VariationAxis],
-) -> Vec<InstanceInfo> {
-    let Some(data) = face.raw_face().table(Tag::from_bytes(b"fvar")) else {
-        return Vec::new();
-    };
-    let (Some(axes_at), Some(axis_count), Some(axis_size), Some(count), Some(size)) = (
-        be16(data, 4),
-        be16(data, 8),
-        be16(data, 10),
-        be16(data, 12),
-        be16(data, 14),
-    ) else {
-        return Vec::new();
-    };
-    if axis_count != axes.len() {
-        return Vec::new();
-    }
-    let first = axes_at + axis_count * axis_size;
-    let mut out = Vec::new();
-    for i in 0..count {
-        let at = first + i * size;
-        let Some(name_id) = be16(data, at) else { break };
-        let mut coords = Vec::new();
-        for (k, axis) in axes.iter().enumerate() {
-            let off = at + 4 + k * 4;
-            let Some(bytes) = data.get(off..off + 4) else {
-                break;
-            };
-            let fixed = i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-            coords.push(FontAxis {
-                tag: axis_tag(axis),
-                value: fixed as f32 / 65536.0,
-            });
-        }
-        if coords.len() != axes.len() {
-            break;
-        }
-        let name = name_string(face, name_id as u16).unwrap_or_else(|| format!("#{}", i + 1));
-        out.push(InstanceInfo { name, coords });
-    }
-    out
-}
-
-fn axis_tag(axis: &ttf_parser::VariationAxis) -> String {
-    String::from_utf8_lossy(&axis.tag.to_bytes()).into_owned()
+        .enumerate()
+        .map(|(i, inst)| InstanceInfo {
+            name: inst.name.unwrap_or_else(|| format!("#{}", i + 1)),
+            coords: inst
+                .coords
+                .into_iter()
+                .map(|(tag, value)| FontAxis {
+                    tag: axis_tag(tag),
+                    value,
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// Funciones y ejes de la cara que `spec` elige (familia, negrita, cursiva). Las vistas previas
@@ -272,10 +206,9 @@ pub fn font_capabilities(lib: &FontLibrary, spec: &TextSpec) -> Result<FontCapab
     let variations = selected_variations(&spec.variations);
     let found = lib
         .with_face_data(choice.id, |data, index| {
-            let mut face = rustybuzz::Face::from_slice(data, index)?;
-            let axes_raw: Vec<ttf_parser::VariationAxis> =
-                face.variation_axes().into_iter().collect();
-            let instances = read_instances(&face, &axes_raw);
+            let mut face = Face::from_slice(data, index)?;
+            let axes_raw = face.axes();
+            let instances = read_instances(&face);
             if face.is_variable() {
                 face.set_variations(&variations);
             }
@@ -283,20 +216,20 @@ pub fn font_capabilities(lib: &FontLibrary, spec: &TextSpec) -> Result<FontCapab
                 .iter()
                 .filter(|a| !a.hidden)
                 .map(|a| AxisInfo {
-                    tag: axis_tag(a),
-                    name: name_string(&face, a.name_id),
-                    min: a.min_value,
-                    default: a.def_value,
-                    max: a.max_value,
+                    tag: axis_tag(a.tag),
+                    name: face.name_string(a.name_id),
+                    min: a.min,
+                    default: a.default,
+                    max: a.max,
                 })
                 .collect();
             let mut probes = Vec::new();
-            for bytes in layout_tags(&face) {
+            for bytes in face.layout_tags() {
                 let tag_text = String::from_utf8_lossy(&bytes).into_owned();
                 if !is_user_feature(&tag_text) {
                     continue;
                 }
-                let (sample, changes) = find_sample(&face, Tag::from_bytes(&bytes));
+                let (sample, changes) = find_sample(&face, Tag::new(&bytes));
                 probes.push(Probe {
                     default_on: DEFAULT_ON.contains(&tag_text.as_str()),
                     tag: tag_text,

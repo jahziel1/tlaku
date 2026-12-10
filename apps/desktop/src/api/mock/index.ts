@@ -22,6 +22,7 @@ import { mockRuida } from './ruida';
 import { mockResume } from './resume';
 import { mockProbe } from './probe';
 import { mockDesign } from './design';
+import { mockFreehand } from './freehand';
 import { mockParts } from './parts';
 import { mockGeometry } from './geometry';
 import { mockReview } from './review';
@@ -270,6 +271,7 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
     ...mockShapes(lag),
     ...mockReview(lag),
     ...mockDesign(lag),
+    ...mockFreehand(lag),
     ...mockParts(lag),
     ...mockTrace(lag),
     ...mockTraceExtras(lag),

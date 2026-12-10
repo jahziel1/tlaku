@@ -19,6 +19,7 @@ import { createPickTool } from './pickTool';
 import { createPositionTool } from './positionTool';
 import { createTrimTool } from './trimTool';
 import { createFilletTool } from './filletTool';
+import { createFreehandTool } from './freehandTool';
 import { createWarpTool } from './warpTool';
 import { registerWarpActions } from './warpEditStore';
 import { createTextAt, editText, prefetchFonts } from './textTool';
@@ -94,6 +95,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
       marksTool.cancel();
       trimTool.cancel();
       filletTool.cancel();
+      freehandTool.cancel();
       warpTool.cancel();
       clearGesture();
       // Deformar guarda su malla entre gestos: se vuelve a dibujar tras limpiar el borrador.
@@ -114,6 +116,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
     const trimTool = createTrimTool(toolDeps);
     const filletTool = createFilletTool({ ...toolDeps, pick: (p, tol) => pickObject(pickCtx(), p, tol) });
     const warpTool = createWarpTool(toolDeps);
+    const freehandTool = createFreehandTool(toolDeps);
     const unregisterWarp = registerWarpActions({
       apply: () => warpTool.apply(),
       reset: () => warpTool.reset(),
@@ -180,6 +183,9 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
         case 'line':
           downLine(e, sx, sy, mods);
           break;
+        case 'freehand':
+          freehandTool.down(e);
+          break;
         case 'measure':
           measureTool.down(e, sx, sy, mods);
           break;
@@ -234,7 +240,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
         patchInteraction({ cursor: 'grab', hoverId: null });
         return;
       }
-      if (tool === 'rect' || tool === 'ellipse' || tool === 'line' || tool === 'polygon' || tool === 'star') {
+      if (tool === 'rect' || tool === 'ellipse' || tool === 'line' || tool === 'polygon' || tool === 'star' || tool === 'freehand') {
         patchInteraction({ cursor: 'crosshair', hoverId: null });
         return;
       }
@@ -289,6 +295,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
       const mods = modsOf(e);
       last = { sx, sy, mods };
       if (positionTool.move(e, sx, sy, mods)) return;
+      if (freehandTool.move(e)) return;
       if (nodeTool.move(e, sx, sy, mods)) return;
       if (warpTool.move(e, sx, sy, mods)) return;
       if (pickTool.move(e, sx, sy, mods)) return;
@@ -314,6 +321,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
     };
 
     const onUp = (e: PointerEvent) => {
+      if (freehandTool.up(e)) return;
       if (warpTool.up(e)) return;
       if (nodeTool.active()) {
         const [nx, ny] = local(e);

@@ -71,3 +71,11 @@ pub use unfillet::{Unfillet, unfillet_path};
 
 #[cfg(test)]
 mod tests_shapes;
+
+// Dibujo a mano: del trazo del lápiz a un camino limpio de línea central.
+mod freehand;
+
+pub use freehand::{ANGLE_SNAP_DEG, FreehandOptions, FreehandResult, fit_freehand};
+
+#[cfg(test)]
+mod tests_freehand;

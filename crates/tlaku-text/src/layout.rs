@@ -1,17 +1,19 @@
 //! Del texto a curvas: shaping, disposición en líneas y colocación en trayecto.
 
 use crate::effects::{MAX_BEND_DEG, bend_path, bend_radius, has_closed, weld_paths};
+use crate::face::Face;
 use crate::library::FontLibrary;
 use crate::linefont::LineFont;
 use crate::opentype::{parse_tag, selected_features, selected_variations};
 use crate::path_sampler::PathSampler;
 use crate::spec::{Align, FontFeature, TextSpec, VAlign};
 use serde::Serialize;
+use skrifa::outline::OutlinePen;
+use skrifa::raw::types::Tag;
 use std::collections::BTreeSet;
 use tlaku_core::bezpath::{BezPath, PathSeg};
 use tlaku_core::{Bounds, Point};
 use tlaku_i18n::tr;
-use ttf_parser::{GlyphId, OutlineBuilder, Tag};
 
 /// Distancias menores que esto (mm) se consideran el mismo punto.
 const EPS_MM: f64 = 1e-6;
@@ -40,7 +42,7 @@ pub struct TextOutline {
 
 /// Un glifo ya situado dentro de su línea.
 struct PlacedGlyph {
-    id: GlyphId,
+    id: u16,
     /// Posición de la pluma desde el inicio de la línea (mm).
     pen_x: f64,
     /// Avance propio del glifo (mm), sin el espaciado entre letras.
@@ -204,8 +206,7 @@ struct Shaped {
 }
 
 fn shape_and_extract(data: &[u8], index: u32, spec: &TextSpec) -> Result<Shaped, String> {
-    let mut face =
-        rustybuzz::Face::from_slice(data, index).ok_or_else(|| tr!("text.layout.face_damaged"))?;
+    let mut face = Face::from_slice(data, index).ok_or_else(|| tr!("text.layout.face_damaged"))?;
     let mut warnings = Vec::new();
     if !spec.variations.is_empty() {
         if face.is_variable() {
@@ -225,7 +226,7 @@ fn shape_and_extract(data: &[u8], index: u32, spec: &TextSpec) -> Result<Shaped,
     let mut features = Vec::new();
     if spec.letter_spacing_mm != 0.0 {
         for tag in [b"liga", b"clig", b"dlig"] {
-            features.push(rustybuzz::Feature::new(Tag::from_bytes(tag), 0, ..));
+            features.push(harfrust::Feature::new(Tag::new(tag), 0, ..));
         }
     }
     // Las funciones elegidas por el usuario van después: ante la misma etiqueta, la última gana.
@@ -242,21 +243,19 @@ fn shape_and_extract(data: &[u8], index: u32, spec: &TextSpec) -> Result<Shaped,
     let mut glyph_paths = std::collections::HashMap::new();
 
     for text_line in normalized.split('\n') {
-        let mut buffer = rustybuzz::UnicodeBuffer::new();
-        buffer.push_str(text_line);
-        let glyphs = rustybuzz::shape(&face, &features, buffer);
+        let glyphs = face.shape(text_line, &features);
         let infos = glyphs.glyph_infos();
         let positions = glyphs.glyph_positions();
 
         let mut placed = Vec::with_capacity(infos.len());
         let mut pen = 0.0;
         for (i, (info, pos)) in infos.iter().zip(positions).enumerate() {
-            let id = GlyphId(info.glyph_id as u16);
+            let id = info.glyph_id as u16;
             if i > 0 {
                 pen += spec.letter_spacing_mm;
             }
             let advance = f64::from(pos.x_advance) * scale;
-            if id.0 == 0 {
+            if id == 0 {
                 // Carácter sin glifo en esta fuente: no se dibuja el recuadro de "no definido".
                 let ch = text_line
                     .get(info.cluster as usize..)
@@ -266,7 +265,7 @@ fn shape_and_extract(data: &[u8], index: u32, spec: &TextSpec) -> Result<Shaped,
                 }
             } else {
                 glyph_paths
-                    .entry(id.0)
+                    .entry(id)
                     .or_insert_with(|| glyph_outline(&face, id, scale));
             }
             placed.push(PlacedGlyph {
@@ -358,7 +357,7 @@ fn shape_line_font(font: &LineFont, spec: &TextSpec) -> Shaped {
             });
             let advance = glyph.advance * unit;
             placed.push(PlacedGlyph {
-                id: GlyphId(id),
+                id,
                 pen_x: pen,
                 advance,
                 x_offset: 0.0,
@@ -408,16 +407,18 @@ fn is_word_space(line: &str, cluster: usize) -> bool {
 }
 
 /// Avisos de las funciones que se encienden y la fuente no declara (en GSUB ni GPOS).
-fn missing_feature_warnings(face: &rustybuzz::Face, features: &[FontFeature]) -> Vec<String> {
-    let have = crate::opentype::layout_tags(face);
+fn missing_feature_warnings(face: &Face, features: &[FontFeature]) -> Vec<String> {
+    let have = face.layout_tags();
     features
         .iter()
-        .filter(|f| f.value > 0 && parse_tag(&f.tag).is_some_and(|t| !have.contains(&t.to_bytes())))
+        .filter(|f| {
+            f.value > 0 && parse_tag(&f.tag).is_some_and(|t| !have.contains(&t.to_be_bytes()))
+        })
         .map(|f| tr!("text.layout.feature_missing", tag = f.tag))
         .collect()
 }
 
-/// Recoge los comandos de ttf-parser sin aplanar, ya escalados a mm.
+/// Recoge los comandos del contorno sin aplanar, ya escalados a mm.
 struct GlyphBuilder {
     scale: f64,
     segs: Vec<PathSeg>,
@@ -429,7 +430,7 @@ impl GlyphBuilder {
     }
 }
 
-impl OutlineBuilder for GlyphBuilder {
+impl OutlinePen for GlyphBuilder {
     fn move_to(&mut self, x: f32, y: f32) {
         let to = self.pt(x, y);
         self.segs.push(PathSeg::MoveTo { to });
@@ -451,13 +452,13 @@ impl OutlineBuilder for GlyphBuilder {
     }
 }
 
-fn glyph_outline(face: &rustybuzz::Face, id: GlyphId, scale: f64) -> BezPath {
+fn glyph_outline(face: &Face, id: u16, scale: f64) -> BezPath {
     let mut builder = GlyphBuilder {
         scale,
         segs: Vec::new(),
     };
     // Sin contorno (espacios) devuelve None: queda un trayecto vacío.
-    let _ = face.outline_glyph(id, &mut builder);
+    face.outline(id, &mut builder);
     clean(&BezPath(builder.segs))
 }
 
@@ -566,7 +567,7 @@ fn place(
     for (line_idx, line) in lines.iter().enumerate() {
         let baseline = -(line_idx as f64) * spec.line_spacing * spec.size_mm + y_shift;
         for g in &line.glyphs {
-            let Some(base) = glyph_paths.get(&g.id.0) else {
+            let Some(base) = glyph_paths.get(&g.id) else {
                 continue;
             };
             if base.0.is_empty() {

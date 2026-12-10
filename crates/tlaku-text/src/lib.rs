@@ -3,7 +3,7 @@
 //! - [`FontLibrary`] carga las fuentes (sistema o archivos) y elige la cara por familia,
 //!   negrita y cursiva, informando cuando hay que usar un sustituto.
 //! - [`outline`] convierte un [`TextSpec`] en curvas [`BezPath`](tlaku_core::bezpath::BezPath)
-//!   en milímetros, con kerning y ligaduras (rustybuzz), varias líneas y texto en trayecto.
+//!   en milímetros, con kerning y ligaduras (harfrust), varias líneas y texto en trayecto.
 //! - [`font_capabilities`] lista las funciones OpenType y los ejes variables que trae una fuente.
 //!
 //! Convenciones: Y hacia arriba, la línea base de la primera línea en `y = 0`; `size_mm` es el
@@ -11,6 +11,7 @@
 //! las fuentes, así que tanto la regla par-impar como la non-zero rellenan bien los huecos.
 
 mod effects;
+mod face;
 mod layout;
 mod library;
 mod linefont;
