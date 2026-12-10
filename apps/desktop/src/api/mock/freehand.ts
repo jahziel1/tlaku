@@ -1,6 +1,7 @@
 import { polylineBez } from '@/lib/bezpath';
 import { objectPolylines } from '@/lib/geometry';
 import type { LaserApi } from '../api';
+import { mockRecognizeShape } from './recognize';
 import type { FreehandArgs, FreehandFit, Point } from '../types';
 
 type Lag = <T>(value: () => T) => Promise<T>;
@@ -124,6 +125,6 @@ export function mockFreehandFit({ points, neighbors, options }: FreehandArgs): F
 }
 
 /** Dibujo a mano simulado (ver `edit/freehand.rs` para el real). */
-export function mockFreehand(lag: Lag): Pick<LaserApi, 'freehandFit'> {
-  return { freehandFit: (args) => lag(() => mockFreehandFit(args)) };
+export function mockFreehand(lag: Lag): Pick<LaserApi, 'freehandFit' | 'recognizeShape'> {
+  return { freehandFit: (args) => lag(() => mockFreehandFit(args)), recognizeShape: (args) => lag(() => mockRecognizeShape(args)) };
 }

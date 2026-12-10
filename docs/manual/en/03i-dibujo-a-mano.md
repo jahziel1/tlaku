@@ -19,7 +19,7 @@ A tap with no drag, or a tiny stroke, creates nothing.
 
 ## Toolbar options
 
-The bar over the canvas has four on/off buttons:
+The bar over the canvas has five on/off buttons:
 
 | Option | What it does |
 |---|---|
@@ -27,6 +27,17 @@ The bar over the canvas has four on/off buttons:
 | **Join to nearby ends** | If the start or the end lands within about 10 pixels of the end of another **open** path on the same layer, the end snaps exactly onto it. The other object is not touched; you can merge them afterwards with **Join** (Arrange menu). |
 | **Snap to 0, 45 and 90°** | Straightens an almost straight stroke (within 6° of those angles) so it is exact. It only acts on strokes that are a single straight line. |
 | **Draw with finger** | By default a finger does not draw (see below). With this option it leaves strokes too. |
+| **Recognize shapes on hold** (on by default) | See "Hold to recognize shapes", below. |
+
+## Hold to recognize shapes
+
+If, **without lifting, you keep the pen or mouse still for half a second** (a tremor of about 4 pixels is tolerated), the engine looks for the shape of what you drew. If it finds a **circle**, an **ellipse**, a **rectangle** (rotated, or straightened if it was within 4° of square), a **line** or a **polygon** with 3 to 8 sides, the ink is replaced by the clean shape as a preview. Then:
+
+- **Moving** without lifting resizes from the center (circle, ellipse, rectangle and polygon) or moves the nearest end (line).
+- **Lifting** creates the shape: circle, ellipse and rectangle become shapes with editable fields in the shape properties; the line and the polygon become paths. It is **one undo step**, "Recognized shape: <type>".
+- **`Esc`** with the shape showing goes back to the ink, and that stroke no longer tries to recognize: on release you get the usual fitted stroke.
+
+If nothing looks enough like a shape, the ink stays as it was. Turn it off with the **Recognize shapes on hold** button in the bar; the choice is remembered. The computation is done by the engine (`recognize_shape`).
 
 ## Pen, fingers and mouse
 
@@ -39,7 +50,7 @@ The bar over the canvas has four on/off buttons:
 
 ## What is missing or different
 
-- **It does not recognise shapes** (circle, rectangle, line) when you hold the pen still, and it does not snap to the grid: you get the fitted stroke, nothing more. For exact shapes use the shape tools.
+- **It does not snap to the grid**: the fitted stroke does not stick to it. Shapes recognized on hold do not either (see above).
 - **Tested with synthetic events and with the mouse**; **not yet with a real Wacom, Surface or iPad**. If you try it on one, tell us how it went.
 - The pen's coalesced events (`getCoalescedEvents`) are used when the browser offers them; on non-secure connections strokes may arrive with fewer points.
 - It is a desktop tool: editing from a tablet over the local network is future work.

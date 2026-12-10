@@ -1185,6 +1185,35 @@ export interface FreehandFit {
   nodes: number;
 }
 
+/** Qué forma reconoció `recognize_shape` (ver `docs/diseno-tablet-t4.md`). */
+export type ShapeKind = 'line' | 'circle' | 'ellipse' | 'rect' | 'polygon';
+
+/** Argumentos de `recognize_shape`: los puntos del trazo (mm de documento, Y hacia arriba) y el umbral opcional. */
+export interface RecognizeShapeArgs {
+  points: Point[];
+  options?: { max_rel_error?: number };
+}
+
+/** Forma que el motor reconoció en un trazo a mano; todo en mm de documento. */
+export interface RecognizedShape {
+  kind: ShapeKind;
+  /** Error RMS en mm de los puntos a la forma. */
+  error_mm: number;
+  /** Error relativo (0 a 1): `error_mm` entre la diagonal de la caja del trazo. */
+  rel_error: number;
+  /** circle, ellipse y rect: centro. line y polygon: centroide de los vértices. */
+  center: Point;
+  /** circle: rx = ry = radio. ellipse: semiejes. rect: mitad del ancho y del alto. 0 en line y polygon. */
+  rx: number;
+  ry: number;
+  /** ellipse y rect: giro en grados, antihorario, en [0, 180). 0 en lo demás. */
+  rotation_deg: number;
+  /** line: los 2 extremos. rect: las 4 esquinas. polygon: los n vértices (3 a 8). circle y ellipse: []. */
+  vertices: Point[];
+  /** El trazo estaba cerrado. */
+  closed: boolean;
+}
+
 export interface TangentArgs {
   /** Dos o tres operandos (un grupo viaja como un solo objeto). */
   objects: DesignObject[];
