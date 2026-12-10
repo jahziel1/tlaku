@@ -21,13 +21,15 @@ import { hasOpenProposal, useProposals, type Proposal } from './proposalStore';
  * - Nunca se cambia la pestaña desde la que corre un trabajo (`job_running`).
  * - Con una propuesta abierta en una pestaña (`propose_document`, ver `proposals.ts`), `apply_document`
  *   en esa pestaña da `conflict`: el usuario está decidiendo sobre otro cambio.
+ * - `decide_proposal` resuelve esa misma propuesta desde el chat (vista MCP Apps) por el mismo camino que los
+ *   botones de la ventana.
  * - Nada de esto toca la máquina.
  */
 
 /** Error del protocolo (lo que el cliente ve como `error`). */
 export class BridgeFault extends Error {
   constructor(
-    readonly code: 'bad_request' | 'conflict' | 'internal' | 'invalid' | 'job_running' | 'live_disabled' | 'not_found',
+    readonly code: 'bad_request' | 'busy' | 'conflict' | 'internal' | 'invalid' | 'job_running' | 'live_disabled' | 'no_proposal' | 'not_found',
     message: string,
     readonly data?: unknown,
   ) {
@@ -219,26 +221,62 @@ export function proposeDocumentResult(params: ApplyParams & { timeout_s?: number
   });
 }
 
-/** El usuario decide. «Aplicar» es un `apply_document` más (una sola entrada «Agente: …»); «Descartar» no toca nada. */
-export function decideProposal(id: number, decision: 'applied' | 'discarded'): void {
-  const p = useProposals.getState().open.find((o) => o.id === id);
-  if (!p) return;
+/**
+ * Resuelve una propuesta abierta: «Aplicar» es un `apply_document` más (una sola entrada «Agente: …»);
+ * «Descartar» no toca nada. Responde a la `propose_document` que esperaba y devuelve esa misma respuesta.
+ * Es el camino único: lo usan los botones de la ventana y `decide_proposal` (la vista dentro del chat).
+ */
+function resolveProposal(p: Proposal, decision: 'applied' | 'discarded'): McpBridgeReply {
   if (decision === 'discarded') {
-    settleProposal(p, { result: { decision: 'discarded' satisfies Decision } });
-    return;
+    const reply: McpBridgeReply = { result: { decision: 'discarded' satisfies Decision } };
+    settleProposal(p, reply);
+    return reply;
   }
   try {
     deciding = true;
     const { revision } = applyDocumentResult({ tab_id: p.tabId, base_revision: p.baseRevision, label: p.label, document: p.document }, true) as { revision: number };
     deciding = false;
-    settleProposal(p, { result: { decision: 'applied' satisfies Decision, revision } });
+    const reply: McpBridgeReply = { result: { decision: 'applied' satisfies Decision, revision } };
+    settleProposal(p, reply);
+    return reply;
   } catch (e) {
     deciding = false;
-    if (e instanceof BridgeFault && e.code === 'conflict') return expireProposal(p, 'change');
+    if (e instanceof BridgeFault && e.code === 'conflict') {
+      expireProposal(p, 'change');
+      return { result: { decision: 'expired' satisfies Decision } };
+    }
     const reply: McpBridgeReply =
       e instanceof BridgeFault ? { error: { code: e.code, message: e.message, ...(e.data !== undefined ? { data: e.data } : {}) } } : { error: { code: 'internal', message: errorMessage(e) } };
     settleProposal(p, reply);
+    return reply;
   }
+}
+
+/** El usuario decide en la ventana (botones, Esc). */
+export function decideProposal(id: number, decision: 'applied' | 'discarded'): void {
+  const p = useProposals.getState().open.find((o) => o.id === id);
+  if (p) resolveProposal(p, decision);
+}
+
+/**
+ * `decide_proposal`: el usuario decide desde la vista del chat (MCP Apps). Mismo efecto que el botón de la
+ * ventana: se cierra el diálogo y la `propose_document` que esperaba responde con la misma decisión.
+ * Errores: `no_proposal` (esa pestaña no tiene una abierta), `busy` (hay un trabajo en curso desde la
+ * pestaña: Aplicar está desactivado; la propuesta sigue abierta) y `conflict` (ya caducó porque el usuario editó).
+ */
+export function decideProposalResult(params: { tab_id: string; decision: 'apply' | 'discard' }): { decision: 'applied' | 'discarded'; revision?: number } {
+  const p = useProposals.getState().open.find((o) => o.tabId === params.tab_id);
+  if (!p) throw new BridgeFault('no_proposal', `There is no proposal waiting for the user in tab "${params.tab_id}" (it may already have been decided or expired).`);
+  if (params.decision === 'apply' && isJobOrigin(state(), p.tabId)) {
+    throw new BridgeFault('busy', 'A job is running from this tab, so Apply is disabled. The proposal is still open; the user can apply it when the job finishes.');
+  }
+  const reply = resolveProposal(p, params.decision === 'apply' ? 'applied' : 'discarded');
+  if (reply.error) throw new BridgeFault(reply.error.code as BridgeFault['code'], reply.error.message, reply.error.data);
+  const out = reply.result as { decision: 'applied' | 'discarded' | 'expired'; revision?: number };
+  if (out.decision === 'expired') {
+    throw new BridgeFault('conflict', 'The proposal expired because the design changed while it was open. Nothing was applied.', { current_revision: tabRevision(state(), p.tabId) ?? 0 });
+  }
+  return out as { decision: 'applied' | 'discarded'; revision?: number };
 }
 
 /** Cierra todas las propuestas con un error (se apagó la conexión en vivo o la interfaz se desmonta). */
@@ -294,6 +332,13 @@ export async function handleRequest(req: McpBridgeRequest): Promise<McpBridgeRep
         return { result: applyDocumentResult(p as unknown as ApplyParams) };
       case 'propose_document':
         return await proposeDocumentResult(p as unknown as ApplyParams & { timeout_s?: number });
+      case 'decide_proposal': {
+        const tabId = textParam(p, 'tab_id');
+        const decision = textParam(p, 'decision');
+        if (!tabId) throw new BridgeFault('bad_request', 'Missing "tab_id".');
+        if (decision !== 'apply' && decision !== 'discard') throw new BridgeFault('bad_request', '"decision" must be "apply" or "discard".');
+        return { result: decideProposalResult({ tab_id: tabId, decision }) };
+      }
       case 'open_path': {
         const path = textParam(p, 'path');
         if (!path) throw new BridgeFault('bad_request', 'Missing "path".');

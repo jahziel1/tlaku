@@ -9,7 +9,7 @@ import { setLanguage, t } from '@/i18n';
 import { DEFAULT_PREFS, useStore } from '@/store';
 import { emptyDocument } from '@/store/document';
 import { applyMcpLive, answerRequest, startMcpLive, useMcpLive } from './mcpLive';
-import { decideProposal, handleRequest } from './handlers';
+import { decideProposal, expireStaleProposals, handleRequest } from './handlers';
 import { useProposals } from './proposalStore';
 
 const s = () => useStore.getState();
@@ -483,5 +483,112 @@ describe('propose_document (modo propuesta)', () => {
     } finally {
       stop();
     }
+  });
+  describe('decide_proposal (decidir desde el chat)', () => {
+    const expireStale = expireStaleProposals;
+    const decide = (decision: unknown, tab: unknown = s().activeTabId) => handleRequest(req('decide_proposal', { tab_id: tab, decision }));
+
+    it('apply aplica la propuesta abierta: un solo paso de deshacer, revisión en la respuesta, y la propose_document pendiente responde igual', async () => {
+      const base = s().revision;
+      const answer = begin();
+      const r = await decide('apply');
+      expect(r.error).toBeUndefined();
+      expect(r.result).toEqual({ decision: 'applied', revision: base + 1 });
+      expect((await answer).result).toEqual({ decision: 'applied', revision: base + 1 });
+      expect(s().doc.objects).toHaveLength(3);
+      expect(s().past).toHaveLength(1);
+      expect(s().past[0]).toMatchObject({ label: 'history.agent', params: { label: 'un corazón' } });
+      expect(s().revision).toBe(base + 1);
+      expect(open()).toHaveLength(0);
+      s().undo();
+      expect(s().doc.objects).toHaveLength(1);
+    });
+
+    it('discard no cambia nada y la propose_document pendiente responde discarded', async () => {
+      const before = s().doc;
+      const revision = s().revision;
+      const answer = begin();
+      const r = await decide('discard');
+      expect(r.result).toEqual({ decision: 'discarded' });
+      expect((await answer).result).toEqual({ decision: 'discarded' });
+      expect(s().doc).toBe(before);
+      expect(s().revision).toBe(revision);
+      expect(s().past).toHaveLength(0);
+      expect(open()).toHaveLength(0);
+    });
+
+    it('sin propuesta abierta da no_proposal (y también una vez ya decidida)', async () => {
+      expect((await decide('apply')).error?.code).toBe('no_proposal');
+      const answer = begin();
+      expect((await decide('apply', 'otra-pestana')).error?.code).toBe('no_proposal');
+      expect((await decide('discard')).error).toBeUndefined();
+      await answer;
+      expect((await decide('discard')).error?.code).toBe('no_proposal');
+    });
+
+    it('con un trabajo en curso, apply da busy y la propuesta sigue abierta; discard sí funciona', async () => {
+      const answer = begin();
+      useStore.setState({ jobState: 'running', jobOrigin: { tabId: s().activeTabId } as never });
+      expect((await decide('apply')).error?.code).toBe('busy');
+      expect(open()).toHaveLength(1);
+      expect(s().doc.objects).toHaveLength(1);
+      expect((await decide('discard')).result).toEqual({ decision: 'discarded' });
+      expect((await answer).result).toEqual({ decision: 'discarded' });
+    });
+
+    it('si ya caducó porque el usuario editó, da no_proposal; si cambia durante aplicar, conflict y la propuesta recibe expired', async () => {
+      const answer = begin();
+      s().moveObjects([s().doc.objects[0]!.id], 5, 0);
+      expireStale();
+      expect((await answer).result).toEqual({ decision: 'expired' });
+      expect((await decide('apply')).error?.code).toBe('no_proposal');
+
+      // Caso de carrera: el diseño cambia sin que la caducidad automática haya corrido todavía.
+      const answer2 = begin();
+      s().moveObjects([s().doc.objects[0]!.id], 5, 0);
+      const r = await decide('apply');
+      expect(r.error).toMatchObject({ code: 'conflict', data: { current_revision: s().revision } });
+      expect((await answer2).result).toEqual({ decision: 'expired' });
+      expect(s().doc.objects).toHaveLength(1);
+      expect(open()).toHaveLength(0);
+    });
+
+    it('valida los campos: sin tab_id o con una decisión que no es apply/discard da bad_request y no toca la propuesta', async () => {
+      const answer = begin();
+      expect((await decide('apply', null)).error?.code).toBe('bad_request');
+      expect((await decide('applied')).error?.code).toBe('bad_request');
+      expect((await decide(undefined)).error?.code).toBe('bad_request');
+      expect(open()).toHaveLength(1);
+      await decide('discard');
+      await answer;
+    });
+
+    it('con la conexión en vivo apagada da live_disabled', async () => {
+      s().setPref('mcpLive', false);
+      expect((await decide('apply')).error?.code).toBe('live_disabled');
+    });
+
+    it('se atiende fuera de la cola: llega mientras la propose_document espera y las dos responden por separado', async () => {
+      const handlers: ((r: McpBridgeRequest) => void)[] = [];
+      vi.spyOn(api, 'on').mockImplementation(async (event, h) => {
+        if (event === 'mcp://request') handlers.push(h as never);
+        return () => undefined;
+      });
+      const stop = startMcpLive();
+      try {
+        await vi.waitFor(() => expect(handlers).toHaveLength(1));
+        const base = s().revision;
+        handlers[0]!({ req: 20, method: 'propose_document', params: { tab_id: s().activeTabId, base_revision: base, label: 'x', document: doc(2), timeout_s: 120 } });
+        await vi.waitFor(() => expect(open()).toHaveLength(1));
+        handlers[0]!({ req: 21, method: 'decide_proposal', params: { tab_id: s().activeTabId, decision: 'apply' } });
+        await vi.waitFor(() => expect(api.mcpBridge.replies).toHaveLength(2));
+        const byReq = Object.fromEntries(api.mcpBridge.replies.map((r) => [r.req, r.reply]));
+        expect(byReq[21]).toEqual({ result: { decision: 'applied', revision: base + 1 } });
+        expect(byReq[20]).toEqual({ result: { decision: 'applied', revision: base + 1 } });
+        expect(s().doc.objects).toHaveLength(2);
+      } finally {
+        stop();
+      }
+    });
   });
 });
