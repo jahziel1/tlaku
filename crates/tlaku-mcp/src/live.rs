@@ -158,6 +158,15 @@ impl TlakuServer {
             Failure::Local(e) => return e,
             Failure::Bridge(e) => e,
         };
+        if err.code() == Some("not_found") {
+            // La pestaña se cerró, o Tlaku se reinició (los ids de pestaña no sobreviven).
+            return ToolError::new(format!(
+                "The Tlaku tab this document followed ({}) no longer exists: it was closed or the app was restarted. \
+                 Your change was NOT applied: {doc_id} keeps its previous state and can no longer be sent to the app. \
+                 Use tlaku_app_status to see the open tabs and open one with tlaku_open_document (app: true).",
+                tab_text(&link.tab_id)
+            ));
+        }
         if !err.is_conflict() {
             return ToolError::new(format!(
                 "{} Your change was NOT applied: {doc_id} keeps its previous state.",

@@ -147,6 +147,13 @@ impl FakeBridge {
         t.revision += 1;
     }
 
+    /// El usuario cierra una pestaña (o la app se reinició y sus ids ya no existen).
+    pub fn close_tab(&self, tab_id: &str) {
+        let mut s = self.state.lock().unwrap();
+        s.tabs.retain(|t| t.id != json!(tab_id));
+        s.active = 0;
+    }
+
     pub fn set_job_running(&self, tab_id: &str, running: bool) {
         let mut s = self.state.lock().unwrap();
         s.tabs
@@ -264,7 +271,7 @@ fn handle(state: &Mutex<State>, id: &Value, method: &str, params: &Value) -> Val
             json!({"id": id, "result": {"live_enabled": true, "tabs": tabs}})
         }
         "get_document" => match find(&s, &params["tab_id"]) {
-            None => err(id, "not_found", "no such tab", None),
+            None => err(id, "not_found", "There is no tab \"missing\".", None),
             Some(i) => {
                 let t = &s.tabs[i];
                 json!({"id": id, "result": {"tab_id": t.id, "name": t.name, "path": t.path,
@@ -273,7 +280,7 @@ fn handle(state: &Mutex<State>, id: &Value, method: &str, params: &Value) -> Val
         },
         "apply_document" => {
             let Some(i) = find(&s, &params["tab_id"]) else {
-                return err(id, "not_found", "no such tab", None);
+                return err(id, "not_found", "There is no tab \"missing\".", None);
             };
             let base = params["base_revision"].as_u64().unwrap_or(u64::MAX);
             let label = params["label"].as_str().unwrap_or("").to_string();

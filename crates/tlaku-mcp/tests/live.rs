@@ -81,6 +81,35 @@ async fn closed_app_gives_how_to_open_it() {
     assert!(e.contains("Tlaku is not open"), "{e}");
 }
 
+/// Archivo de descubrimiento de una app que murió sin limpiar (por ejemplo `kill -9`): el `pid` ya
+/// no existe y el archivo del socket quedó en disco, pero nadie escucha.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_leftover_discovery_file_with_a_dead_pid_means_not_open() {
+    let dir = TempDir::new("lstale");
+    let sock = dir.join("dead.sock");
+    // Un socket sin dueño: se cierra el oyente y el archivo queda.
+    drop(std::os::unix::net::UnixListener::bind(&sock).unwrap());
+    assert!(sock.exists());
+    let file = dir.join("stale.json");
+    std::fs::write(
+        &file,
+        json!({"version": 1, "pid": 4_000_000, "token": "t",
+               "socket": {"kind": "unix", "path": sock.display().to_string()}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut c = Client::start_live(&[dir.path()], &file, 5_000).await;
+    let s = c.ok("tlaku_app_status", json!({})).await;
+    assert_eq!(s["live"], false, "{s}");
+    assert!(
+        s["note"].as_str().unwrap().contains("Tlaku is not open"),
+        "{s}"
+    );
+    let e = c.err("tlaku_open_document", json!({"app": true})).await;
+    assert!(e.contains("Tlaku is not open"), "{e}");
+}
+
 #[tokio::test]
 async fn live_connection_off_explains_the_switch() {
     let (bridge, mut c, _dir) = live("off", vec![tab("t1", "A")]).await;
@@ -326,6 +355,32 @@ async fn job_running_refuses_and_keeps_the_document() {
     )
     .await;
     assert_eq!(bridge.object_count("t1"), 1);
+}
+
+#[tokio::test]
+async fn a_closed_tab_is_explained_and_keeps_the_document() {
+    let (bridge, mut c, _dir) = live("gone", vec![tab("t1", "A"), tab("t2", "B")]).await;
+    let doc = open_linked(&mut c).await;
+    // La pestaña desaparece (el usuario la cerró, o la app se reinició y los ids son otros).
+    bridge.close_tab("t1");
+    let e = c
+        .err(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [rect("base")]}),
+        )
+        .await;
+    assert!(e.contains("no longer exists"), "{e}");
+    assert!(e.contains("NOT applied"), "{e}");
+    assert!(e.contains("tlaku_open_document (app: true)"), "{e}");
+    assert!(!e.contains(".."), "frase con doble punto: {e}");
+    let info = c.ok("tlaku_doc_info", json!({"doc_id": doc})).await;
+    assert_eq!(info["object_count"], 0);
+    assert_eq!(info["revision"], 0);
+    // Abrir la pestaña que queda funciona.
+    let r = c
+        .ok("tlaku_open_document", json!({"app": true, "tab_id": "t2"}))
+        .await;
+    assert_eq!(r["source"], "app", "{r}");
 }
 
 #[tokio::test]

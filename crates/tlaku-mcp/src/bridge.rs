@@ -147,7 +147,10 @@ impl BridgeError {
             Self::NotRunning => {
                 format!("Tlaku is not open, or its live connection is off. {OPEN_HINT}")
             }
-            Self::Remote { code, message, .. } => match code.as_str() {
+            Self::Remote { code, message, .. } => {
+                // La app termina sus frases con punto: sin quitarlo saldría «..» en el mensaje.
+                let message = message.trim().trim_end_matches('.');
+                match code.as_str() {
                 "live_disabled" => "Live connection is off: turn it on in Help > Connect an AI agent (MCP) inside Tlaku, then try again. \
                      (Without it you can still design in file mode and save a .tlaku in an allowed folder.)"
                     .to_string(),
@@ -164,11 +167,12 @@ impl BridgeError {
                                   Nothing was changed. Wait for the user to finish or stop the job in the app."
                     .to_string(),
                 "invalid" => format!(
-                    "Tlaku could not load the document: {message}. Nothing was changed; check the design with tlaku_check_design."
+                    "Tlaku could not load it: {message}. Nothing was changed. If you sent a batch, check the design with tlaku_check_design."
                 ),
                 "conflict" => format!("Tlaku reported a revision conflict: {message}"),
                 _ => format!("Tlaku reported an error ({code}): {message}"),
-            },
+                }
+            }
             Self::Io(e) => format!(
                 "The connection with Tlaku failed ({e}). The app may have been closed: check with tlaku_app_status and try again. \
                  If the change was a batch, nothing was confirmed here."
@@ -176,7 +180,9 @@ impl BridgeError {
             Self::Timeout(what) => format!(
                 "Tlaku did not answer {what} in time. The app may be busy or stuck; check with tlaku_app_status and try again."
             ),
-            Self::Protocol(e) => format!("Tlaku sent a reply this server cannot understand ({e}). Update both to the same version."),
+            Self::Protocol(e) => format!(
+                "Tlaku sent a reply this server cannot understand ({e}). Update both to the same version."
+            ),
         }
     }
 
@@ -584,4 +590,44 @@ fn read_discovery_file(path: &Path) -> Result<Discovery, BridgeError> {
     };
     serde_json::from_str(&text)
         .map_err(|e| BridgeError::Protocol(format!("discovery file {}: {e}", path.display())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn remote(code: &str, message: &str) -> BridgeError {
+        BridgeError::Remote {
+            code: code.into(),
+            message: message.into(),
+            data: None,
+        }
+    }
+
+    /// La app termina sus frases con punto; el mensaje para el agente no debe quedar con «..».
+    #[test]
+    fn messages_from_the_app_do_not_double_the_period() {
+        for (code, msg) in [
+            ("not_found", "There is no tab \"t1\"."),
+            (
+                "invalid",
+                "\"a.tlaku\" could not be opened (unsupported format or damaged file).",
+            ),
+            ("conflict", "base_revision is stale."),
+            ("internal", "The window did not answer in time."),
+        ] {
+            let text = remote(code, msg).message();
+            assert!(!text.contains(".."), "{code}: {text}");
+            assert!(text.contains(msg.trim_end_matches('.')), "{code}: {text}");
+        }
+    }
+
+    /// Un `invalid` de `open_path` no habla de «el documento» ni manda a revisar un diseño que
+    /// no se tocó.
+    #[test]
+    fn invalid_is_not_only_about_batches() {
+        let text = remote("invalid", "x could not be opened.").message();
+        assert!(text.contains("Nothing was changed"), "{text}");
+        assert!(text.contains("If you sent a batch"), "{text}");
+    }
 }
