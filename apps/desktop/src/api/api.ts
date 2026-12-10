@@ -15,6 +15,7 @@ import type {
   GalvoState,
   GalvoVerifyReport,
   ImportResult,
+  DesignCutPreview,
   JobArgs,
   JobPreview,
   LhyPreview,
@@ -424,6 +425,47 @@ export interface RemoteStartResult {
   message?: string;
 }
 
+/** Diseñar desde una tablet por la red local (Ayuda): ver `docs/app-api/diseno-tablet.md` y `src-tauri/src/design_remote/`. */
+export interface DesignRemoteConfig {
+  enabled: boolean;
+  /** IP de la red local donde escuchar; `null` = la recomendada. */
+  ip: string | null;
+}
+
+/** Una tablet emparejada con la computadora. */
+export interface DesignRemoteSession {
+  id: string;
+  /** Aparato y navegador aproximados (`iPad · Safari`). */
+  label: string;
+  ip: string;
+  /** Cuándo entró, ms desde 1970. */
+  since_ms: number;
+  /** Tiene el candado de editor. */
+  editor: boolean;
+  /** Su conexión de edición está abierta ahora. */
+  connected: boolean;
+}
+
+/** Estado real del servidor de diseño para tablets. */
+export interface DesignRemoteStatus {
+  running: boolean;
+  port: number;
+  ip: string | null;
+  /** Dirección sin el código. */
+  url: string | null;
+  /** Dirección con el código de un solo uso (`http://ip:puerto/#pair=código`): la del QR. `null` si ya se usó o caducó. */
+  pair_url: string | null;
+  /** El QR de `pair_url` como SVG. */
+  qr_svg: string | null;
+  /** Segundos que le quedan al código. */
+  code_expires_in_s: number | null;
+  /** La tablet que edita ahora (conexión abierta), si hay una. */
+  editor: DesignRemoteSession | null;
+  sessions: DesignRemoteSession[];
+  error: string | null;
+  addrs: RemoteAddr[];
+}
+
 /** Familia de firmware que reconoce `probe_port`. */
 export type ProbeFamily = 'grbl' | 'grbl_hal' | 'fluid_nc' | 'grbl_lpc' | 'marlin' | 'smoothie' | 'unknown';
 
@@ -467,6 +509,12 @@ export interface LaserApi {
 
   // Trabajo
   computeJob(args: JobArgs): Promise<JobPreview>;
+  /**
+   * La vista previa del corte para la tablet: como `computeJob`, pero sin máquina ni disco (punto de partida
+   * fijo, las imágenes enlazadas se omiten y se cuentan, el perfil sin datos de conexión). Solo para mirar.
+   * Es la que usa la tablet (`REMOTE_COMMANDS`).
+   */
+  designCutPreview(args: JobArgs): Promise<DesignCutPreview>;
   exportGcode(args: JobArgs & { path: string }): Promise<ExportResult>;
   /**
    * Aviso (no bloquea) de que el enlace serie del perfil (baudios) no da abasto para el trabajo en su
@@ -506,6 +554,17 @@ export interface LaserApi {
   /** Un cuadro de la cámara (JPEG en base64; vacío = apagada). Devuelve si algún celular lo espera. */
   remoteCameraFrame(args: { jpeg_b64: string }): Promise<boolean>;
   remoteStartResult(args: { result: RemoteStartResult }): Promise<void>;
+  /** Enciende, apaga o mueve el servidor que sirve el editor a una tablet por la red local (apagado de fábrica). */
+  designRemoteConfigure(args: { config: DesignRemoteConfig }): Promise<DesignRemoteStatus>;
+  designRemoteStatus(): Promise<DesignRemoteStatus>;
+  /** Código de emparejamiento nuevo: el anterior deja de valer. */
+  designRemoteNewCode(): Promise<DesignRemoteStatus>;
+  /** Desconecta a una tablet (y libera el candado de editor si lo tenía). */
+  designRemoteKick(args: { id: string }): Promise<DesignRemoteStatus>;
+  /** Contesta una petición `design://request` de la tablet. `false` si ya nadie la esperaba (venció). Solo la ventana de la PC. */
+  designRemoteReply(args: { req: number; reply: McpBridgeReply }): Promise<boolean>;
+  /** El documento de una pestaña cambió en la PC. Avisa a las tablets que la cargaron; `false` si no hay ninguna escuchando. */
+  designRemoteDocumentChanged(args: { tab_id: string; revision: number }): Promise<boolean>;
   /**
    * Conecta. `device` es el perfil activo: con `kind = ruida` el motor usa su IP (`connection`),
    * su magic y su cama en lugar del puerto serie (`port` solo se usa para `virtual:ruida`). Con
@@ -745,6 +804,11 @@ export interface LaserApi {
   /** Círculos tangentes a 2 o 3 operandos, de menor a mayor radio; vacío si no hay solución. */
   tangentCircles(args: TangentArgs): Promise<TangentCircle[]>;
   traceImage(args: { path: string; settings: TraceSettings; size_mm: [number, number] }): Promise<TraceResult>;
+  /**
+   * Como `traceImage`, pero la imagen llega por sus bytes (base64 de un PNG o JPEG, hasta 12 MiB): no
+   * toca el disco. Es la que usa la tablet (`REMOTE_COMMANDS`).
+   */
+  traceImageBytes(args: { data: string; settings: TraceSettings; size_mm: [number, number] }): Promise<TraceResult>;
   /**
    * Convierte las formas de `selection` (vectores y texto) en un PNG negro sobre blanco a `options.dpi`,
    * escrito en `dir` (o en la carpeta temporal si es `null`) con el nombre `<stem>-bitmap-<n>.png`.
@@ -1030,6 +1094,7 @@ export const COMMAND_NAMES = {
   saveProject: 'save_project',
   loadProject: 'load_project',
   computeJob: 'compute_job',
+  designCutPreview: 'design_cut_preview',
   exportGcode: 'export_gcode',
   listDevices: 'list_devices',
   saveDevice: 'save_device',
@@ -1048,6 +1113,12 @@ export const COMMAND_NAMES = {
   remoteSetLive: 'remote_set_live',
   remoteCameraFrame: 'remote_camera_frame',
   remoteStartResult: 'remote_start_result',
+  designRemoteConfigure: 'design_remote_configure',
+  designRemoteStatus: 'design_remote_status',
+  designRemoteNewCode: 'design_remote_new_code',
+  designRemoteKick: 'design_remote_kick',
+  designRemoteReply: 'design_remote_reply',
+  designRemoteDocumentChanged: 'design_remote_document_changed',
   connect: 'connect',
   disconnect: 'disconnect',
   machineCommand: 'machine_command',
@@ -1121,6 +1192,7 @@ export const COMMAND_NAMES = {
   generatePart: 'generate_part',
   tangentCircles: 'tangent_circles',
   traceImage: 'trace_image',
+  traceImageBytes: 'trace_image_bytes',
   vectorsToBitmap: 'vectors_to_bitmap',
   saveProcessedImage: 'save_processed_image',
   previewImage: 'preview_image',
@@ -1224,6 +1296,7 @@ export const EVENT_NAMES: readonly EventName[] = [
   'remote://start',
   'remote://action',
   'mcp://request',
+  'design://request',
   'app://open-files',
   'menu://preferences',
 ];

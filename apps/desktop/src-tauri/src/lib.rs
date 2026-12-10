@@ -13,6 +13,7 @@ mod autosave;
 mod backup;
 mod commands;
 mod community_catalog;
+mod design_remote;
 mod edit;
 mod engine;
 pub mod hwtest;
@@ -197,6 +198,7 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
         .manage(AppState::default())
         .manage(automation::AutomationState::default())
         .manage(remote::RemoteState::default())
+        .manage(design_remote::DesignRemoteState::default())
         .manage(live_window::LiveWindowState::default())
         .manage(mcp_bridge::BridgeState::default())
         .manage(open_files::OpenFilesState::default())
@@ -229,6 +231,12 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             remote::remote_set_live,
             remote::remote_camera_frame,
             remote::remote_start_result,
+            design_remote::design_remote_status,
+            design_remote::design_remote_configure,
+            design_remote::design_remote_new_code,
+            design_remote::design_remote_kick,
+            design_remote::design_remote_reply,
+            design_remote::design_remote_document_changed,
             commands::connect,
             commands::disconnect,
             commands::machine_command,
@@ -307,6 +315,8 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             edit::freehand::freehand_fit,
             edit::design::tangent_circles,
             edit::trace::trace_image,
+            edit::trace::trace_image_bytes,
+            edit::cut_preview::design_cut_preview,
             edit::trace::vectors_to_bitmap,
             edit::trace::save_processed_image,
             edit::imaging::preview_image,

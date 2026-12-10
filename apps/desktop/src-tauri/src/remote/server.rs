@@ -114,7 +114,7 @@ fn auth_error(e: &AuthError) -> Response {
 // Filtros
 // ---------------------------------------------------------------------------
 
-fn header_str(h: &HeaderMap, name: header::HeaderName) -> Option<&str> {
+pub(crate) fn header_str(h: &HeaderMap, name: header::HeaderName) -> Option<&str> {
     h.get(name).and_then(|v| v.to_str().ok())
 }
 
@@ -141,7 +141,7 @@ fn header_token(h: &HeaderMap) -> Option<String> {
 
 /// `Host` debe ser una IP (con o sin puerto): así un sitio que apunte su nombre a esta PC no puede
 /// hablar con el servidor desde el navegador.
-fn host_is_ip(h: &HeaderMap) -> bool {
+pub(crate) fn host_is_ip(h: &HeaderMap) -> bool {
     let Some(host) = header_str(h, header::HOST) else {
         return false;
     };
@@ -160,7 +160,7 @@ fn host_is_ip(h: &HeaderMap) -> bool {
 }
 
 /// Si el navegador manda `Origin`, debe ser este mismo servidor.
-fn origin_matches(h: &HeaderMap) -> bool {
+pub(crate) fn origin_matches(h: &HeaderMap) -> bool {
     let Some(origin) = header_str(h, header::ORIGIN) else {
         return true;
     };

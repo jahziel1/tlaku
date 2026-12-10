@@ -19,6 +19,7 @@ import { mockSettingsBackup } from './settingsBackup';
 import { mockAutomation } from './automation';
 import { mockMcpBridge, type MockMcpBridge } from './mcpBridge';
 import { mockRemote, type MockRemote } from './remote';
+import { mockDesignRemote, type MockDesignRemote } from './designRemote';
 import { mockRuida } from './ruida';
 import { mockResume } from './resume';
 import { mockProbe } from './probe';
@@ -51,6 +52,8 @@ export interface MockApi extends LaserApi {
   readonly remote: MockRemote;
   /** Para pruebas: lo que el puente del MCP en vivo simulado recibió de la ventana. */
   readonly mcpBridge: MockMcpBridge;
+  /** Para pruebas: el servidor de diseño para tablets simulado. */
+  readonly designRemote: MockDesignRemote;
   /** Para pruebas y capturas: la carpeta de respaldo simulada (unidad ausente, respaldo de otra computadora). */
   readonly backupSim: MockBackupSim;
   dispose(): void;
@@ -83,6 +86,7 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
   const { onLive, ...liveWindowApi } = mockLiveWindow(lag);
   const remoteApi = mockRemote(lag);
   const bridgeApi = mockMcpBridge(lag);
+  const { designRemote, ...designRemoteApi } = mockDesignRemote(lag);
   const ruidaApi = mockRuida(lag, machine);
   const resumeApi = mockResume(lag, machine);
   const bundleFiles = new Map<string, UserBundle>();
@@ -116,6 +120,13 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
     loadProject: ({ path }) => lag(() => clone(projects.get(path) ?? sampleDocument())),
 
     computeJob: ({ doc, device, options: o }) => lag(() => mockComputeJob(doc, device, o)),
+    designCutPreview: ({ doc, device, options: o }) =>
+      lag(() => {
+        // Como el motor: sin imágenes enlazadas (se cuentan) y siempre con origen absoluto.
+        const images = doc.objects.filter((ob) => ob.kind.type === 'image').length;
+        const kept = { ...doc, objects: doc.objects.filter((ob) => ob.kind.type !== 'image') };
+        return { preview: mockComputeJob(kept, device, { ...o, start_from: 'absolute', user_origin: null }), omitted_images: images };
+      }),
     exportGcode: ({ doc, device, options: o }) =>
       lag(() => {
         const p = mockComputeJob(doc, device, o);
@@ -292,6 +303,8 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
     ...mockAutomation(lag),
     ...remoteApi,
     ...bridgeApi,
+    designRemote,
+    ...designRemoteApi,
     ...mockDevices(lag),
     ...mockFileio(lag),
     ...mockPrefs(lag),

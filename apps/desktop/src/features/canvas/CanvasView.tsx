@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { getApiKind } from '@/api';
 import type { DesignObject } from '@/api/types';
 import { FileUp } from 'lucide-react';
 import { t } from '@/i18n';
@@ -158,6 +159,9 @@ export function CanvasView() {
   const deviceName = useStore((s) => selectActiveDevice(s).name);
   const empty = useStore((s) => s.doc.objects.length === 0);
   const importCmd = useCommand('file.import');
+  // En la tablet (transporte remoto) no hay archivos ni máquina: sin «Importar», sin barra de producción
+  // ni barra numérica de escritorio (la interfaz táctil trae las suyas, ver `features/tablet`).
+  const tablet = getApiKind() === 'remote';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -232,7 +236,7 @@ export function CanvasView() {
 
   return (
     <div className="canvas-view" style={{ ['--ruler' as string]: `${RULER_SIZE}px` }}>
-      {nodeTool ? <NodeBar /> : <NumericBar />}
+      {tablet ? null : nodeTool ? <NodeBar /> : <NumericBar />}
       <div className="canvas-corner" aria-hidden="true">{unitSymbol(units)}</div>
       <Ruler axis="x" length={rulerW} bedLength={bedSize.x} />
       <Ruler axis="y" length={rulerH} bedLength={bedSize.y} />
@@ -245,7 +249,7 @@ export function CanvasView() {
         </div>
         <PriorityBadges />
         <SnapBar />
-        <QuickBar />
+        {tablet ? null : <QuickBar />}
         <WarpBar />
         <FilletBar />
         <FreehandBar />
@@ -258,12 +262,14 @@ export function CanvasView() {
         {empty && (
           <div className="canvas-empty">
             <p className="canvas-empty__title">{t('canvas.empty.title')}</p>
-            <p className="canvas-empty__text">{t('canvas.empty.text')}</p>
-            <button type="button" className="btn btn--accent" onClick={importCmd.run}>
-              <FileUp size={15} aria-hidden="true" />
-              {importCmd.label}
-              <kbd className="kbd">{importCmd.shortcut}</kbd>
-            </button>
+            <p className="canvas-empty__text">{t(tablet ? 'tablet.empty.text' : 'canvas.empty.text')}</p>
+            {!tablet && (
+              <button type="button" className="btn btn--accent" onClick={importCmd.run}>
+                <FileUp size={15} aria-hidden="true" />
+                {importCmd.label}
+                <kbd className="kbd">{importCmd.shortcut}</kbd>
+              </button>
+            )}
           </div>
         )}
       </div>

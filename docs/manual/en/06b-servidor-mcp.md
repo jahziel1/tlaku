@@ -251,4 +251,4 @@ If Tlaku is not open, the agent can still design in file mode, save the `.tlaku`
 
 ---
 
-Next: [Preview and cut order](07-vista-previa.md)
+Next: [Designing from a tablet](06c-disenar-desde-tablet.md)

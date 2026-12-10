@@ -6,6 +6,7 @@ import { getPref, useStore } from '@/store';
 import { isJobBusy } from '@/store/selectors';
 import { JobLogDialog } from './JobLogDialog';
 import { McpDialog } from './McpDialog';
+import { TabletDialog } from '@/features/tablet';
 import { CopyButton } from './CopyButton';
 import { Frame } from './HelpFrame';
 import { OpenFormButton, ShareMachineDialog, ShareMaterialDialog, useBugReportUrl } from './ShareDialogs';
@@ -358,6 +359,8 @@ export function HelpDialogHost() {
       return <JobLogDialog />;
     case 'mcp':
       return <McpDialog />;
+    case 'tablet':
+      return <TabletDialog />;
     case 'update':
       return <UpdateDialog />;
     default:

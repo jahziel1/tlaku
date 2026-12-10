@@ -35,6 +35,84 @@ pub async fn trace_image(
         .map_err(crate::edit::task_interrupted)?
 }
 
+/// Tamaño máximo (ya decodificado) de una imagen que llega por bytes, p. ej. desde una tablet.
+pub const MAX_TRACE_BYTES: usize = 12 * 1024 * 1024;
+
+/// ¿Empieza como PNG o JPEG? (Se mira la firma, no la extensión: aquí no hay nombre de archivo.)
+fn is_png_or_jpeg(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+}
+
+/// Traza una imagen que llega **por sus bytes** (base64 de un PNG o JPEG), sin tocar el disco.
+/// Mismo resultado que [`run_trace`]. Los límites van antes de decodificar: tamaño de los datos,
+/// formato por su firma y dimensiones leídas de la cabecera (una imagen «bomba» no llega a pedir
+/// memoria).
+pub fn run_trace_bytes(
+    data_b64: &str,
+    settings: &TraceSettings,
+    size_mm: [f64; 2],
+) -> Result<TraceResult, String> {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+    // Base64 es 4/3 del tamaño real: se descarta lo desmesurado sin decodificarlo.
+    if data_b64.len() > MAX_TRACE_BYTES / 3 * 4 + 8 {
+        return Err(tr!(
+            "desktop.design_remote.trace.too_big",
+            size = data_b64.len() / 4 * 3 / (1024 * 1024),
+            max = MAX_TRACE_BYTES / (1024 * 1024)
+        ));
+    }
+    let bytes = STANDARD
+        .decode(data_b64.trim())
+        .map_err(|_| tr!("desktop.design_remote.trace.bad_data"))?;
+    if bytes.len() > MAX_TRACE_BYTES {
+        return Err(tr!(
+            "desktop.design_remote.trace.too_big",
+            size = bytes.len() / (1024 * 1024),
+            max = MAX_TRACE_BYTES / (1024 * 1024)
+        ));
+    }
+    if !is_png_or_jpeg(&bytes) {
+        return Err(tr!("desktop.design_remote.trace.bad_format"));
+    }
+    // Las dimensiones salen de la cabecera: si no caben, no se decodifica.
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(|e| tr!("trace.lib.decode_failed", error = e))?
+        .into_dimensions()
+        .map_err(|e| tr!("trace.lib.decode_failed", error = e))?;
+    if w > tlaku_trace::MAX_DIMENSION_PX
+        || h > tlaku_trace::MAX_DIMENSION_PX
+        || u64::from(w) * u64::from(h) > tlaku_trace::MAX_PIXELS
+    {
+        return Err(tr!(
+            "trace.lib.too_big",
+            w = w,
+            h = h,
+            max_side = tlaku_trace::MAX_DIMENSION_PX,
+            max_mp = tlaku_trace::MAX_PIXELS / 1_000_000
+        ));
+    }
+    tlaku_trace::trace_bytes(&bytes, settings, size_mm)
+}
+
+/// Calca una imagen que llega por sus bytes (base64 de PNG o JPEG): la variante de `trace_image`
+/// que **no toca el disco** y la que usa la tablet de diseño. Sin ruta, sin archivo.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn trace_image_bytes(
+    data: String,
+    settings: TraceSettings,
+    size_mm: [f64; 2],
+) -> Result<TraceResult, String> {
+    // El idioma del hilo (el de la tablet, si viene de ella) viaja al hilo de cálculo.
+    let locale = tlaku_i18n::locale();
+    tauri::async_runtime::spawn_blocking(move || {
+        tlaku_i18n::with_locale(locale, || run_trace_bytes(&data, &settings, size_mm))
+    })
+    .await
+    .map_err(crate::edit::task_interrupted)?
+}
+
 // ---------------------------------------------------------------------------------------------
 // Convertir a mapa de bits (D82) y guardar la imagen procesada
 // ---------------------------------------------------------------------------------------------
