@@ -177,7 +177,7 @@ impl BridgeServer {
     }
 
     /// Ruta del socket (para las pruebas).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn socket_path(&self) -> &Path {
         &self.socket_path
     }

@@ -6,7 +6,9 @@ use super::protocol::{
     BridgeError, Code, MAX_LABEL_CHARS, Method, UiReply, normalize_document, parse_request,
     validate_params,
 };
-use super::server::{BridgeServer, LineRead, LineReader, ServerConfig, new_token, socket_path};
+#[cfg(unix)]
+use super::server::socket_path;
+use super::server::{BridgeServer, LineRead, LineReader, ServerConfig, new_token};
 use super::session::{Backend, Outcome, Session, Slot};
 use super::{AppBackend, Pending, UiLink};
 use interprocess::local_socket::traits::Stream as _;
@@ -623,6 +625,7 @@ fn ruta_del_descubrimiento_y_del_socket() {
 // El socket de verdad
 // ---------------------------------------------------------------------------
 
+#[cfg(unix)]
 struct Rig {
     server: BridgeServer,
     dir: PathBuf,
@@ -631,14 +634,17 @@ struct Rig {
     echo: Arc<Echo>,
 }
 
+#[cfg(unix)]
 struct EchoRef(Arc<Echo>);
 
+#[cfg(unix)]
 impl Backend for EchoRef {
     fn call(&self, method: Method, params: Value) -> Result<Value, BridgeError> {
         self.0.call(method, params)
     }
 }
 
+#[cfg(unix)]
 fn rig(tag: &str) -> Rig {
     let dir = temp_dir(tag);
     let discovery_path = dir.join("mcp-bridge.json");
@@ -663,6 +669,7 @@ fn rig(tag: &str) -> Rig {
     }
 }
 
+#[cfg(unix)]
 impl Rig {
     fn connect(&self) -> Client {
         let d = discovery::read(&self.discovery_path).unwrap();
@@ -685,11 +692,13 @@ impl Rig {
     }
 }
 
+#[cfg(unix)]
 struct Client {
     reader: BufReader<Stream>,
     id: u64,
 }
 
+#[cfg(unix)]
 impl Client {
     fn send_raw(&mut self, bytes: &[u8]) {
         let s = self.reader.get_ref();
