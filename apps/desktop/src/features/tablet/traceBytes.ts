@@ -6,7 +6,7 @@ import { t } from '@/i18n';
  * Calco desde la tablet: la imagen (de la cámara o de la galería) viaja **por sus bytes** al comando
  * `trace_image_bytes` de la computadora, que la vectoriza sin tocar su disco. Nunca una ruta. Los
  * límites son los del servidor (`edit/trace.rs`: 12 MiB, PNG o JPEG); aquí se comprueban antes para
- * no subir de más. La interfaz del calco (elegir la imagen, los ajustes, colocar el resultado) es de T2b-2.
+ * no subir de más. La interfaz del calco (elegir la foto, reducirla, los ajustes y colocar el resultado) es `traceImage.ts` y `TraceSheet.tsx`.
  */
 
 /** Tamaño máximo de la imagen, igual que `MAX_TRACE_BYTES` del servidor. */

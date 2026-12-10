@@ -251,4 +251,4 @@ Si Tlaku no está abierto, el agente puede igual diseñar en modo archivo, guard
 
 ---
 
-Siguiente: [Vista previa y orden de corte](07-vista-previa.md)
+Siguiente: [Diseñar desde una tablet](06c-disenar-desde-tablet.md)

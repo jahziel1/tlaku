@@ -8,8 +8,9 @@ Complementa la sección 2 de [plan-mcp-y-tablet.md](plan-mcp-y-tablet.md). T2 se
 - **T2b-1 (hecho):** sincronizar el documento (sección 8), calco por bytes, idioma en el `hello` y el
   arranque en modo tablet con el lienzo existente. Código en `design_remote/docsync.rs`,
   `features/tablet/{sync,deskSync,diskPaths,TabletEditor,traceBytes}.ts(x)`.
-- **T2b-2 (pendiente):** la interfaz táctil propia (barra inferior, zonas de 44 px, barra flotante,
-  campos grandes), la interfaz del calco y el manual de usuario.
+- **T2b-2 (hecho):** la interfaz táctil propia (barra inferior, zonas de 44 px, barra flotante, campos
+  grandes en mm, pulsación larga), la interfaz del calco con la cámara y el manual de usuario
+  ([manual/06c-disenar-desde-tablet.md](manual/06c-disenar-desde-tablet.md)). Sección 8b.
 
 Regla de oro: **ningún cliente de diseño puede conectar, mover, enviar ni arrancar la máquina, ni leer
 o escribir archivos del disco.** Se rechaza en el servidor, con prueba.
@@ -195,14 +196,53 @@ transporte, no comandos de Tauri: **no están en la lista blanca** (`dispatch` l
   vuelve a pedir el documento: si la PC no cambió, manda lo pendiente; si cambió, recarga y avisa.
 - **Calco** (`trace_image_bytes`, en la lista blanca): bytes en base64, PNG o JPEG, tope de 12 MiB y
   dimensiones leídas de la cabecera antes de decodificar; se calca en memoria con `tlaku-trace`, sin
-  tocar el disco. `features/tablet/traceBytes.ts` es el cliente (`traceBlob`). La interfaz para elegir la
-  imagen es de T2b-2.
+  tocar el disco. `features/tablet/traceBytes.ts` es el cliente (`traceBlob`); la interfaz es de la sección 8b.
 - **Idioma:** la tablet manda `{"event":"hello","lang":"en"}` tras el `hello` del servidor (sin id, sin
   respuesta); los errores de esa conexión salen en ese idioma (los textos de `tlaku-i18n`). Los
   cálculos que corren en otros hilos (salvo el calco) siguen respondiendo en el idioma de la PC.
 - Limitaciones conocidas: las imágenes del disco se ven como marcador en la tablet (no hay forma de
-  verlas sin rutas); el estado vacío del lienzo ofrece «Importar», que no está disponible en la tablet;
-  una sola pestaña por conexión.
+  verlas sin rutas); (el «Importar» del estado vacío ya se quita en T2b-2); una sola pestaña por conexión.
+
+## 8b. Interfaz táctil, calco y manual (T2b-2, hecho)
+
+Código en `features/tablet/` (`TabletEditor.tsx` monta todo; pruebas `TabletUi.test.tsx`,
+`CanvasTablet.test.tsx`, `traceImage.test.ts`, `longPress.test.ts`, `floatingBar.test.ts`).
+
+- **Estructura:** cabecera (nombre y estado de sync), lienzo con **barra flotante** y hojas, y abajo
+  `TabletFields` (X, Y, ancho, alto en mm) + `TabletToolbar`. Sin `ToolPalette` ni barra numérica de
+  escritorio. El lienzo existente se reutiliza; en la tablet (`getApiKind() === 'remote'`)
+  `CanvasView` no pinta la barra numérica, la `QuickBar` (producción, «Iniciar la selección») ni el
+  botón «Importar» del estado vacío (que ahora propone dibujar o calcar). El menú contextual oculta
+  `tools.saveComponent` y `tools.traceImage` (`TABLET_HIDDEN_COMMANDS`).
+- **Barra inferior:** Deshacer y Rehacer (siempre visibles), Seleccionar, A mano, Formas (rectángulo,
+  elipse, polígono, estrella, línea), Texto, Mover vista y Calcar una foto. Todo son comandos `tool.*`
+  del registro.
+- **44 px:** `tablet.css` da `min-width/min-height: 44px` a todo botón, chip, ícono, campo, `select`,
+  `textarea` y entrada de menú dentro de `.tablet-editor` y del menú contextual (`html.tablet-ui`, que
+  `TabletEditorView` marca mientras está montado). Los propios miden 48-52 px. Prueba: lee el CSS y
+  comprueba las reglas; en la prueba real se midió cada control visible.
+- **Barra flotante** (`SelectionBar`, `floatingBar.ts`): duplicar, girar 90°, centrar en la cama, ajuste
+  magnético y borrar (comandos existentes). Se coloca debajo de la caja de la selección, si no arriba, si no
+  a un lado, y se esconde mientras se arrastra o con otra herramienta.
+- **Campos en mm** (`TabletFields`): `inputmode="decimal"`, aceptan coma o punto, confirman al salir o
+  con Intro, Escape descarta; usan `numericEdit` (un paso de historial) y el candado de proporción.
+- **Pulsación larga** (`longPress.ts`): 550 ms con un dedo quieto lanza un `contextmenu` sintético sobre
+  el área del lienzo, que atiende el menú de siempre. Android ya lo hace solo (se cancela); Safari no.
+- **Lápiz y dedo:** lo implementa T1 (`pointerPolicy.ts`); la tablet solo lo usa.
+- **Texto** (`TextSheet`): textarea y tamaño; los contornos salen de `useOutlineSync()` (`text_outline`,
+  en la lista blanca). No hay variables, códigos ni fuentes SHX (tocan archivos).
+- **Calco** (`traceImage.ts`, `TraceSheet.tsx`): `<input type=file accept="image/png,image/jpeg"
+  capture="environment">`; los JPEG siempre pasan por un lienzo (la orientación EXIF la aplica el
+  navegador, el servidor no) y todo lo que pase de 4000 px o 12 MiB se reduce a JPEG (calidad 0,9→0,4 y
+  luego −25 % de lado); controles Umbral y Detalle (1-5 = mancha mínima 20/10/4/2/1 px; 3 es el valor del
+  motor); progreso «preparando» y «calcando»; error traducido; resultado centrado en la cama al 80 %
+  con capa y objeto en **un solo paso** (`applyDocChange`; `addObjects` crearía la capa aparte) y
+  seleccionado. Usa solo `trace_image_bytes`.
+- **Lista blanca:** **no se amplió** (sin cambios en Rust).
+- **Limitaciones:** sin nodos, deformar, booleanas ni vista previa en la barra (varias salen con la
+  pulsación larga); el estado «Cargando…» y los errores de emparejamiento siguen en `TabletApp`; los
+  checkbox/radio de los paneles flotantes del lienzo (propiedades de forma) se agrandan a 44 px por CSS
+  pero no se rediseñaron; sin probar con lápiz ni tablet reales.
 
 ## 9. Riesgos y lo que queda para T3
 
@@ -213,7 +253,7 @@ transporte, no comandos de Tauri: **no están en la lista blanca** (`dispatch` l
 | Otro equipo de la red adivina el código | 128 bits, un uso, 120 s, bloqueo por dirección | — |
 | Una página web ajena intenta hablar con el servidor desde el navegador de la tablet | `Host` IP, `Origin` propio, `SameSite=Strict`, sin CORS | — |
 | Un comando de máquina o de archivos se cuela por el WebSocket | Lista blanca cerrada en el servidor; pruebas sobre todo el registro de comandos | Revisar la lista al agregar cualquier comando nuevo |
-| Wi-Fi con aislamiento de clientes (la tablet no ve la computadora) | El diálogo muestra la dirección y el error si no abre | Mensaje de ayuda en el manual (T2b-2) |
+| Wi-Fi con aislamiento de clientes (la tablet no ve la computadora) | El diálogo muestra la dirección y el error si no abre | Explicado en el manual (06c, «Problemas comunes») |
 | Cálculos pesados que atascan la PC | 4 comandos por conexión y un solo editor | Límite de tiempo por comando |
 | Reconexiones y el candado | 30 s de gracia, relevo de la misma sesión, pruebas | Probar con una tablet real |
 | Desarrollo (`tauri dev`) sin `dist` compilado | La tablet recibe 404 | Compilar la interfaz antes de probar |

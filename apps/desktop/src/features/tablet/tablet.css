@@ -79,7 +79,7 @@
   border-color: var(--ok, #2e9e5b);
 }
 
-/* Página que ve la tablet (hasta que llegue el editor táctil de la fase T2b). */
+/* Página que ve la tablet mientras no hay editor (emparejando, error). */
 .tablet-app {
   display: flex;
   flex-direction: column;
@@ -93,12 +93,23 @@
   align-self: flex-start;
 }
 
-/* Editor de la tablet (T2b-1): barra, herramientas y lienzo. La interfaz táctil propia llega con T2b-2. */
+/* ---- Editor táctil de la tablet (T2b-2) -------------------------------------------------------- */
+
+/* Cuerpo: arriba el estado, en el centro el lienzo y abajo (al alcance del pulgar) campos y herramientas. */
 .tablet-editor {
   display: grid;
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
   height: 100%;
   background: var(--bg-app);
+  /* Sin selección de texto ni menú del sistema al mantener pulsado: la pulsación larga abre el nuestro. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tablet-editor textarea,
+.tablet-editor input {
+  -webkit-user-select: text;
+  user-select: text;
 }
 .tablet-editor__bar {
   display: flex;
@@ -115,6 +126,10 @@
   white-space: nowrap;
 }
 .tablet-editor__sync {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -122,21 +137,318 @@
 .tablet-editor__sync[data-status='error'] {
   color: var(--warn, #b7791f);
 }
-.tablet-editor__spacer {
-  flex: 1 1 0;
-}
-.tablet-editor__body {
-  display: grid;
-  grid-template-columns: var(--tools-w) minmax(0, 1fr);
-  min-height: 0;
-}
 .tablet-editor__main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
+.tablet-editor__foot {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-chrome);
+  border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
 .tablet-editor__loading {
   margin: var(--s-8, 32px) auto;
   color: var(--text-muted);
+}
+/* Sin la barra numérica de escritorio: solo las reglas y el lienzo. */
+.tablet-editor .canvas-view {
+  grid-template-rows: var(--ruler, 22px) minmax(0, 1fr);
+}
+
+/* Zonas táctiles: todo control de la tablet (y los menús que salen de ella) mide al menos 44 px. */
+.tablet-editor button,
+.tablet-editor [role='button'],
+.tablet-editor [role='menuitem'],
+.tablet-editor .icon-btn,
+.tablet-editor .chip,
+.tablet-editor .btn,
+.tablet-editor select,
+.tablet-editor textarea,
+.tablet-editor input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='hidden']),
+.tablet-ui .ctxmenu__item {
+  min-width: 44px;
+  min-height: 44px;
+}
+.tablet-editor input[type='range'] {
+  width: 100%;
+  min-height: 44px;
+}
+.tablet-editor input[type='checkbox'],
+.tablet-editor input[type='radio'] {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+}
+.tablet-ui .ctxmenu {
+  min-width: 240px;
+}
+
+/* Botón de la tablet: ícono y nombre corto debajo. */
+.tablet-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 56px;
+  min-height: 52px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.1;
+  touch-action: manipulation;
+}
+.tablet-btn:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--bg-hover);
+}
+.tablet-btn[aria-pressed='true'] {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.tablet-btn:disabled,
+.tablet-btn[aria-disabled='true'] {
+  opacity: 0.4;
+}
+.tablet-btn--icon {
+  min-width: 48px;
+  min-height: 48px;
+}
+.tablet-btn--danger {
+  color: var(--danger);
+}
+.tablet-btn--accent {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.tablet-btn--wide {
+  flex-direction: row;
+  gap: var(--s-4);
+  padding: 0 var(--s-6);
+  font-size: 14px;
+}
+.tablet-btn__text {
+  max-width: 11ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Barra inferior. */
+.tablet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+}
+.tablet-bar__group {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.tablet-bar__tools {
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: var(--s-3);
+}
+.tablet-bar__sep {
+  align-self: stretch;
+  width: 1px;
+  margin: var(--s-2) 0;
+  background: var(--border);
+}
+.tablet-bar__shapes {
+  position: relative;
+}
+.tablet-bar__pop {
+  position: absolute;
+  bottom: calc(100% + var(--s-4));
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  transform: translateX(-50%);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+}
+
+/* Campos de posición y tamaño. */
+.tablet-fields {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-5);
+  border-bottom: 1px solid var(--border);
+}
+.tablet-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.tablet-field__label {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.tablet-field__input {
+  width: 112px;
+  height: 48px;
+  padding: 0 var(--s-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.tablet-field__input:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Barra flotante junto a la selección. */
+.tablet-selbar {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  gap: var(--s-2);
+  padding: var(--s-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+}
+
+/* Hojas de texto (arriba) y de calco (abajo). */
+.tablet-sheet {
+  position: absolute;
+  left: var(--s-4);
+  right: var(--s-4);
+  z-index: 6;
+  display: flex;
+  max-height: 80%;
+  overflow: auto;
+  padding: var(--s-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+}
+.tablet-sheet--text {
+  top: calc(var(--ruler, 22px) + var(--s-4));
+  align-items: flex-end;
+  gap: var(--s-5);
+}
+.tablet-sheet__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.tablet-textarea {
+  width: 100%;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-size: 18px;
+  resize: none;
+}
+.tablet-sheet--trace {
+  bottom: var(--s-4);
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.tablet-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tablet-sheet__title {
+  margin: 0;
+  font-size: 16px;
+}
+.tablet-sheet__text {
+  margin: 0;
+  color: var(--text-muted);
+}
+.tablet-sheet__status {
+  margin: 0;
+  min-height: 1.4em;
+  color: var(--text-muted);
+}
+.tablet-sheet__status[data-kind='error'],
+.tablet-sheet__status[data-kind='nothing'] {
+  color: var(--danger);
+}
+.tablet-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+.tablet-trace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-6);
+}
+.tablet-trace__img {
+  flex: 0 1 220px;
+  max-width: 220px;
+  max-height: 180px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.tablet-trace__side {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.tablet-slider label {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 560;
+}
+.tablet-slider__value {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* Controles de rango con el color de la app. */
+.tablet-editor input[type='range'] {
+  accent-color: var(--accent);
+}
+
+/* Menú contextual en la tablet: más alto que la pantalla, así que se desplaza, y los submenús se
+   despliegan dentro de la lista (no flotan al lado, donde un dedo no los alcanza ni caben). */
+.tablet-ui .ctxmenu-host > .ctxmenu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tablet-ui .ctxmenu--sub {
+  position: static;
+  min-width: 0;
+  padding: 0 0 0 var(--s-5);
+  border: 0;
+  box-shadow: none;
+  background: transparent;
 }

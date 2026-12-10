@@ -143,6 +143,7 @@ export function TabletView({ status, ip, onIp, onToggle, onNewCode, onKick, fail
  */
 export function TabletDialog() {
   const close = useHelpUi((s) => s.close);
+  const openManual = useHelpUi((s) => s.openManual);
   const [status, setStatus] = useState<DesignRemoteStatus | null>(null);
   const [ip, setIp] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -187,6 +188,11 @@ export function TabletDialog() {
         onNewCode={() => run(() => getApi().designRemoteNewCode())}
         onKick={(s) => run(() => getApi().designRemoteKick({ id: s.id }))}
       />
+      <p>
+        <button type="button" className="btn" onClick={() => openManual('06c-disenar-desde-tablet.md')}>
+          {t('tablet.manual')}
+        </button>
+      </p>
     </Frame>
   );
 }

@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { getApiKind } from '@/api';
 import { commands } from '@/commands';
 import { convertTextToPaths } from '@/features/text/convert';
 import { t, type I18nKey } from '@/i18n';
@@ -12,6 +13,9 @@ import { buildContextMenu, type MenuEntry } from './model';
 import { closeContextMenu, useContextMenu } from './uiStore';
 
 const WIDTH = 232;
+
+/** Comandos del menú que tocan el disco de la computadora (guardan en la biblioteca, calcan por ruta): no salen en la tablet. */
+export const TABLET_HIDDEN_COMMANDS: ReadonlySet<string> = new Set(['tools.saveComponent', 'tools.traceImage']);
 
 function Panel({ entries, onRun, label, submenu }: { entries: MenuEntry[]; onRun: (e: MenuEntry) => void; label: string; submenu?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -104,7 +108,7 @@ export function ContextMenuHost() {
               s.requestTextFocus();
             },
             textToPaths: (id) => void convertTextToPaths(id),
-            has: (id) => commands.has(id),
+            has: (id) => commands.has(id) && !(getApiKind() === 'remote' && TABLET_HIDDEN_COMMANDS.has(id)),
           })
         : [],
     [menu],

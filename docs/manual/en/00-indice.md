@@ -29,6 +29,7 @@ Tlaku is free software (MIT license) for preparing and sending jobs to laser cut
 - [Images](06-imagenes.md): import photos, choose the dithering, adjust tones, send without dithering, sharpen edges, remove specks, crop with a shape, image-adjustment presets and their preview, convert vectors to bitmap, save the processed image and trace one or several images.
 - [Part generators](03g-generadores-de-piezas.md): finger-joint boxes (closed, open, sliding lid), living hinges (straight, wave, zigzag) and the fit test piece to calibrate kerf and clearance; outside or inside dimensions, engraved labels and "Regenerate" with the parameters saved in the project.
 - [Designing with an AI agent (MCP server)](06b-servidor-mcp.md): connect Claude, Cursor, VS Code or Antigravity to Tlaku so an agent can design parts (shapes, text, boxes, image tracing), check they can be cut and save a `.tlaku` that you open and send; its safety model (it never controls the machine, only allowed folders), the 19 tools, the live mode with the app open, an image-to-keychain example and its limits.
+- [Designing from a tablet](06c-disenar-desde-tablet.md): draw and edit from a tablet (iPad, Android, Surface) over the local network while the machine stays on the computer; turning it on and pairing with a QR code, the touch bar, pen and finger, undo from the PC, conflicts, tracing a photo with the camera, what the tablet cannot do (it never controls the machine or files) and common problems (Wi-Fi client isolation, firewall, no HTTPS).
 
 ## Preparing the job
 

@@ -1,12 +1,17 @@
-import { useEffect } from 'react';
-import { Redo2, Undo2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { getTabletTransport } from '@/api/remote';
 import { CanvasView } from '@/features/canvas';
-import { ToolPalette } from '@/features/shell/ToolPalette';
 import { Toasts } from '@/features/shell/Toasts';
+import { useOutlineSync } from '@/features/text/outlineSync';
 import { t } from '@/i18n';
 import { useStore } from '@/store';
+import { attachLongPress } from './longPress';
+import { SelectionBar } from './SelectionBar';
 import { getTabletSync, useTabletSync, type SyncView } from './sync';
+import { TabletFields } from './TabletFields';
+import { TabletToolbar } from './TabletToolbar';
+import { TextSheet } from './TextSheet';
+import { TraceSheet } from './TraceSheet';
 // Registra los comandos de la app: la paleta de herramientas y el lienzo los leen por id.
 import '@/commands';
 
@@ -39,12 +44,34 @@ export interface TabletEditorViewProps {
 }
 
 /**
- * El editor de la tablet, sin lógica: barra con el nombre de la pestaña, el estado de la sincronización
- * y deshacer/rehacer, y el lienzo. La interfaz táctil propia (barra inferior, zonas de 44 px, barra
- * flotante) se monta encima de esto en la fase T2b-2.
+ * El editor táctil de la tablet: arriba el nombre y el estado de la sincronización; en el centro el
+ * lienzo con la barra flotante de la selección y las hojas de texto y de calco; abajo, al alcance del
+ * pulgar, los campos en mm de la selección y la barra de herramientas con deshacer y rehacer siempre a
+ * la vista. No hay menús, ni archivos, ni máquina: la tablet solo dibuja (ver `docs/diseno-tablet-t2.md`).
  */
 export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRetry, children }: TabletEditorViewProps) {
   const loaded = view.tabId !== null;
+  const mainRef = useRef<HTMLElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [photo, setPhoto] = useState<File | null>(null);
+
+  // Los menús (portal en el `body`) y los controles de la tablet leen esta marca para crecer a zonas táctiles.
+  useEffect(() => {
+    document.documentElement.classList.add('tablet-ui');
+    return () => document.documentElement.classList.remove('tablet-ui');
+  }, []);
+  // Pulsación larga con el dedo sobre el lienzo = menú contextual.
+  useEffect(() => {
+    const area = mainRef.current?.querySelector<HTMLElement>('[data-testid="canvas-area"]');
+    return area ? attachLongPress(area) : undefined;
+  }, [loaded]);
+
+  const pick = () => fileRef.current?.click();
+  const openTrace = () => {
+    setTraceOpen(true);
+    pick();
+  };
   return (
     <div className="tablet-editor">
       <header className="tablet-editor__bar">
@@ -53,23 +80,40 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
           {syncText(view)}
         </span>
         {view.gaveUp && (
-          <button type="button" className="btn" onClick={onRetry}>
+          <button type="button" className="btn tablet-btn" onClick={onRetry}>
             {t('tablet.app.retry')}
           </button>
         )}
-        <span className="tablet-editor__spacer" />
-        <button type="button" className="btn btn--icon" aria-label={t('tablet.editor.undo')} disabled={!canUndo} onClick={onUndo}>
-          <Undo2 size={18} aria-hidden="true" />
-        </button>
-        <button type="button" className="btn btn--icon" aria-label={t('tablet.editor.redo')} disabled={!canRedo} onClick={onRedo}>
-          <Redo2 size={18} aria-hidden="true" />
-        </button>
       </header>
       {loaded ? (
-        <div className="tablet-editor__body">
-          <ToolPalette />
-          <main className="tablet-editor__main">{children}</main>
-        </div>
+        <>
+          <main ref={mainRef} className="tablet-editor__main">
+            {children}
+            <SelectionBar />
+            {!traceOpen && <TextSheet />}
+            {traceOpen && <TraceSheet file={photo} onPick={pick} onClose={() => setTraceOpen(false)} />}
+          </main>
+          <footer className="tablet-editor__foot">
+            <TabletFields />
+            <TabletToolbar canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} onTrace={openTrace} />
+          </footer>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg"
+            capture="environment"
+            hidden
+            aria-label={t('tablet.bar.trace')}
+            onChange={(e) => {
+              const f = e.target.files?.[0] ?? null;
+              e.target.value = '';
+              if (f) {
+                setPhoto(f);
+                setTraceOpen(true);
+              }
+            }}
+          />
+        </>
       ) : (
         <p className="tablet-editor__loading" role="status">
           {t('tablet.sync.loading')}
@@ -85,6 +129,8 @@ export function TabletEditor() {
   const view = useTabletSync();
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
+  // Los contornos de los textos del documento (`text_outline`, en la lista blanca), como en el escritorio.
+  useOutlineSync();
   useEffect(() => {
     sync.start();
     return () => sync.stop();

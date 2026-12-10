@@ -62,8 +62,7 @@ export function showsEditor(link: LinkState, loaded: boolean): boolean {
 
 /**
  * La interfaz cuando la página la abre una tablet (`getApiKind() === 'remote'`): empareja, abre el canal
- * y, con el canal abierto, muestra el editor con el documento de la computadora (`TabletEditor`). La
- * interfaz táctil propia llega con la fase T2b-2.
+ * y, con el canal abierto, muestra el editor táctil con el documento de la computadora (`TabletEditor`).
  */
 export function TabletApp() {
   const [link, setLink] = useState<LinkState>(() => getTabletTransport().state);
