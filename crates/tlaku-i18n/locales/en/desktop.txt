@@ -706,3 +706,7 @@ desktop.edit.camera.head_align.frame_count = there are {n} photos and the maximu
 desktop.edit.camera.head_align.bad_position = a head position is not a valid number
 desktop.design_remote.tls_failed = Could not set up the HTTPS certificate: {err}. The server did not start; check Tlaku's data folder or switch to the unencrypted mode.
 desktop.design_remote.tls_no_dir = Tlaku's data folder, where the HTTPS certificate is kept, could not be found. The server did not start.
+desktop.design_remote.setup_needs_server = Turn the design server on first to install the certificate on the tablet.
+desktop.design_remote.setup_needs_https = The server is in unencrypted mode: there is no certificate to install. Turn on HTTPS to use it.
+desktop.design_remote.setup_open_failed = Could not open the port to install the certificate on {ip}: {err}
+desktop.design_remote.save_root_failed = Could not save the certificate to "{path}": {err}

@@ -50,7 +50,7 @@ Los nombres salen de la primera columna de las tablas de comandos de cada archiv
 | [k40.md](k40.md) | `lhy_preview`, `lhy_home`, `lhy_state` |
 | [automatizacion.md](automatizacion.md) | `PING`, `START`, `STATUS`, `STOP` |
 | [control-remoto.md](control-remoto.md) | `remote_configure`, `remote_status`, `remote_regenerate`, `remote_kick`, `remote_update`, `remote_set_route`, `remote_set_live`, `remote_camera_frame`, `remote_start_result` |
-| [diseno-tablet.md](diseno-tablet.md) | `design_remote_status`, `design_remote_configure`, `design_remote_new_code`, `design_remote_kick`, `design_remote_reply`, `design_remote_document_changed` |
+| [diseno-tablet.md](diseno-tablet.md) | `design_remote_status`, `design_remote_configure`, `design_remote_tls_regenerate`, `design_remote_setup_open`, `design_remote_setup_close`, `design_remote_save_root`, `design_remote_new_code`, `design_remote_kick`, `design_remote_reply`, `design_remote_document_changed` |
 | [camara.md](camara.md) | `calibrate_lens`, `compose_bed_image`, `detect_circle_in_image`, `fetch_camera_frame` |
 | [mcp-puente.md](mcp-puente.md) | `mcp_bridge_configure`, `mcp_bridge_reply`, `open_requests_take` |
 | [versiones.md](versiones.md) | `versions_list`, `versions_thumb`, `versions_read`, `versions_capture`, `versions_snapshot`, `versions_delete`, `versions_clear`, `versions_projects`, `versions_config_get`, `versions_config_set` |

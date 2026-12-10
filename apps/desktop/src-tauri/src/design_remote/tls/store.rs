@@ -11,11 +11,14 @@ use rcgen::KeyPair;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use time::OffsetDateTime;
 
 const KEY_FILE: &str = "root.key.pem";
 const CRT_PEM_FILE: &str = "root.crt.pem";
 const CRT_DER_FILE: &str = "root.crt.der";
+/// Marca de que una tablet ya abrió una sesión HTTPS con esta raíz (T3-3). Se borra al crear otra raíz.
+const TRUSTED_FILE: &str = "tablet-trusted";
 
 /// De dónde salió la raíz que devolvió [`RootStore::load_or_create`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,10 +140,15 @@ impl RootStore {
         self.create(pc_name, now)
     }
 
-    /// Raíz nueva, guardada completa.
+    /// Raíz nueva, guardada completa. Borra la marca «una tablet ya confía»: era de la raíz anterior.
     fn create(&self, pc_name: &str, now: OffsetDateTime) -> Result<RootCa, TlsError> {
         let root = RootCa::generate(pc_name, now)?;
         ensure_dir(&self.dir)?;
+        match fs::remove_file(self.dir.join(TRUSTED_FILE)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
         write_atomic(&self.dir, KEY_FILE, root.key_pem().as_bytes())?;
         self.save_cert(&root)?;
         Ok(root)
@@ -218,4 +226,45 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), TlsError> {
         let _ = fs::remove_file(&tmp);
     }
     Ok(result?)
+}
+
+/// «Una tablet ya abrió una sesión HTTPS con esta raíz»: sirve para plegar el paso de instalar el
+/// certificado en el diálogo. Vive en memoria y, si se creó con [`TrustedOnce::load`], también en un archivo
+/// pequeño junto a la raíz (sobrevive a reiniciar la app; [`RootStore`] lo borra al crear otra raíz).
+pub struct TrustedOnce {
+    flag: AtomicBool,
+    dir: Option<PathBuf>,
+}
+
+impl TrustedOnce {
+    /// Solo en memoria (pruebas del servidor sin carpeta).
+    pub fn in_memory() -> Self {
+        Self {
+            flag: AtomicBool::new(false),
+            dir: None,
+        }
+    }
+
+    /// Lee la marca de la carpeta de la raíz.
+    pub fn load(dir: &Path) -> Self {
+        Self {
+            flag: AtomicBool::new(dir.join(TRUSTED_FILE).is_file()),
+            dir: Some(dir.to_path_buf()),
+        }
+    }
+
+    pub fn get(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+
+    /// Anota la primera sesión HTTPS exitosa. Escribir el archivo es de mejor esfuerzo: si falla, la marca
+    /// vale hasta que se apague el servidor.
+    pub fn mark(&self) {
+        if self.flag.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(dir) = &self.dir {
+            let _ = ensure_dir(dir).and_then(|()| write_atomic(dir, TRUSTED_FILE, b"1"));
+        }
+    }
 }

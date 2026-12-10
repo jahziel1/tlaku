@@ -1017,3 +1017,5 @@ fn a_replaced_root_is_reported_to_the_dialog() {
     assert!(st.running, "{:?}", st.error);
     assert!(st.root_regenerated);
 }
+
+mod setup_install;

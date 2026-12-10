@@ -10,6 +10,7 @@
 
 use super::TlsError;
 use super::ca::{Leaf, RootCa};
+use super::store::TrustedOnce;
 use crate::remote::net::{LocalAddr, is_lan_v4};
 use rustls::ServerConfig;
 use rustls::crypto::ring as provider;
@@ -98,6 +99,8 @@ pub struct TlsConfig {
     pub resolver: Arc<LeafResolver>,
     /// Apretones rechazados por la tablet (se llena sola mientras el servidor corre).
     pub rejects: Arc<TlsRejects>,
+    /// Una tablet ya abrió una sesión HTTPS (T3-3); el servidor la marca al abrir un WebSocket emparejado.
+    pub trusted: Arc<TrustedOnce>,
 }
 
 impl TlsConfig {
@@ -105,7 +108,14 @@ impl TlsConfig {
         Self {
             resolver,
             rejects: Arc::new(TlsRejects::default()),
+            trusted: Arc::new(TrustedOnce::in_memory()),
         }
+    }
+
+    /// Con la marca guardada en disco (la carpeta de la raíz).
+    pub fn with_trusted(mut self, trusted: Arc<TrustedOnce>) -> Self {
+        self.trusted = trusted;
+        self
     }
 
     /// Configuración de `rustls`: TLS 1.3 y 1.2, **solo ALPN `http/1.1`** (el WebSocket de `axum` es

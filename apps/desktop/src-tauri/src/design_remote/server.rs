@@ -26,6 +26,7 @@ use super::dispatch::{CmdError, dispatch};
 use super::docsync::{self, Conn, DocLink};
 use super::pairing::{EditorBusy, EditorTicket, PairError, Pairing, SessionInfo};
 use super::tls::serve::TlsConfig;
+use super::tls::store::TrustedOnce;
 use crate::remote::auth::friendly_agent;
 use crate::remote::net::is_local_peer;
 use crate::remote::server::{header_str, host_is_ip};
@@ -106,6 +107,8 @@ pub(crate) struct Shared {
     pub bus: DocBus,
     /// ¿Se sirve por HTTPS? Cambia el origen válido, la CSP y la cookie.
     pub tls: bool,
+    /// En HTTPS: se marca cuando una tablet emparejada abre el canal (T3-3).
+    pub trusted: Option<Arc<TrustedOnce>>,
 }
 
 /// Nombre de la cookie según el modo.
@@ -132,7 +135,7 @@ type SharedRef = Arc<Shared>;
 // Respuestas y filtros
 // ---------------------------------------------------------------------------
 
-fn json_response(status: StatusCode, value: Value) -> Response {
+pub(super) fn json_response(status: StatusCode, value: Value) -> Response {
     let mut r = Response::new(Body::from(value.to_string()));
     *r.status_mut() = status;
     r.headers_mut().insert(
@@ -142,7 +145,7 @@ fn json_response(status: StatusCode, value: Value) -> Response {
     r
 }
 
-fn fail(status: StatusCode, code: &str, message: &str) -> Response {
+pub(super) fn fail(status: StatusCode, code: &str, message: &str) -> Response {
     json_response(
         status,
         json!({ "ok": false, "code": code, "message": message }),
@@ -446,6 +449,10 @@ async fn enter(sh: SharedRef, cookie: Option<String>, socket: WebSocket) {
         });
         return refuse(socket, event, CLOSE_UNAUTHORIZED).await;
     };
+    // Una tablet con sesión pudo hablar TLS con nuestra raíz: ya confía en ella.
+    if let Some(t) = &sh.trusted {
+        t.mark();
+    }
     let ticket = match sh.pairing.acquire_editor(&session.id, now) {
         Ok(t) => t,
         Err(EditorBusy::Held { holder }) => {
@@ -722,6 +729,7 @@ impl Server {
             assets,
             bus,
             tls: tls.is_some(),
+            trusted: tls.as_ref().map(|(t, _)| t.trusted.clone()),
         });
         let thread = thread::Builder::new()
             .name("tlaku-design-remote".into())
