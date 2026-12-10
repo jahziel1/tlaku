@@ -94,6 +94,9 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
 
     setEngineLocale: () => lag(() => undefined),
 
+    mcpLaunchInfo: () =>
+      lag(() => ({ command: '/Applications/Tlaku.app/Contents/MacOS/tlaku-desktop', args_prefix: [], kind: 'dev' as const, note: 'dev_build' as const })),
+
     importFile: ({ path }) =>
       lag(() => {
         const warnings: string[] = [];

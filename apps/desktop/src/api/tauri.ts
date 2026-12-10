@@ -18,6 +18,7 @@ export function createTauriApi(): LaserApi {
   return {
     appVersion: () => call('appVersion'),
     setEngineLocale: (a) => call('setEngineLocale', a),
+    mcpLaunchInfo: () => call('mcpLaunchInfo'),
     importFile: (a) => call('importFile', a),
     saveProject: (a) => call('saveProject', a),
     loadProject: (a) => call('loadProject', a),

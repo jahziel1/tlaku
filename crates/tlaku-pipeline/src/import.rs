@@ -263,6 +263,26 @@ pub fn import_file_extras(
     opts: &ImportOptions,
     extras: &ImportExtras,
 ) -> Result<ImportResult, String> {
+    import_file_inner(path, opts, extras, false)
+}
+
+/// Como [`import_file_extras`] para un archivo que no es de fiar (el servidor MCP): un SVG no
+/// lee los archivos que enlaza por ruta (`<image href="/ruta/foto.png">`); solo cuentan las
+/// imágenes incrustadas. Con ese enlace la app copiaría el archivo ajeno junto al SVG.
+pub fn import_file_untrusted(
+    path: &Path,
+    opts: &ImportOptions,
+    extras: &ImportExtras,
+) -> Result<ImportResult, String> {
+    import_file_inner(path, opts, extras, true)
+}
+
+fn import_file_inner(
+    path: &Path,
+    opts: &ImportOptions,
+    extras: &ImportExtras,
+    sandbox_svg: bool,
+) -> Result<ImportResult, String> {
     let kind = input_kind(path)?;
     if kind == InputKind::Image {
         let image_dpi = extras.dpi.filter(|d| d.is_finite() && *d > 0.0);
@@ -293,7 +313,12 @@ pub fn import_file_extras(
     let mut svg_height_mm = 0.0;
     let (layers, mut warnings) = match kind {
         InputKind::Svg => {
-            let mut doc = tlaku_svg::import_svg(&data, opts.tolerance_mm).map_err(|e| {
+            let parsed = if sandbox_svg {
+                tlaku_svg::import_svg_sandboxed(&data, opts.tolerance_mm)
+            } else {
+                tlaku_svg::import_svg(&data, opts.tolerance_mm)
+            };
+            let mut doc = parsed.map_err(|e| {
                 tr!(
                     "pipeline.import.invalid_svg",
                     path = path.display(),

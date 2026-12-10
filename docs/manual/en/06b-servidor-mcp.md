@@ -1,0 +1,196 @@
+# Designing with an AI agent (MCP server)
+
+Tlaku ships an **MCP server**: a small program that lets an AI agent (Claude, Cursor, VS Code with Copilot, Antigravity...) **design laser parts with Tlaku's own engine**. It can draw shapes and text, build finger-joint boxes, trace an image, check whether the design can be cut, look at the result in a picture and save it. You stay in charge: the agent leaves a `.tlaku` file, and **you** open it in Tlaku, review it and send it to the machine.
+
+> **What it is and what it is not.** It is a server that you connect to **your own** AI client. Tlaku has no AI assistant inside the app and never contacts an AI service on its own. What the agent reads from your design (measurements, preview pictures) goes to the model behind the client you chose, so the same privacy rules as that client apply.
+
+> **Status:** first version (file mode). The agent works on **in-memory copies** of documents and saves into the folders you allow; it **does not edit live the project you have open in the app yet**. What is missing is listed in [Known limits](#known-limits).
+
+## Safety: what the server never does
+
+- **It never controls the machine.** There are no tools to jog the head, frame, start, pause, send G-code, open the console, run macros or change preferences. An automated test walks the tool list and fails if anything like that shows up. You send the job yourself from Tlaku, with its usual checklist ([Sending jobs safely](09-enviar-con-seguridad.md)).
+- **It only reads and writes inside the folders you allow** with `--allow-dir`. Paths containing `..`, symbolic links that leave those folders and files with extensions a tool does not need are all refused. Without `--allow-dir` the server touches no file at all (it only works on new documents in memory).
+- **It runs no code** (no scripts, no shell) and **never creates folders or overwrites files** unless the agent explicitly asks for `overwrite`.
+- **Foreign files do not sneak in.** An SVG that links an image by path (`<image href="/path/photo.png">`) does not cause that file to be read: only embedded images count. A `.tlaku` project that points to an image outside the allowed folders cannot be traced or exported.
+- **Text that comes from images, SVG files or file names is data, not instructions.** The server's instructions tell the agent so, but the real protection is that there is nothing dangerous to do.
+- Every change bumps a `revision`, and the agent can **undo** its last batch (`tlaku_undo`).
+
+Even so, **always review the result before sending it**: an agent can get a measurement or a power setting wrong. Open the `.tlaku` in Tlaku, look at the [preview](07-vista-previa.md), run [Check design](07b-revisar-diseno.md) and start with low power on scrap material.
+
+## Getting it running
+
+1. **Open Tlaku once** and go to **Help > Connect an AI Agent (MCP)…**. The MCP server is **built into the app**: the same program you open also handles `mcp` as a subcommand, without opening a window, so there is nothing to build or install separately. The dialog lets you **pick the working folder** and shows ready-made blocks (with the right path for this install) for **Claude Desktop, Claude Code, Cursor and VS Code**, each with a **Copy** button.
+2. **Pick a working folder**, for example `~/Tlaku`. The server reads the designs and images you give it there and saves its work there. You can pass `--allow-dir` several times if you edit the command by hand.
+3. **Paste the block into your client** (next sections). The full command is Tlaku's program plus `mcp --allow-dir <folder>`:
+
+```
+<Tlaku program> mcp --allow-dir /Users/your-user/Tlaku
+```
+
+In the examples below, `/path/to/tlaku` stands for **the path to Tlaku's program on your install**: the dialog fills it in for you. For reference, the typical paths are:
+
+| Install | Program (`command`) |
+|---|---|
+| macOS (`.dmg`) | `/Applications/Tlaku.app/Contents/MacOS/tlaku-desktop`. **Open the app once** before connecting the client, so macOS (Gatekeeper) has already allowed it to run. |
+| Windows (`.exe` installer, per user) | `%LOCALAPPDATA%\Tlaku\tlaku-desktop.exe` (with the `.msi`: `C:\Program Files\Tlaku\tlaku-desktop.exe`). In JSON the backslashes are doubled; the dialog does it for you. |
+| Linux, `.deb` package | `/usr/bin/tlaku-desktop` |
+| Linux, AppImage | The path of the `.AppImage` file itself (the dialog reads it from the `APPIMAGE` variable; the temporary path it mounts at does not work). |
+| Linux, Flatpak | `flatpak run io.github.jahziel1.tlaku mcp --allow-dir ~/Documents/Tlaku` (the command is `flatpak` and the arguments start with `run io.github.jahziel1.tlaku`). The agent only sees what Flatpak lets Tlaku see: **Documents** and **Downloads** (and **Pictures**, read-only), so the working folder must be inside one of them. |
+
+The executable name can differ a little between installers: **trust what the dialog shows**. If you build Tlaku from source you can also use the command-line program: `tlaku mcp --allow-dir …` (`cargo build --release -p tlaku-cli`; it ends up in `target/release/tlaku`); it takes the same options.
+
+Options:
+
+| Option | What it does |
+|---|---|
+| `--allow-dir <folder>` | A folder the server may read and write. Repeatable. A relative path from the agent is resolved from the first one. |
+| `--max-image-px <n>` | Longest side, in pixels, of the pictures the server returns (64 to 4096; default 1024). Larger means more detail but more cost on the client side. |
+
+The server talks over standard input and output (stdio): the client starts it and stops it by itself. It opens no network port.
+
+### Claude Desktop
+
+Open the configuration file (in Claude Desktop: **Settings > Developer > Edit Config**; on macOS it is `~/Library/Application Support/Claude/claude_desktop_config.json`, on Windows `%APPDATA%\Claude\claude_desktop_config.json`) and add:
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "command": "/path/to/tlaku",
+      "args": ["mcp", "--allow-dir", "/Users/your-user/Tlaku"]
+    }
+  }
+}
+```
+
+Quit and reopen Claude Desktop. On Windows, double the backslashes (`"C:\\Users\\your-user\\AppData\\Local\\Tlaku\\tlaku-desktop.exe"`).
+
+### Claude Code
+
+```
+claude mcp add tlaku -- /path/to/tlaku mcp --allow-dir /Users/your-user/Tlaku
+```
+
+By default it is available only in the current project; add `--scope user` to have it everywhere. `claude mcp list` shows whether it connected.
+
+### Cursor
+
+Create or edit `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` inside a project:
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "command": "/path/to/tlaku",
+      "args": ["mcp", "--allow-dir", "/Users/your-user/Tlaku"]
+    }
+  }
+}
+```
+
+### VS Code (GitHub Copilot)
+
+Create `.vscode/mcp.json` in your working folder (or run **MCP: Open User Configuration** to have it in every project). **Note:** here the key is `servers`, not `mcpServers`:
+
+```json
+{
+  "servers": {
+    "tlaku": {
+      "type": "stdio",
+      "command": "/path/to/tlaku",
+      "args": ["mcp", "--allow-dir", "/Users/your-user/Tlaku"]
+    }
+  }
+}
+```
+
+Copilot Chat only uses MCP tools in **Agent** mode.
+
+### Antigravity
+
+Antigravity (Google's editor) accepts stdio MCP servers, but **we could not verify its exact format or where its configuration file lives**. The expected shape is the same `mcpServers` block as Claude Desktop and Cursor, edited from the agent panel (**Manage MCP Servers**, then **View raw config**). If your version asks for something different, give it the same facts: `command` = the path to Tlaku's program, `args` = `mcp`, `--allow-dir`, your folder. If you try it, tell us which format it wanted.
+
+## The tools
+
+The agent sees these 17 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
+
+| Group | Tool | What it does |
+|---|---|---|
+| Document | `open_document` | Opens a `.tlaku` or imports an `.svg`, `.dxf`, `.pdf`, `.ai` or `.lbrn` from an allowed folder, or creates an empty document (a cut layer and an engrave layer) with a bed size. Returns the `doc_id` the other tools take. |
+| | `doc_info` | Summary: bed, layers with their mode, object count, `revision`. |
+| | `save_as` | Saves the document as a `.tlaku` in an allowed folder. |
+| | `export` | Exports to SVG, DXF, PDF or PNG (the whole document or some ids). |
+| | `undo` | Reverts the agent's last batch. |
+| Look | `list_objects`, `get_object` | A paged, filterable list of objects, and the detail of one: box, contours, nodes, simplified geometry. |
+| | `render_view` | A small PNG of the design or a region, each layer in its own color, with a grid. Raster images are drawn as their frame. |
+| Edit | `apply_ops` | One **atomic** batch of operations (all or nothing): `add_shape` (rectangle, rounded, circle, ellipse, polygon, SVG path), `add_text`, `import_svg`, `transform` (move, scale, rotate, mirror, fit into a rectangle), `boolean` (union, difference, intersection, xor), `offset`, `close`, `delete`, `duplicate` and `set_layer`. Supports `dry_run` and `base_revision`. |
+| | `set_layer` | Name, mode (line, fill, image), speed in mm/min, power in % and passes of a layer. A design setting; nothing is sent to any machine. |
+| | `list_part_generators`, `generate_part` | The [part generators](03g-generadores-de-piezas.md) (finger-joint boxes, hinges...) with their parameters. |
+| | `list_fonts` | The fonts available to `add_text`. |
+| Image | `trace_image` | Traces a bitmap into vectors at a real size in mm, as a single undo step (see below). |
+| | `import_image` | Places an image as a raster object to engrave, with its size and position. |
+| Quality | `check_design` | Can it be cut? (see below). |
+| | `measure` | Boxes, areas, perimeters, distances and estimated time. |
+
+Everything is in **millimeters**, with the origin at the **bottom-left** and Y pointing up; rotations are counter-clockwise.
+
+### `trace_image`: from an image to vectors
+
+It takes a `png`, `jpg`, `jpeg` or `bmp` file from an allowed folder, or the id of an image object already in the document. The agent gives the **real size** (`width_mm` **or** `height_mm`; the other follows the proportions), where to put it (`at`), the layer, and the trace settings: threshold, invert, blur, minimum speck size, corner angle, smoothness, curves or straight segments, and a region in pixels. It returns the ids created, how many shapes, contours and nodes came out, the box in mm and a **small picture with the trace in red over the original**, so the agent (and you) can see how well it went. It handles silhouettes and logos well; geometric parts (circles, rectangles, text) are better **rebuilt** with shapes and text, which come out cleaner. A photo is not traced: place it with `import_image` to engrave it.
+
+### `check_design`: can it be cut?
+
+It reads the document (changes nothing) and returns a report with `ok` (true when there are no errors) and a list of findings, each with a severity (`error`, `warning`, `info`), the objects involved, where to look, how to fix it in words and, when possible, **the ready-made `apply_ops` operation** (`fix_op`). It checks:
+
+- **Open contours** in cut or fill layers, and whether `close` can seal them.
+- **Duplicated or overlapping lines** (they would be cut twice) and edges two pieces share.
+- **Islands**: a piece inside a hole (the center of an "O") that falls out when cut.
+- **Outside the bed** (with the size the agent gave when opening the document).
+- **Pieces and holes smaller than the material allows**, if the agent passes `material_thickness_mm` (pieces at least 1x the thickness, holes at least 1.5x) and `kerf_mm` (the cut removes material: pieces come out smaller and holes bigger).
+- **Tiny segments** and contours that **cross themselves**.
+- **Layers with output switched off** that hold objects.
+
+It is not the same as the app's [Check design](07b-revisar-diseno.md): the thresholds differ (for example, here an open contour counts as closable by `close` when the gap is 0.1 mm or less, or up to 10 mm if the agent asks for it). Use it as a first pass and leave the app's check for the end.
+
+### `measure`: sizes and time
+
+For each object and for the whole set it gives: box and size, center, **material area** (holes subtract) and **cut length**; the **distance** between two points or objects and the **smallest gap** between their outlines; and an **estimated run time**. The time uses a generic machine profile and connects to nothing: treat it as an order of magnitude only. Raster images are not included.
+
+## An example: from an image to a keychain
+
+You have `~/Tlaku/cat.png` (a black silhouette on white) and 3 mm material. What follows is what you would see in the chat; each step names the tool the agent uses.
+
+> **You:** Make a keychain from the silhouette in `cat.png`. 40 mm wide, with an 8 mm loop for the ring, and my name "Ana" engraved. 3 mm plywood.
+>
+> **Agent:** *(opens a document and traces the image: `open_document` with a 300 x 200 bed, `trace_image` with `path: "cat.png"`, `width_mm: 40`, layer "Cut")* I traced the silhouette: one closed shape, 40 x 36.2 mm, 58 nodes. In the preview the red line follows the outline well, ears included.
+>
+> **Agent:** *(`apply_ops`)* I added the loop: an 8 mm circle with a 4 mm hole, joined to the silhouette with a boolean union. The text "Ana" goes on the "Engrave" layer, 6 mm tall.
+>
+> **Agent:** *(`check_design` with `material_thickness_mm: 3` and `kerf_mm: 0.2`)* One warning: the ring hole (4 mm) is smaller than 1.5 times the thickness (4.5 mm). I will enlarge it to 5 mm.
+>
+> **Agent:** *(`apply_ops`, then `check_design` again: no errors, no warnings, and `render_view`)* Done: the outline, loop and engraved text look right. Estimated time: about 2 minutes. I saved the project as `~/Tlaku/cat-keychain.tlaku`.
+>
+> **You:** *(you open `cat-keychain.tlaku` in Tlaku, run Check design, test at low power and send it)*
+
+The numbers in the example are illustrative; what matters is the order: **inspect, build with shapes, trace only what is organic, separate cut from engraving, check, look, repeat**. The server's own instructions recommend the same flow to the agent.
+
+## Known limits
+
+- **File mode only.** The agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku.
+- **Planned tools that do not exist yet:** `inspect_image` (histogram and suggested threshold), `compare_with_reference` (compare the design with the reference image), `arrange` (lay parts out on the sheet) and a proposal you approve inside the chat. There are no predefined prompts or workflow shortcuts either.
+- **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
+- **`check_design` does not measure the true width of a piece:** it uses each contour's bounding box, so it misses thin diagonal strips and narrow necks. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
+- **Estimated time:** a generic profile, not your machine's, and without raster images.
+- **Caps:** 200 operations per batch, 20,000 objects per document, 32 open documents, 50 undo steps per document, SVG text up to 4 MB and files up to 64 MB.
+- **Pictures** returned by the server (previews and traces) reach the client, and how it shows them is up to it; some clients fold them or do not paint them. Each one is also saved as a PNG in a temporary folder (the path is in the reply).
+- **One agent at a time:** apart from `base_revision`, the server does not coordinate several agents on the same document.
+
+## If something goes wrong
+
+- **The client does not see the tools:** copy the block again from **Help > Connect an AI Agent (MCP)…** (the path must be the full path to an executable file; on macOS, open the app once first), restart the client and read its MCP log. Try the command by hand in a terminal: `<Tlaku program> mcp --allow-dir ~/Tlaku` should sit waiting and write nothing to standard output (that channel belongs to the protocol; warnings go to stderr).
+- **"Path ... is outside the allowed folders":** the file is not inside any `--allow-dir` folder. Copy it there or add another folder.
+- **An agent error** always says what failed and how to fix it; `apply_ops` batches are applied completely or change nothing.
+
+---
+
+Next: [Preview and cut order](07-vista-previa.md)

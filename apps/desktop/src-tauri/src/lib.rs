@@ -21,6 +21,7 @@ mod job_history;
 mod job_resume;
 mod live_window;
 mod machine;
+mod mcp_launch;
 mod netlink;
 mod prefs;
 mod probe;
@@ -167,6 +168,7 @@ fn build_app(context: tauri::Context) -> tauri::App {
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
             commands::set_engine_locale,
+            mcp_launch::mcp_launch_info,
             commands::import_file,
             commands::save_project,
             commands::load_project,

@@ -1,0 +1,392 @@
+//! El "lenguaje" del agente: lotes de operaciones de `tlaku_apply_ops` (plan 1.5).
+//!
+//! Un lote se aplica **completo o no se aplica**: se ejecuta sobre una copia del documento y solo
+//! si todas las operaciones salen bien el llamador (`tools/edit.rs`) la convierte en el documento
+//! nuevo. Las operaciones se escriben como objetos JSON con un campo `op`:
+//!
+//! | `op`        | Qué hace                                                        | Archivo       |
+//! |-------------|-----------------------------------------------------------------|---------------|
+//! | `add_shape` | rectángulo, redondeado, círculo, elipse, polígono, `path` SVG   | `shapes.rs`   |
+//! | `add_text`  | texto a contornos con `tlaku-text`                              | `text.rs`     |
+//! | `import_svg`| texto SVG o archivo permitido                                   | `svg.rs`      |
+//! | `transform` | mover, escalar, rotar, espejo, `fit_into`                       | `modify.rs`   |
+//! | `boolean`   | unión, diferencia, intersección, xor (`tlaku-geom`)             | `modify.rs`   |
+//! | `offset`    | contorno paralelo hacia afuera o adentro                        | `modify.rs`   |
+//! | `close`     | cierra contornos casi cerrados                                  | `modify.rs`   |
+//! | `delete`, `duplicate`, `set_layer`                                              | `modify.rs`   |
+//!
+//! **Agregar una operación:** una variante en [`Op`] con su struct de parámetros (documentado con
+//! `///`, es lo que lee el agente), su función `fn(&mut Batch, &Struct) -> ToolResult<Effects>` en
+//! el archivo que corresponda y una línea en [`Batch::run`]. La captura de `tools/list` de las
+//! pruebas (`tests/golden/tools.json`) cambia y se actualiza a propósito.
+
+mod geom;
+mod modify;
+mod shapes;
+mod svg;
+mod text;
+
+use crate::error::{ToolError, ToolResult};
+use crate::fail;
+use crate::paths::AllowedDirs;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+use tlaku_doc::affine::IDENTITY;
+use tlaku_doc::{DesignObject, Document, ObjectKind};
+
+/// Operaciones por lote y objetos por documento (tope contra un agente desbocado).
+pub const MAX_OPS: usize = 200;
+pub const MAX_OBJECTS: usize = 20_000;
+
+/// Tolerancia (mm) con que se aplanan las curvas para las operaciones de geometría.
+pub const FLATTEN_MM: f64 = 0.01;
+
+// Los `///` de las variantes y de los structs de parámetros son lo que lee el agente: van en inglés.
+/// One edit operation; the `op` field picks which one.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Op {
+    /// Add a primitive shape (rect, rounded_rect, circle, ellipse, polygon) or a path from SVG
+    /// path data.
+    AddShape(shapes::AddShape),
+    /// Add text converted to outlines.
+    AddText(text::AddText),
+    /// Import SVG markup or an SVG file from an allowed folder. Any shape can be drawn this way.
+    ImportSvg(svg::ImportSvg),
+    /// Move, scale, rotate, mirror or fit existing objects (or groups) as one block.
+    Transform(modify::TransformOp),
+    /// Boolean operation between two sets of closed shapes; creates a new object.
+    Boolean(modify::BooleanOp),
+    /// Grow (positive distance) or shrink (negative) closed shapes; creates a new object.
+    Offset(modify::OffsetOp),
+    /// Close open contours whose end points are within a tolerance.
+    Close(modify::CloseOp),
+    /// Delete objects (or whole groups).
+    Delete(modify::DeleteOp),
+    /// Copy objects, optionally displaced (use count for a row of copies).
+    Duplicate(modify::DuplicateOp),
+    /// Move objects to another layer (created if it does not exist).
+    SetLayer(modify::SetLayerOp),
+}
+
+impl Op {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Op::AddShape(_) => "add_shape",
+            Op::AddText(_) => "add_text",
+            Op::ImportSvg(_) => "import_svg",
+            Op::Transform(_) => "transform",
+            Op::Boolean(_) => "boolean",
+            Op::Offset(_) => "offset",
+            Op::Close(_) => "close",
+            Op::Delete(_) => "delete",
+            Op::Duplicate(_) => "duplicate",
+            Op::SetLayer(_) => "set_layer",
+        }
+    }
+}
+
+/// Uno o varios ids: `"base"` o `["base", "aro"]`. Un id puede ser de objeto o de grupo.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum IdList {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl IdList {
+    pub fn to_vec(&self) -> Vec<String> {
+        match self {
+            IdList::One(s) => vec![s.clone()],
+            IdList::Many(v) => v.clone(),
+        }
+    }
+}
+
+/// Campos que cada operación declara en su esquema (para rechazar los que el agente se inventa).
+fn known_fields() -> &'static HashMap<String, HashSet<String>> {
+    static FIELDS: OnceLock<HashMap<String, HashSet<String>>> = OnceLock::new();
+    FIELDS.get_or_init(|| {
+        let schema = Value::Object((*crate::schema::schema_of::<Op>()).clone());
+        let mut map = HashMap::new();
+        let branches = schema
+            .get("oneOf")
+            .or_else(|| schema.get("anyOf"))
+            .and_then(Value::as_array);
+        for b in branches.into_iter().flatten() {
+            let Some(props) = b.get("properties").and_then(Value::as_object) else {
+                continue;
+            };
+            let name = props.get("op").and_then(|o| {
+                o.get("const")
+                    .and_then(Value::as_str)
+                    .or_else(|| o.pointer("/enum/0").and_then(Value::as_str))
+            });
+            if let Some(name) = name {
+                map.insert(name.to_string(), props.keys().cloned().collect());
+            }
+        }
+        map
+    })
+}
+
+/// Lee los `ops` crudos del JSON. Los errores dicen el índice de la operación y qué corregir.
+pub fn parse_ops(values: &[Value]) -> ToolResult<Vec<Op>> {
+    if values.is_empty() {
+        fail!("ops is empty: send at least one operation.");
+    }
+    if values.len() > MAX_OPS {
+        fail!(
+            "Too many operations ({}): the limit is {MAX_OPS} per batch. Split the batch.",
+            values.len()
+        );
+    }
+    let mut out = Vec::with_capacity(values.len());
+    for (i, v) in values.iter().enumerate() {
+        let Some(obj) = v.as_object() else {
+            fail!("ops[{i}] must be an object like {{\"op\": \"add_shape\", ...}}.");
+        };
+        let name = obj.get("op").and_then(Value::as_str).unwrap_or("");
+        if let Some(allowed) = known_fields().get(name) {
+            let mut unknown: Vec<&str> = obj
+                .keys()
+                .map(String::as_str)
+                .filter(|k| !allowed.contains(*k))
+                .collect();
+            unknown.sort_unstable();
+            if !unknown.is_empty() {
+                let mut valid: Vec<&str> = allowed.iter().map(String::as_str).collect();
+                valid.sort_unstable();
+                fail!(
+                    "ops[{i}] ({name}): unknown field(s) {}. Valid fields: {}.",
+                    unknown.join(", "),
+                    valid.join(", ")
+                );
+            }
+        }
+        match serde_json::from_value::<Op>(v.clone()) {
+            Ok(op) => out.push(op),
+            Err(e) => {
+                let valid: Vec<&String> = {
+                    let mut k: Vec<&String> = known_fields().keys().collect();
+                    k.sort();
+                    k
+                };
+                let hint = if name.is_empty() || !known_fields().contains_key(name) {
+                    format!(
+                        " Valid ops: {}.",
+                        valid
+                            .iter()
+                            .map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                } else {
+                    String::new()
+                };
+                fail!(
+                    "ops[{i}] ({}): {e}.{hint}",
+                    if name.is_empty() { "?" } else { name }
+                );
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Lo que una operación creó, cambió o borró.
+#[derive(Debug, Default, Clone)]
+pub struct Effects {
+    pub created: Vec<String>,
+    pub changed: Vec<String>,
+    pub deleted: Vec<String>,
+    /// Avisos y datos útiles (hueco de un contorno que no se pudo cerrar, avisos del importador).
+    pub notes: Vec<String>,
+}
+
+/// Lote en ejecución sobre una copia del documento.
+pub struct Batch<'a> {
+    pub doc: Document,
+    pub allowed: &'a AllowedDirs,
+    ids: HashSet<String>,
+}
+
+impl<'a> Batch<'a> {
+    pub fn new(doc: Document, allowed: &'a AllowedDirs) -> Self {
+        let ids = doc.objects.iter().map(|o| o.id.clone()).collect();
+        Self { doc, allowed, ids }
+    }
+
+    /// Ejecuta las operaciones en orden; la primera que falla aborta todo el lote.
+    pub fn run(&mut self, ops: &[Op]) -> ToolResult<Vec<(&'static str, Effects)>> {
+        let mut out = Vec::with_capacity(ops.len());
+        for (i, op) in ops.iter().enumerate() {
+            let effects = match op {
+                Op::AddShape(p) => shapes::add_shape(self, p),
+                Op::AddText(p) => text::add_text(self, p),
+                Op::ImportSvg(p) => svg::import_svg(self, p),
+                Op::Transform(p) => modify::transform(self, p),
+                Op::Boolean(p) => modify::boolean(self, p),
+                Op::Offset(p) => modify::offset(self, p),
+                Op::Close(p) => modify::close(self, p),
+                Op::Delete(p) => modify::delete(self, p),
+                Op::Duplicate(p) => modify::duplicate(self, p),
+                Op::SetLayer(p) => modify::set_layer(self, p),
+            }
+            .map_err(|e| {
+                ToolError::new(format!(
+                    "ops[{i}] ({}): {} No changes were applied.",
+                    op.name(),
+                    e.message()
+                ))
+            })?;
+            if self.doc.objects.len() > MAX_OBJECTS {
+                fail!(
+                    "ops[{i}] ({}): the document would exceed {MAX_OBJECTS} objects. No changes were applied.",
+                    op.name()
+                );
+            }
+            out.push((op.name(), effects));
+        }
+        Ok(out)
+    }
+
+    // --- ids -----------------------------------------------------------------------------
+
+    /// Reserva el id que pide el agente o inventa uno legible (`base_1`, `base_2`...).
+    pub fn claim_id(&mut self, wanted: Option<&str>, base: &str) -> ToolResult<String> {
+        match wanted {
+            Some(id) => {
+                check_id(id)?;
+                if self.ids.contains(id) {
+                    fail!(
+                        "The id '{id}' already exists. Pick another id, or omit id to let the server choose one."
+                    );
+                }
+                self.ids.insert(id.to_string());
+                Ok(id.to_string())
+            }
+            None => Ok(self.fresh_id(base)),
+        }
+    }
+
+    pub fn fresh_id(&mut self, base: &str) -> String {
+        let mut n = 1;
+        loop {
+            let id = format!("{base}_{n}");
+            if !self.ids.contains(&id) {
+                self.ids.insert(id.clone());
+                return id;
+            }
+            n += 1;
+        }
+    }
+
+    pub fn release_id(&mut self, id: &str) {
+        self.ids.remove(id);
+    }
+
+    /// Índices (en `doc.objects`) de los objetos que nombran las referencias: un id de objeto o
+    /// un id de grupo.
+    pub fn targets(&self, refs: &[String]) -> ToolResult<Vec<usize>> {
+        if refs.is_empty() {
+            fail!("The list of ids is empty.");
+        }
+        let mut out: Vec<usize> = Vec::new();
+        for r in refs {
+            let mut found = false;
+            if let Some(i) = self.doc.objects.iter().position(|o| o.id == *r) {
+                found = true;
+                if !out.contains(&i) {
+                    out.push(i);
+                }
+            } else {
+                for (i, o) in self.doc.objects.iter().enumerate() {
+                    if o.group.as_deref() == Some(r.as_str()) {
+                        found = true;
+                        if !out.contains(&i) {
+                            out.push(i);
+                        }
+                    }
+                }
+            }
+            if !found {
+                let sample: Vec<&str> = self
+                    .doc
+                    .objects
+                    .iter()
+                    .take(12)
+                    .map(|o| o.id.as_str())
+                    .collect();
+                fail!(
+                    "No object or group with id '{r}'. {}",
+                    if sample.is_empty() {
+                        "The document has no objects.".to_string()
+                    } else {
+                        format!(
+                            "Existing ids{}: {}. Use tlaku_list_objects to see them all.",
+                            if self.doc.objects.len() > sample.len() {
+                                " (first 12)"
+                            } else {
+                                ""
+                            },
+                            sample.join(", ")
+                        )
+                    }
+                );
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn push(&mut self, obj: DesignObject) {
+        self.doc.objects.push(obj);
+    }
+}
+
+pub fn check_id(id: &str) -> ToolResult<()> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(ToolError::new(format!(
+            "Invalid id '{id}': use 1-64 characters from letters, digits, '_', '-' and '.'."
+        )))
+    }
+}
+
+/// Objeto nuevo con los valores por omisión del contrato.
+pub fn new_object(id: String, layer: tlaku_core::Rgb, kind: ObjectKind) -> DesignObject {
+    DesignObject {
+        id,
+        layer,
+        transform: IDENTITY,
+        kind,
+        locked: false,
+        hidden: false,
+        group: None,
+        priority: None,
+        power_scale: None,
+        shape: None,
+        start: None,
+        manual_tabs: Vec::new(),
+        array: None,
+    }
+}
+
+pub fn positive(name: &str, v: Option<f64>, hint: &str) -> ToolResult<f64> {
+    match v {
+        Some(v) if v.is_finite() && v > 0.0 && v <= 100_000.0 => Ok(v),
+        Some(v) => Err(ToolError::new(format!(
+            "{name} must be a number greater than 0 and at most 100000 mm (got {v})."
+        ))),
+        None => Err(ToolError::new(format!("{name} is required {hint}"))),
+    }
+}

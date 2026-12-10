@@ -1,0 +1,3225 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Apply a batch of edits"
+    },
+    "description": "Edit a document with an ATOMIC batch of operations: all are applied or none (an invalid one leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), offset, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later operations in the same batch can use them, and a group id selects all its objects. Pass base_revision to detect concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "base_revision": {
+          "description": "Revision you based the batch on (from tlaku_doc_info or a previous reply). If the document\nmoved on since then, the call fails with a conflict that lists what changed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_id": {
+          "description": "Document id from tlaku_open_document.",
+          "type": "string"
+        },
+        "dry_run": {
+          "description": "Compute and report the result without changing the document. Default false.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "Short description of the batch (used by tlaku_undo and the change history).",
+          "type": "string"
+        },
+        "ops": {
+          "description": "Operations, applied in order as ONE atomic batch: if any fails nothing changes. Later\noperations can use the ids created by earlier ones. At most 200 per batch.",
+          "items": {
+            "description": "One edit operation; the `op` field picks which one.",
+            "oneOf": [
+              {
+                "description": "Add a primitive shape (rect, rounded_rect, circle, ellipse, polygon) or a path from SVG\npath data.",
+                "properties": {
+                  "anchor": {
+                    "description": "Which point of the shape `at` refers to. Default: `bottom_left` for rect and\nrounded_rect, `center` for circle, ellipse and regular polygons.",
+                    "enum": [
+                      "bottom_left",
+                      "center"
+                    ],
+                    "type": "string"
+                  },
+                  "at": {
+                    "description": "Position `[x, y]` in mm of the anchor point (default `[0, 0]`). For polygon with `points`\nand for path it is an offset added to every coordinate.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "closed": {
+                    "description": "Polygon with `points`: `false` leaves an open polyline. Default `true`.",
+                    "type": "boolean"
+                  },
+                  "d": {
+                    "description": "SVG path data (path).",
+                    "type": "string"
+                  },
+                  "d_mm": {
+                    "description": "Diameter in mm (circle; regular polygon).",
+                    "type": "number"
+                  },
+                  "h_mm": {
+                    "description": "Height in mm (rect, rounded_rect, ellipse).",
+                    "type": "number"
+                  },
+                  "id": {
+                    "description": "Id for the new object (letters, digits, `_`, `-`, `.`, up to 64). Omit to let the server\nchoose one (`rect_1`, `circle_1`...); the response always lists the ids created.",
+                    "type": "string"
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Layer name, `#rrggbb` color or index. Created if it does not exist. Default: the first\nlayer of the document."
+                  },
+                  "op": {
+                    "const": "add_shape",
+                    "type": "string"
+                  },
+                  "points": {
+                    "description": "Vertices `[[x, y], ...]` in mm (polygon, at least 2; at least 3 if closed).",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "type": "array"
+                  },
+                  "r_mm": {
+                    "description": "Corner radius in mm (rounded_rect).",
+                    "type": "number"
+                  },
+                  "shape": {
+                    "oneOf": [
+                      {
+                        "const": "rect",
+                        "description": "Needs w_mm, h_mm. `at` is the bottom-left corner unless anchor is \"center\".",
+                        "type": "string"
+                      },
+                      {
+                        "const": "rounded_rect",
+                        "description": "Needs w_mm, h_mm, r_mm (corner radius, at most half of the smaller side).",
+                        "type": "string"
+                      },
+                      {
+                        "const": "circle",
+                        "description": "Needs d_mm (diameter). `at` is the center unless anchor is \"bottom_left\".",
+                        "type": "string"
+                      },
+                      {
+                        "const": "ellipse",
+                        "description": "Needs w_mm, h_mm (full axes). `at` is the center unless anchor is \"bottom_left\".",
+                        "type": "string"
+                      },
+                      {
+                        "const": "polygon",
+                        "description": "Either points (vertices, closed unless closed=false) or sides + d_mm (regular polygon\nwith that circumscribed diameter, first vertex up; `at` is the center).",
+                        "type": "string"
+                      },
+                      {
+                        "const": "path",
+                        "description": "Needs d: SVG path data written directly in mm with Y pointing UP (the document\nconvention). Arcs and relative commands are fine. For SVG-style Y-down artwork use\nthe import_svg op instead.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sides": {
+                    "description": "Number of sides, 3 to 256 (regular polygon).",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "w_mm": {
+                    "description": "Width in mm (rect, rounded_rect, ellipse).",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "op",
+                  "shape"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Add text converted to outlines.",
+                "properties": {
+                  "align": {
+                    "description": "Horizontal alignment of each line around `at` (default left).",
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ],
+                    "type": "string"
+                  },
+                  "at": {
+                    "description": "Anchor `[x, y]` in mm (default `[0, 0]`). See align and valign for what it refers to.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  },
+                  "font": {
+                    "description": "Font family. Default \"Hershey Roman Simplex\" (single-line font that is always available;\ntlaku_list_fonts lists the others, including those installed on this computer).",
+                    "type": "string"
+                  },
+                  "id": {
+                    "description": "Id for the new object; omit to let the server choose (`text_1`...).",
+                    "type": "string"
+                  },
+                  "italic": {
+                    "type": "boolean"
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Layer name, `#rrggbb` color or index; created if missing. Default: first layer."
+                  },
+                  "letter_spacing_mm": {
+                    "description": "Extra space between characters in mm (negative tightens).",
+                    "type": "number"
+                  },
+                  "line_spacing": {
+                    "description": "Line spacing as a multiple of the size (default 1.2).",
+                    "type": "number"
+                  },
+                  "op": {
+                    "const": "add_text",
+                    "type": "string"
+                  },
+                  "size_mm": {
+                    "description": "Font size in mm (the em, not the capital height; capitals are roughly 0.7 of it).",
+                    "type": "number"
+                  },
+                  "text": {
+                    "description": "The text; `\\n` separates lines. Up to 2000 characters.",
+                    "type": "string"
+                  },
+                  "valign": {
+                    "description": "Vertical reference of `at` (default baseline).",
+                    "oneOf": [
+                      {
+                        "const": "baseline",
+                        "description": "`at` is the baseline of the first line (default).",
+                        "type": "string"
+                      },
+                      {
+                        "const": "top",
+                        "description": "`at` is the top of the capital letters of the first line.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "middle",
+                        "description": "`at` is the vertical middle of the text block.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "bottom",
+                        "description": "`at` is the baseline of the last line.",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "op",
+                  "text",
+                  "size_mm"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Import SVG markup or an SVG file from an allowed folder. Any shape can be drawn this way.",
+                "properties": {
+                  "at": {
+                    "description": "Move the imported block so its bottom-left corner lands at `[x, y]` mm. Default: keep the\nSVG's own position (its bottom-left at the origin).",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "id": {
+                    "description": "Base id of the imported objects: one object keeps it as is; several (one per color) become\n`<id>_1`, `<id>_2`... and share the group `<id>`, so `ids: [\"<id>\"]` in later\noperations moves them all. Omit to use \"svg\".",
+                    "type": "string"
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Put everything in this layer (name, `#rrggbb` or index). Default: one layer per SVG color."
+                  },
+                  "op": {
+                    "const": "import_svg",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Path of an `.svg` file inside an allowed folder. Give this or `svg`.",
+                    "type": "string"
+                  },
+                  "svg": {
+                    "description": "SVG markup (up to 4 MB). Give this or `path`. Units: mm if the SVG says so, otherwise\n96 px per inch. The SVG's Y axis is flipped to the document's (Y up).",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Move, scale, rotate, mirror or fit existing objects (or groups) as one block.",
+                "properties": {
+                  "fit_into": {
+                    "description": "Scale the block to fit the rectangle `[x, y, w, h]` in mm (x, y = bottom-left corner)\nand center it there. With keep_aspect true (default) the block keeps its proportions and\nfits inside; with false it is stretched to exactly w x h. Not with scale.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object ids or group ids. All of them move as one block."
+                  },
+                  "keep_aspect": {
+                    "description": "Keep proportions with fit_into. Default true.",
+                    "type": "boolean"
+                  },
+                  "mirror": {
+                    "description": "Mirror the block (applied first).",
+                    "oneOf": [
+                      {
+                        "const": "horizontal",
+                        "description": "Flip left-right (mirror around a vertical axis).",
+                        "type": "string"
+                      },
+                      {
+                        "const": "vertical",
+                        "description": "Flip top-bottom (mirror around a horizontal axis).",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "move_mm": {
+                    "description": "Move by `[dx, dy]` mm after everything else.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "op": {
+                    "const": "transform",
+                    "type": "string"
+                  },
+                  "pivot_mm": {
+                    "description": "Center `[x, y]` in mm for mirror, rotate and scale. Default: center of the block.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "rotate_deg": {
+                    "description": "Rotate counter-clockwise by this many degrees (applied second).",
+                    "type": "number"
+                  },
+                  "scale": {
+                    "description": "Uniform scale factor, above 0 (applied third). Not with fit_into.",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Boolean operation between two sets of closed shapes; creates a new object.",
+                "properties": {
+                  "a": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids of the first set. Overlapping shapes inside a set are merged first;\nshapes nested inside others count as holes."
+                  },
+                  "b": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Ids of the second set (required except for union)."
+                  },
+                  "keep_inputs": {
+                    "description": "Keep the input objects. Default false (they are replaced by the result).",
+                    "type": "boolean"
+                  },
+                  "kind": {
+                    "oneOf": [
+                      {
+                        "const": "union",
+                        "description": "a or b (b optional: welds the shapes of a).",
+                        "type": "string"
+                      },
+                      {
+                        "const": "difference",
+                        "description": "a minus b.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "intersection",
+                        "description": "the part common to a and b.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "xor",
+                        "description": "a or b but not both.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Layer of the result. Default: the layer of the first object of a."
+                  },
+                  "op": {
+                    "const": "boolean",
+                    "type": "string"
+                  },
+                  "result": {
+                    "description": "Id for the resulting object (default `boolean_1`...). It may reuse the id of an input\nthat is being consumed.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "kind",
+                  "a"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Grow (positive distance) or shrink (negative) closed shapes; creates a new object.",
+                "properties": {
+                  "distance_mm": {
+                    "description": "Distance in mm: positive grows the shapes outward (holes shrink), negative shrinks them.",
+                    "type": "number"
+                  },
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids; their closed shapes are offset together (overlaps merge)."
+                  },
+                  "join": {
+                    "description": "Corner style. Default round.",
+                    "enum": [
+                      "round",
+                      "miter",
+                      "bevel"
+                    ],
+                    "type": "string"
+                  },
+                  "keep_inputs": {
+                    "description": "Keep the input objects. Default true (an offset is usually an extra outline).",
+                    "type": "boolean"
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Layer of the result. Default: the layer of the first object."
+                  },
+                  "op": {
+                    "const": "offset",
+                    "type": "string"
+                  },
+                  "result": {
+                    "description": "Id for the resulting object (default `offset_1`...).",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids",
+                  "distance_mm"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Close open contours whose end points are within a tolerance.",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids."
+                  },
+                  "op": {
+                    "const": "close",
+                    "type": "string"
+                  },
+                  "tolerance_mm": {
+                    "description": "Largest gap in mm between the start and the end of a contour that still gets closed.\nDefault 0.1, maximum 10.",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Delete objects (or whole groups).",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids to delete."
+                  },
+                  "op": {
+                    "const": "delete",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Copy objects, optionally displaced (use count for a row of copies).",
+                "properties": {
+                  "count": {
+                    "description": "Number of copies, 1 to 500. Copy k is displaced k times offset_mm. Default 1.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids to copy."
+                  },
+                  "new_ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Ids for the copies, one per source object in document order (only with count 1).\nDefault: `<id>_copy_1`, `<id>_copy_2`..."
+                  },
+                  "offset_mm": {
+                    "description": "Displacement `[dx, dy]` in mm between one copy and the next. Default `[0, 0]` (copies on\ntop of the original).",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "op": {
+                    "const": "duplicate",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Move objects to another layer (created if it does not exist).",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids."
+                  },
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "type": "string"
+                      }
+                    ],
+                    "description": "Layer name, `#rrggbb` color or index; created if it does not exist."
+                  },
+                  "op": {
+                    "const": "set_layer",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids",
+                  "layer"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "ops"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_apply_ops",
+    "outputSchema": {
+      "properties": {
+        "applied": {
+          "description": "`true` if the document changed; `false` for dry_run or when nothing changed.",
+          "type": "boolean"
+        },
+        "bbox_mm": {
+          "description": "Bounding box of the whole document.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "changed": {
+          "description": "Ids modified by the whole batch (that still exist).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created": {
+          "description": "Ids created by the whole batch.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deleted": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "object_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "objects": {
+          "description": "Boxes of the created and changed objects (at most 40).",
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "layer"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "results": {
+          "items": {
+            "properties": {
+              "changed": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "created": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "deleted": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "index": {
+                "description": "Position of the operation in the batch (0-based).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "notes": {
+                "description": "Warnings and useful details for this operation.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "op": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "index",
+              "op",
+              "created",
+              "changed",
+              "deleted",
+              "notes"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "description": "Revision of the document after the call (unchanged for dry_run or an empty batch).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "applied",
+        "dry_run",
+        "label",
+        "results",
+        "created",
+        "changed",
+        "deleted",
+        "objects",
+        "object_count",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Check that the design can be cut"
+    },
+    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), tiny segments, and contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean. Minimum width uses bounding boxes, not the true narrowest part; see `limitations` in the reply.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "ids": {
+          "description": "Check only these object or group ids. Default: every visible object.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kerf_mm": {
+          "description": "Width of the material the laser removes along the cut, in mm (typically 0.1 to 0.3). Makes\nthe size checks count the cut: pieces end up smaller and holes bigger by this amount.",
+          "type": "number"
+        },
+        "material_thickness_mm": {
+          "description": "Thickness of the material in mm. With it, pieces narrower than 1x the thickness and holes\nnarrower than 1.5x are reported.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_check_design",
+    "outputSchema": {
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "errors": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "infos": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issues": {
+          "description": "Errors first, then warnings, then notes. At most 100.",
+          "items": {
+            "properties": {
+              "code": {
+                "description": "Stable code: `open_contour`, `duplicate`, `shared_edge`, `island`, `outside_bed`, `too_small`,\n`tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.",
+                "type": "string"
+              },
+              "fix": {
+                "description": "What to do about it, in words.",
+                "type": "string"
+              },
+              "fix_op": {
+                "description": "The same fix as a ready-to-send operation, when one exists.",
+                "properties": {
+                  "fit_into": {
+                    "description": "For `transform`: fit into `[x, y, w, h]` mm.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "ids": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "move_mm": {
+                    "description": "For `transform`: move by `[dx, dy]` mm.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "op": {
+                    "description": "`close`, `delete` or `transform`.",
+                    "type": "string"
+                  },
+                  "tolerance_mm": {
+                    "description": "For `close`: the largest gap in mm it will close.",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              "layer": {
+                "description": "Layer name, when the issue belongs to one layer.",
+                "type": "string"
+              },
+              "location_mm": {
+                "description": "Where to look `[x, y]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              },
+              "objects": {
+                "description": "Objects involved.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warning",
+                  "info"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "severity",
+              "code",
+              "message",
+              "objects"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "issues_truncated": {
+          "description": "`true` if there were more issues than the 100 returned.",
+          "type": "boolean"
+        },
+        "layers_checked": {
+          "description": "Layers whose geometry was checked.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "limitations": {
+          "description": "What this check cannot see or skipped.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objects_checked": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ok": {
+          "description": "`true` when there are no errors (warnings and notes do not block).",
+          "type": "boolean"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "ok",
+        "errors",
+        "warnings",
+        "infos",
+        "objects_checked",
+        "layers_checked",
+        "issues",
+        "issues_truncated",
+        "limitations"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Document summary"
+    },
+    "description": "Summary of an open document: revision, bed size, layers with their mode, speed and power, object count, overall bounding box in mm and whether it has unsaved changes.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "description": "Document id from tlaku_open_document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_doc_info",
+    "outputSchema": {
+      "properties": {
+        "bbox_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "bed_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "layers": {
+          "items": {
+            "properties": {
+              "color": {
+                "description": "Color `#rrggbb`; it identifies the layer.",
+                "type": "string"
+              },
+              "index": {
+                "description": "Position in the layer list (0 is the first); accepted as a layer reference.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mode": {
+                "description": "`line`, `fill` or `image`.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "objects": {
+                "description": "Objects in this layer.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "output": {
+                "description": "The layer is sent to the machine (the \"output\" switch).",
+                "type": "boolean"
+              },
+              "passes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "power_pct": {
+                "description": "Power 0-100 %.",
+                "type": "number"
+              },
+              "speed_mm_min": {
+                "type": "number"
+              },
+              "visible": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "index",
+              "name",
+              "color",
+              "mode",
+              "speed_mm_min",
+              "power_pct",
+              "passes",
+              "output",
+              "visible",
+              "objects"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "object_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "undo_depth": {
+          "description": "How many batches tlaku_undo can still revert.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "units": {
+          "description": "Units of every number: always `mm`.",
+          "type": "string"
+        },
+        "unsaved_changes": {
+          "description": "Changed since it was opened or last saved.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "units",
+        "bed_mm",
+        "object_count",
+        "layers",
+        "unsaved_changes",
+        "undo_depth"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Export SVG/DXF/PDF/PNG"
+    },
+    "description": "Export the document (or some objects) to SVG, DXF, PDF or PNG inside an allowed folder. The format comes from the file extension. Refuses to replace an existing file unless overwrite is true. This writes a design file; it never sends anything to a machine.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "dpi": {
+          "description": "PNG resolution in dots per inch (default 300, 10 to 1200).",
+          "type": "number"
+        },
+        "format": {
+          "description": "Format; default: from the file extension.",
+          "enum": [
+            "svg",
+            "dxf",
+            "pdf",
+            "png"
+          ],
+          "type": "string"
+        },
+        "ids": {
+          "description": "Export only these object or group ids. Default: everything visible.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "keep_position": {
+          "description": "SVG: keep document coordinates instead of fitting the page to the design. Default false.",
+          "type": "boolean"
+        },
+        "overwrite": {
+          "description": "Replace the file if it exists. Default false.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Destination file inside an allowed folder; its extension (`.svg`, `.dxf`, `.pdf`, `.png`)\npicks the format unless format is given.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_export",
+    "outputSchema": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "svg",
+            "dxf",
+            "pdf",
+            "png"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size_mm": {
+          "description": "Page or canvas size `[width, height]` in mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "path",
+        "format",
+        "bytes",
+        "size_mm",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Generate parametric parts"
+    },
+    "description": "Generate a set of parts (for example a finger-jointed box with its panels) and insert them in the document as one group: cut outlines in the cut layer and part labels in the engrave layer. One undoable batch; the reply lists the parts with their boxes in mm. Parameters not given take their defaults; invalid ones are rejected with the parameter name and the allowed range. Use tlaku_list_part_generators first.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "Bottom-left corner `[x, y]` mm of the whole set. Default: the origin in an empty document,\notherwise just above everything that is already there.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "base_revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cut_layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Layer for the cut outlines (name, `#rrggbb`, index; created if missing). Default: first layer."
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "engrave_layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Layer for the engraved labels. Default: the second layer if the document has one; otherwise\nthe labels are left out."
+        },
+        "gap_mm": {
+          "description": "Gap between parts in mm (default 5).",
+          "type": "number"
+        },
+        "generator": {
+          "description": "Generator id from tlaku_list_part_generators (`box`, `tray`, `hinge`, `gears`, ...).",
+          "type": "string"
+        },
+        "id": {
+          "description": "Id of the group that holds the generated objects (default `<generator>_1`...). The objects\nare called `<id>-<part>` and `<id>-<part>-label`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Short description for tlaku_undo.",
+          "type": "string"
+        },
+        "max_width_mm": {
+          "description": "Wrap the parts into rows no wider than this many mm. Default: one row per generator's own layout.",
+          "type": "number"
+        },
+        "params": {
+          "additionalProperties": true,
+          "description": "Parameters as listed by tlaku_list_part_generators; omitted ones take their defaults and\nunknown names are rejected. Lengths are mm.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "doc_id",
+        "generator"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_generate_part",
+    "outputSchema": {
+      "properties": {
+        "bbox_mm": {
+          "description": "Box of the whole set, mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "created": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "generator": {
+          "type": "string"
+        },
+        "group": {
+          "description": "Group id of the generated objects.",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "description": "Parameters actually used (defaults included).",
+          "type": "object"
+        },
+        "parts": {
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` mm in the document.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "bbox_mm"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "generator",
+        "group",
+        "created",
+        "parts",
+        "bbox_mm",
+        "params",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get one object"
+    },
+    "description": "Details of one object: bounding box in mm, closed or open contours, contour and node counts, group, text. With detail \"full\" it also returns the geometry as simplified polylines in document coordinates (tolerance_mm and max_points control the size).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "description": "`concise` (default): box, contours, nodes. `full` adds the simplified geometry.",
+          "oneOf": [
+            {
+              "const": "concise",
+              "description": "Short answer (default).",
+              "type": "string"
+            },
+            {
+              "const": "full",
+              "description": "Include the full data (geometry, parameter specs...).",
+              "type": "string"
+            }
+          ]
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Object id.",
+          "type": "string"
+        },
+        "max_points": {
+          "description": "With detail full: maximum number of points returned (default 400, maximum 2000).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance_mm": {
+          "description": "With detail full: maximum deviation in mm of the simplified polylines (default 0.1,\nrange 0.01 to 5).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id",
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_get_object",
+    "outputSchema": {
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "geometry": {
+          "description": "Simplified polylines; only with detail full.",
+          "items": {
+            "properties": {
+              "closed": {
+                "type": "boolean"
+              },
+              "points": {
+                "description": "Points `[x, y]` in mm (document coordinates, transform applied).",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "closed",
+              "points"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "object": {
+          "properties": {
+            "bbox_mm": {
+              "description": "Bounding box `[x_min, y_min, x_max, y_max]` in mm; absent if the object draws nothing.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "closed": {
+              "description": "`true` if every contour is closed (cuttable as a shape); absent for images.",
+              "type": "boolean"
+            },
+            "contours": {
+              "description": "Number of contours (subpaths).",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "group": {
+              "description": "Group the object belongs to, if any.",
+              "type": "string"
+            },
+            "hidden": {
+              "type": "boolean"
+            },
+            "id": {
+              "description": "Object id (unique in the document).",
+              "type": "string"
+            },
+            "kind": {
+              "description": "`vector`, `text` or `image`.",
+              "type": "string"
+            },
+            "layer": {
+              "description": "Layer name.",
+              "type": "string"
+            },
+            "layer_color": {
+              "description": "Layer color `#rrggbb`.",
+              "type": "string"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "nodes": {
+              "description": "Number of nodes (points) of the object.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "text": {
+              "description": "Text content, for `text` objects.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "layer",
+            "layer_color",
+            "contours",
+            "nodes",
+            "hidden",
+            "locked"
+          ],
+          "type": "object"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "description": "`true` if geometry was cut at max_points.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "object"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Import a raster image"
+    },
+    "description": "Put a bitmap in the document as a raster image object, to engrave it (photos, shaded art). Give the file (path, inside an allowed folder; png, jpg, jpeg, bmp, webp, tif, tiff, gif, tga), the real size with width_mm OR height_mm (the other follows the proportions) and the position (at, bottom-left corner in mm). It goes to an image-mode layer by default. Undoable with tlaku_undo. To turn a drawing into cuttable outlines use tlaku_trace_image instead.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "Bottom-left corner `[x, y]` in mm. Default `[0, 0]`.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "base_revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "height_mm": {
+          "description": "Height in mm; the width follows the image proportions.",
+          "type": "number"
+        },
+        "id": {
+          "description": "Id of the new object. Default `image_1`, `image_2`...",
+          "type": "string"
+        },
+        "label": {
+          "description": "Short description for tlaku_undo and the change history.",
+          "type": "string"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Layer for the image (name, `#rrggbb` or index). Default: the first image-mode layer\n(created if the document has none)."
+        },
+        "path": {
+          "description": "Image file inside an allowed folder (`.png`, `.jpg`, `.jpeg`, `.bmp`, `.webp`, `.tif`,\n`.tiff`, `.gif`, `.tga`).",
+          "type": "string"
+        },
+        "width_mm": {
+          "description": "Width in mm; the height follows the image proportions. Give this or height_mm.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_import_image",
+    "outputSchema": {
+      "properties": {
+        "bbox_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "image_px": {
+          "description": "Size of the file in pixels `[w, h]`.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "layer_mode": {
+          "description": "Mode of that layer (`image` engraves the raster; `line` or `fill` ignore it).",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "id",
+        "layer",
+        "layer_mode",
+        "size_mm",
+        "bbox_mm",
+        "image_px",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List fonts"
+    },
+    "description": "List the font families usable in the add_text operation: the built-in single-line Hershey fonts (always available) and the outline fonts installed on this computer. Filter with query.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "How many to return (default 60, maximum 500).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Only families whose name contains this text (case-insensitive).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tlaku_list_fonts",
+    "outputSchema": {
+      "properties": {
+        "fonts": {
+          "items": {
+            "properties": {
+              "family": {
+                "type": "string"
+              },
+              "kind": {
+                "description": "`single_line` fonts (Hershey) draw open strokes: good for engraving or scoring, not for\ncutting letters out. `outline` fonts give closed letter shapes.",
+                "type": "string"
+              },
+              "styles": {
+                "description": "Available styles, e.g. Regular, Bold, Italic.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "family",
+              "kind",
+              "styles"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "total": {
+          "description": "Families matching the query (all pages).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "fonts"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List objects"
+    },
+    "description": "List the objects of a document, paginated (offset, limit up to 200), with id, kind, layer, bounding box in mm, whether the contours are closed, and node counts. Filter by layer, kind (vector, text, image) or a region in mm.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "Only objects of this kind.",
+          "enum": [
+            "vector",
+            "text",
+            "image"
+          ],
+          "type": "string"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Only objects in this layer (name, `#rrggbb` or index)."
+        },
+        "limit": {
+          "description": "How many to return (default 50, maximum 200).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Skip this many matching objects (default 0).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "region_mm": {
+          "description": "Only objects whose bounding box touches this region `[x_min, y_min, x_max, y_max]` mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_list_objects",
+    "outputSchema": {
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "next_offset": {
+          "description": "Pass this as offset to get the next page; absent on the last page.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "objects": {
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "Bounding box `[x_min, y_min, x_max, y_max]` in mm; absent if the object draws nothing.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "closed": {
+                "description": "`true` if every contour is closed (cuttable as a shape); absent for images.",
+                "type": "boolean"
+              },
+              "contours": {
+                "description": "Number of contours (subpaths).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "group": {
+                "description": "Group the object belongs to, if any.",
+                "type": "string"
+              },
+              "hidden": {
+                "type": "boolean"
+              },
+              "id": {
+                "description": "Object id (unique in the document).",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`vector`, `text` or `image`.",
+                "type": "string"
+              },
+              "layer": {
+                "description": "Layer name.",
+                "type": "string"
+              },
+              "layer_color": {
+                "description": "Layer color `#rrggbb`.",
+                "type": "string"
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "nodes": {
+                "description": "Number of nodes (points) of the object.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "description": "Text content, for `text` objects.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "layer",
+              "layer_color",
+              "contours",
+              "nodes",
+              "hidden",
+              "locked"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "offset": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "description": "Objects that match the filters (all pages).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "total",
+        "offset",
+        "objects"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List part generators"
+    },
+    "description": "List the parametric part generators (finger-jointed boxes, trays, flexible hinges, gears, joints, fit tests) with their parameter names, types, ranges (mm) and defaults. Ask for one generator to get every parameter in detail. Use the names in tlaku_generate_part.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "description": "`concise` (default): ids with parameter names and default values. `full`: every parameter\nwith its type, unit, range, options and when it applies. A single generator is always\ndescribed in full.",
+          "oneOf": [
+            {
+              "const": "concise",
+              "description": "Short answer (default).",
+              "type": "string"
+            },
+            {
+              "const": "full",
+              "description": "Include the full data (geometry, parameter specs...).",
+              "type": "string"
+            }
+          ]
+        },
+        "generator": {
+          "description": "Only this generator (for example `box`). Default: all.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tlaku_list_part_generators",
+    "outputSchema": {
+      "properties": {
+        "generators": {
+          "items": {
+            "properties": {
+              "defaults": {
+                "additionalProperties": true,
+                "description": "Default value of every parameter (missing parameters in generate_part take these).",
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "param_keys": {
+                "description": "Parameter names, in form order.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "params": {
+                "description": "Detailed parameter list (single generator or detail full).",
+                "items": {
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "`length` (mm), `number`, `int`, `bool`, `text` or `choice`.",
+                      "type": "string"
+                    },
+                    "max": {
+                      "type": "number"
+                    },
+                    "min": {
+                      "type": "number"
+                    },
+                    "only_when": {
+                      "description": "The parameter only applies when another one has one of these values, e.g. `joint in [fingers]`.",
+                      "type": "string"
+                    },
+                    "options": {
+                      "description": "Allowed values for `choice`.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "section": {
+                      "description": "Form section the parameter belongs to.",
+                      "type": "string"
+                    },
+                    "unit": {
+                      "description": "`mm` for lengths.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "kind",
+                    "section"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "defaults",
+              "param_keys"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "generators"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Measure sizes, areas and distances"
+    },
+    "description": "Measure the design (read only): for each object or group the bounding box, size, center, material area in mm2 (holes subtracted) and cut length in mm; totals for the whole set; and the distance between two points or objects (`from`, `to`: a point [x, y] or an object id) including the smallest gap between their outlines. Also estimates how long the document would take to run on a generic machine profile (estimate_time, default true); nothing is sent anywhere. Use it to verify real sizes, spacing between parts and whether pieces fit the material.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "estimate_time": {
+          "description": "Also estimate how long the whole document would take to run, using a generic machine\nprofile (nothing is sent anywhere). Default true.",
+          "type": "boolean"
+        },
+        "from": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "Start of a distance: a point `[x, y]` or an object id."
+        },
+        "ids": {
+          "description": "Measure these object or group ids (each one and the whole set). Default, when `from` and\n`to` are not given: every visible object (at most 50 are listed).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "End of a distance: a point `[x, y]` or an object id."
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_measure",
+    "outputSchema": {
+      "properties": {
+        "distance": {
+          "properties": {
+            "distance_mm": {
+              "description": "Straight distance between those two points.",
+              "type": "number"
+            },
+            "dx_mm": {
+              "type": "number"
+            },
+            "dy_mm": {
+              "type": "number"
+            },
+            "from_mm": {
+              "description": "Where the distance starts and ends `[x, y]` mm (object ids use their box center).",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "gap_mm": {
+              "description": "Smallest gap between the outlines (0 if they touch or cross). Absent when neither end is an\nobject, or the shapes are too complex to compare.",
+              "type": "number"
+            },
+            "to_mm": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "from_mm",
+            "to_mm",
+            "distance_mm",
+            "dx_mm",
+            "dy_mm"
+          ],
+          "type": "object"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "notes": {
+          "description": "Why something was left out, and caveats.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objects": {
+          "items": {
+            "properties": {
+              "area_mm2": {
+                "description": "Material area in mm2 (holes subtracted); absent if the object has no closed contour.",
+                "type": "number"
+              },
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "center_mm": {
+                "description": "Center of the box.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              },
+              "perimeter_mm": {
+                "description": "Total length of all its outlines in mm (the cut length).",
+                "type": "number"
+              },
+              "size_mm": {
+                "description": "`[width, height]` of the box in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "layer",
+              "perimeter_mm"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "objects_truncated": {
+          "description": "`true` if more than 50 objects matched and only the first 50 are listed.",
+          "type": "boolean"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "time": {
+          "properties": {
+            "basis": {
+              "description": "What the estimate assumes.",
+              "type": "string"
+            },
+            "seconds": {
+              "type": "number"
+            },
+            "text": {
+              "description": "For example `12 min 30 s`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "seconds",
+            "text",
+            "basis"
+          ],
+          "type": "object"
+        },
+        "total": {
+          "properties": {
+            "area_mm2": {
+              "description": "Material area of the whole set (holes of objects that sit inside others are subtracted).",
+              "type": "number"
+            },
+            "bbox_mm": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "objects": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "perimeter_mm": {
+              "type": "number"
+            },
+            "size_mm": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "objects",
+            "perimeter_mm"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "objects",
+        "objects_truncated",
+        "notes"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Open or create a document"
+    },
+    "description": "Open a design document and get its doc_id, or create an empty one. Opens a .tlaku project or imports an .svg, .dxf, .pdf, .ai or .lbrn file from an allowed folder; with no path it creates an empty document with a cut layer and an engrave layer. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bed_mm": {
+          "description": "Bed size `[width, height]` in mm. Default `[400, 400]`. It frames the render and tells you\nwhat does not fit; it is not stored in the file.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "path": {
+          "description": "File to open, inside an allowed folder: `.tlaku` project, or an `.svg`, `.dxf`, `.pdf`,\n`.ai` or `.lbrn`/`.lbrn2` drawing to import. Omit it to create an empty document with\ntwo layers (cut and engrave).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tlaku_open_document",
+    "outputSchema": {
+      "properties": {
+        "bbox_mm": {
+          "description": "Bounding box of everything, `[x_min, y_min, x_max, y_max]` mm; absent if empty.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "bed_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "doc_id": {
+          "description": "Identifier to pass to every other tool.",
+          "type": "string"
+        },
+        "layers": {
+          "items": {
+            "properties": {
+              "color": {
+                "description": "Color `#rrggbb`; it identifies the layer.",
+                "type": "string"
+              },
+              "index": {
+                "description": "Position in the layer list (0 is the first); accepted as a layer reference.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mode": {
+                "description": "`line`, `fill` or `image`.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "objects": {
+                "description": "Objects in this layer.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "output": {
+                "description": "The layer is sent to the machine (the \"output\" switch).",
+                "type": "boolean"
+              },
+              "passes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "power_pct": {
+                "description": "Power 0-100 %.",
+                "type": "number"
+              },
+              "speed_mm_min": {
+                "type": "number"
+              },
+              "visible": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "index",
+              "name",
+              "color",
+              "mode",
+              "speed_mm_min",
+              "power_pct",
+              "passes",
+              "output",
+              "visible",
+              "objects"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "object_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "File that was opened, if any.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Starts at 0 and goes up with each change.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "`new` (empty document), `tlaku` (project file) or `import` (SVG, DXF, PDF, LBRN).",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "source",
+        "bed_mm",
+        "object_count",
+        "layers",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Render a view"
+    },
+    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "grid": {
+          "description": "Draw a light grid; its spacing is reported in grid_mm. Default true.",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "Show only these object or group ids (the view fits them). Default: everything visible.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_px": {
+          "description": "Longest side of the image in pixels (default and maximum 1024 unless the server was\nstarted with a higher --max-image-px).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "overwrite": {
+          "description": "Replace save_to if it exists. Default false.",
+          "type": "boolean"
+        },
+        "region_mm": {
+          "description": "Zoom into this region `[x_min, y_min, x_max, y_max]` in mm. Default: fit the content\n(or the selected ids) with a small margin.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "save_to": {
+          "description": "Also save the PNG to this path inside an allowed folder. Default: a temporary folder.",
+          "type": "string"
+        },
+        "show_bed": {
+          "description": "Draw the outline of the bed (from the origin to bed_mm). Default false.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_render_view",
+    "outputSchema": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_bbox_mm": {
+          "description": "Bounding box of the whole document in mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "grid_mm": {
+          "description": "Grid spacing in mm, if drawn.",
+          "type": "number"
+        },
+        "height_px": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layers": {
+          "description": "Layers present in the view with the colors they are drawn in.",
+          "items": {
+            "properties": {
+              "color": {
+                "description": "`#rrggbb`, the color the layer is drawn with.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "color"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "objects_total": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "objects_visible": {
+          "description": "Objects drawn.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "png_path": {
+          "description": "Where the PNG was saved.",
+          "type": "string"
+        },
+        "px_per_mm": {
+          "type": "number"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "view_mm": {
+          "description": "What the image shows, `[x_min, y_min, x_max, y_max]` in mm. A pixel (px, py) from the\ntop-left is at x = x_min + px / px_per_mm, y = y_max - py / px_per_mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "width_px": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "png_path",
+        "width_px",
+        "height_px",
+        "bytes",
+        "view_mm",
+        "px_per_mm",
+        "objects_visible",
+        "objects_total",
+        "layers"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Save as .tlaku"
+    },
+    "description": "Save the document as a .tlaku project file inside an allowed folder. Refuses to replace an existing file unless overwrite is true. The folder must already exist.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "overwrite": {
+          "description": "Replace the file if it exists. Default false.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Destination `.tlaku` file inside an allowed folder. The folder must already exist.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc_id",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_save_as",
+    "outputSchema": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "path",
+        "bytes"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set layer settings"
+    },
+    "description": "Create or change a layer: name, mode (line, fill, image), speed in mm/min and power in percent (0-100). These are design settings stored in the document; nothing is sent to any machine. Ranges are validated. With no setting given it just returns the layer. Undoable with tlaku_undo.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "base_revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "create_if_missing": {
+          "description": "Create the layer if it does not exist. Default true.",
+          "type": "boolean"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Layer to change: name, `#rrggbb` color or index. If it does not exist it is created\n(unless create_if_missing is false)."
+        },
+        "mode": {
+          "description": "`line` follows contours, `fill` hatches closed shapes, `image` engraves rasters.",
+          "oneOf": [
+            {
+              "const": "line",
+              "description": "Follows the contours (cutting or line marking).",
+              "type": "string"
+            },
+            {
+              "const": "fill",
+              "description": "Hatches closed shapes (engraving).",
+              "type": "string"
+            },
+            {
+              "const": "image",
+              "description": "Engraves raster images.",
+              "type": "string"
+            }
+          ]
+        },
+        "name": {
+          "description": "New name for the layer.",
+          "type": "string"
+        },
+        "passes": {
+          "description": "Number of passes, 1 to 1000.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "power_pct": {
+          "description": "Power as a percentage of the laser's maximum, 0 to 100.",
+          "type": "number"
+        },
+        "speed_mm_min": {
+          "description": "Speed in mm/min (1 to 1000000).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id",
+        "layer"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_set_layer",
+    "outputSchema": {
+      "properties": {
+        "changed": {
+          "description": "Names of the settings that changed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created": {
+          "description": "The layer did not exist and was created.",
+          "type": "boolean"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "layer": {
+          "properties": {
+            "color": {
+              "description": "Color `#rrggbb`; it identifies the layer.",
+              "type": "string"
+            },
+            "index": {
+              "description": "Position in the layer list (0 is the first); accepted as a layer reference.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "mode": {
+              "description": "`line`, `fill` or `image`.",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "objects": {
+              "description": "Objects in this layer.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "output": {
+              "description": "The layer is sent to the machine (the \"output\" switch).",
+              "type": "boolean"
+            },
+            "passes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "power_pct": {
+              "description": "Power 0-100 %.",
+              "type": "number"
+            },
+            "speed_mm_min": {
+              "type": "number"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "index",
+            "name",
+            "color",
+            "mode",
+            "speed_mm_min",
+            "power_pct",
+            "passes",
+            "output",
+            "visible",
+            "objects"
+          ],
+          "type": "object"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "layer",
+        "created",
+        "changed"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Trace an image into vector shapes"
+    },
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "Bottom-left corner `[x, y]` in mm where the result is placed. Default `[0, 0]`.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "base_revision": {
+          "description": "Revision you based the call on; if the document moved on, the call fails with a conflict.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "blur_px": {
+          "description": "Blur radius in pixels applied first to smooth noisy edges (0 to 50). Default 0.",
+          "type": "number"
+        },
+        "corner_threshold_deg": {
+          "description": "Angle in degrees (0 to 180) from which a turn counts as a sharp corner (spline). Default 60.",
+          "type": "number"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "height_mm": {
+          "description": "Height of the traced result in mm; the width follows the image proportions.",
+          "type": "number"
+        },
+        "id": {
+          "description": "Base id of the created objects (one shape keeps it; several become `<id>_1`, `<id>_2`...\nin the group `<id>`). Default: `trace`.",
+          "type": "string"
+        },
+        "invert": {
+          "description": "Trace the light areas instead of the dark ones. Default false.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "Short description for tlaku_undo and the change history.",
+          "type": "string"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "type": "string"
+            }
+          ],
+          "description": "Layer for the result (name, `#rrggbb` or index; created if missing). Default: the first\nlayer."
+        },
+        "mode": {
+          "description": "`spline` (default) or `polygon`.",
+          "oneOf": [
+            {
+              "const": "spline",
+              "description": "Smooth cubic curves (default; fewer nodes, best for organic shapes).",
+              "type": "string"
+            },
+            {
+              "const": "polygon",
+              "description": "Straight segments only.",
+              "type": "string"
+            }
+          ]
+        },
+        "object_id": {
+          "description": "Id of an image object already in the document (its file must be inside an allowed\nfolder). Give this or path.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Image file inside an allowed folder (`.png`, `.jpg`, `.jpeg`, `.bmp`). Give this or\nobject_id.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Also return a small image with the trace drawn over the original. Default true.",
+          "type": "boolean"
+        },
+        "region_px": {
+          "description": "Trace only this part of the image: `[x, y, w, h]` in pixels from the top-left corner.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "smoothing": {
+          "description": "0 to 1: higher gives fewer nodes and longer curves. Default 0.2.",
+          "type": "number"
+        },
+        "speckle_px": {
+          "description": "Drop specks smaller than this side in pixels. Default 4.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threshold": {
+          "description": "Brightness threshold 0 to 1: darker pixels are ink. Default 0.5.",
+          "type": "number"
+        },
+        "width_mm": {
+          "description": "Width of the traced result in mm; the height follows the image proportions. Give this or\nheight_mm. Ask the user for the real size if you do not know it.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_trace_image",
+    "outputSchema": {
+      "properties": {
+        "bbox_mm": {
+          "description": "Box of the result in mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "contours": {
+          "description": "Number of closed contours (outer outlines and holes).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created": {
+          "description": "Ids of the objects created (one per traced shape).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "group": {
+          "description": "Group id when several objects were created; use it as an id in apply_ops to move or scale\nthem together.",
+          "type": "string"
+        },
+        "image_px": {
+          "description": "Size in pixels of the whole image `[w, h]`.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "mm_per_px": {
+          "description": "Millimeters per image pixel.",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Number of nodes in total.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "preview_png_path": {
+          "description": "Where the preview PNG (trace in red over the original) was saved.",
+          "type": "string"
+        },
+        "region_px": {
+          "description": "Pixels of the part of the image that was traced `[x, y, w, h]`.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "revision": {
+          "description": "Revision after the call.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shapes": {
+          "description": "Number of shapes (objects) created.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size_mm": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "created",
+        "layer",
+        "shapes",
+        "contours",
+        "nodes",
+        "bbox_mm",
+        "size_mm",
+        "region_px",
+        "image_px",
+        "mm_per_px",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Undo last batch"
+    },
+    "description": "Undo the last batch of changes made through tlaku_apply_ops, tlaku_generate_part or tlaku_set_layer on this document. Call it repeatedly to go further back (up to 50 batches). The revision still goes up.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "description": "Document id from tlaku_open_document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_undo",
+    "outputSchema": {
+      "properties": {
+        "doc_id": {
+          "type": "string"
+        },
+        "revision": {
+          "description": "New revision (undoing is also a change, so the number goes up).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "undo_depth": {
+          "description": "Batches that can still be undone.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "undone": {
+          "description": "Label of the batch that was reverted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "undone",
+        "undo_depth"
+      ],
+      "type": "object"
+    }
+  }
+]

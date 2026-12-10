@@ -1,0 +1,73 @@
+//! Servidor MCP de Tlaku (fase M1, modo archivo).
+//!
+//! Deja que un agente (Claude, Cursor, VS Code, Antigravity...) diseñe para láser con el motor de
+//! Tlaku: abre o crea documentos en memoria, los edita con lotes atómicos de operaciones, los
+//! mira en una imagen pequeña y los guarda o exporta **solo dentro de las carpetas que el usuario
+//! autorizó** (`--allow-dir`). Se lanza como `tlaku mcp` (CLI) o como `<app> mcp` (el ejecutable de
+//! la app de escritorio; ver `args.rs`) y habla JSON-RPC por stdio (los registros
+//! van a stderr, nunca a stdout).
+//!
+//! **No hay herramientas de máquina**: nada mueve, encuadra, inicia ni pausa; no hay consola,
+//! G-code, macros ni preferencias, ni se ejecuta código. Una prueba automática recorre la lista
+//! de herramientas y falla si aparece algo así.
+//!
+//! Mapa del crate:
+//! - `args.rs`: argumentos de la línea de comandos y `main_from_args` (sin dependencias).
+//! - `server.rs`: estado compartido y enrutador; ahí se explica cómo agregar una herramienta.
+//! - `tools/`: las herramientas, agrupadas por tema.
+//! - `ops/`: el lenguaje de `tlaku_apply_ops` (una operación = un struct documentado).
+//! - `state.rs`: documentos abiertos, `revision` y deshacer.
+//! - `paths.rs`: carpetas permitidas. `project.rs`: leer y escribir `.tlaku`.
+//! - `render.rs`: la vista PNG y el calco sobre el original. `describe.rs`: cajas, nodos y capas
+//!   para el agente.
+//! - `quality.rs`: `tlaku_check_design`. `measure.rs`: `tlaku_measure`.
+//!
+//! El plan completo (modo en vivo con la app, imagen a pieza, calidad) está en
+//! `docs/plan-mcp-y-tablet.md`, sección 1.
+
+mod args;
+mod config;
+mod describe;
+mod error;
+mod layers;
+mod measure;
+mod ops;
+mod paths;
+mod project;
+mod quality;
+mod render;
+mod schema;
+mod server;
+mod state;
+mod tools;
+
+pub use args::{MAX_IMAGE_PX, MIN_IMAGE_PX, USAGE, main_from_args, parse_args};
+pub use config::{Config, DEFAULT_MAX_RENDER_PX};
+pub use server::TlakuServer;
+
+use rmcp::ServiceExt;
+
+/// Atiende un cliente MCP por la entrada y salida estándar hasta que se cierre.
+///
+/// Nunca escribe nada propio en stdout: ese canal es solo del protocolo.
+pub async fn serve_stdio(config: Config) -> Result<(), String> {
+    let server = TlakuServer::new(config)?;
+    let running = server
+        .serve(rmcp::transport::stdio())
+        .await
+        .map_err(|e| format!("could not start the MCP server: {e}"))?;
+    running
+        .waiting()
+        .await
+        .map_err(|e| format!("MCP server stopped with an error: {e}"))?;
+    Ok(())
+}
+
+/// Como [`serve_stdio`], creando el motor asíncrono: para quien no usa `tokio` (el CLI).
+pub fn run_stdio(config: Config) -> Result<(), String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("could not start the async runtime: {e}"))?;
+    rt.block_on(serve_stdio(config))
+}

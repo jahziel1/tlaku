@@ -50,8 +50,8 @@ pub use gcode::{
     pointer_shift, swap_active,
 };
 pub use import::{
-    ImportExtras, ImportOptions, InputKind, import_file, import_file_extras, import_file_with,
-    input_kind,
+    ImportExtras, ImportOptions, InputKind, import_file, import_file_extras, import_file_untrusted,
+    import_file_with, input_kind,
 };
 pub use job::{
     ComputedJob, LayerReport, block_bounds, check_bounds, check_device_bounds, is_nothing_to_send,

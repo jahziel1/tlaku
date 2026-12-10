@@ -1,0 +1,302 @@
+//! Vista del diseño como PNG pequeño para que el agente "vea" lo que hizo.
+//!
+//! Dibuja con `tiny-skia` (el mismo motor del exportador PNG de `tlaku-export`), pero con lo que
+//! el exportador no ofrece: una región cualquiera del documento, un tamaño máximo en píxeles, una
+//! cuadrícula y el contorno de la cama. Cada capa sale con su color; las de relleno, además, con
+//! un tinte translúcido. Las imágenes raster se dibujan solo como su recuadro.
+
+use crate::describe::r3;
+use std::collections::HashSet;
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tlaku_core::{Polyline, Rgb};
+use tlaku_doc::{DesignObject, Document, LayerMode, ObjectKind};
+
+pub struct RenderRequest<'a> {
+    pub doc: &'a Document,
+    /// Solo estos objetos (índices en `doc.objects`); `None` = todos.
+    pub only: Option<&'a HashSet<usize>>,
+    /// Zona a mostrar `[x0, y0, x1, y1]` en mm.
+    pub view: [f64; 4],
+    /// Lado mayor del PNG en píxeles.
+    pub max_px: u32,
+    pub grid: bool,
+    /// Cama `[ancho, alto]` para dibujar su contorno.
+    pub bed_mm: Option<[f64; 2]>,
+}
+
+pub struct Rendered {
+    pub png: Vec<u8>,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub px_per_mm: f64,
+    /// Objetos dibujados (visibles y dentro de la zona).
+    pub visible: usize,
+    /// Separación de la cuadrícula en mm, si se dibujó.
+    pub grid_mm: Option<f64>,
+    /// Capas con objetos en la vista: `(nombre, color)`.
+    pub layers: Vec<(String, String)>,
+}
+
+const NICE_STEPS: [f64; 13] = [
+    0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0,
+];
+
+fn nice_step(span: f64) -> f64 {
+    let raw = span / 8.0;
+    NICE_STEPS
+        .iter()
+        .copied()
+        .find(|s| *s >= raw)
+        .unwrap_or(NICE_STEPS[NICE_STEPS.len() - 1])
+}
+
+fn paint(c: Color) -> Paint<'static> {
+    let mut p = Paint::default();
+    p.set_color(c);
+    p.anti_alias = true;
+    p
+}
+
+fn layer_color(c: Rgb, alpha: u8) -> Color {
+    // El blanco o casi blanco no se vería sobre el fondo blanco.
+    let luma = 0.299 * f64::from(c.0) + 0.587 * f64::from(c.1) + 0.114 * f64::from(c.2);
+    let (r, g, b) = if luma > 235.0 {
+        (170, 170, 170)
+    } else {
+        (c.0, c.1, c.2)
+    };
+    Color::from_rgba8(r, g, b, alpha)
+}
+
+fn add_polylines(pb: &mut PathBuilder, polys: &[Polyline], closed_only: bool) {
+    for p in polys {
+        if p.points.len() < 2 || (closed_only && !p.closed) {
+            continue;
+        }
+        for (i, q) in p.points.iter().enumerate() {
+            if i == 0 {
+                pb.move_to(q.x as f32, q.y as f32);
+            } else {
+                pb.line_to(q.x as f32, q.y as f32);
+            }
+        }
+        if p.closed {
+            pb.close();
+        }
+    }
+}
+
+fn line(pixmap: &mut Pixmap, a: [f64; 2], b: [f64; 2], color: Color, width_mm: f64, t: Transform) {
+    let mut pb = PathBuilder::new();
+    pb.move_to(a[0] as f32, a[1] as f32);
+    pb.line_to(b[0] as f32, b[1] as f32);
+    if let Some(path) = pb.finish() {
+        let stroke = Stroke {
+            width: width_mm as f32,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(&path, &paint(color), &stroke, t, None);
+    }
+}
+
+fn overlaps(b: &tlaku_core::Bounds, v: &[f64; 4]) -> bool {
+    b.max.x >= v[0] && b.min.x <= v[2] && b.max.y >= v[1] && b.min.y <= v[3]
+}
+
+fn is_drawn(doc: &Document, o: &DesignObject) -> bool {
+    !o.hidden && doc.layer(o.layer).is_none_or(|l| l.visible)
+}
+
+pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
+    let [x0, y0, x1, y1] = req.view;
+    let (vw, vh) = (x1 - x0, y1 - y0);
+    if !(vw.is_finite() && vh.is_finite() && vw > 0.0 && vh > 0.0) {
+        return Err("The view has no area.".to_string());
+    }
+    let max_px = f64::from(req.max_px.clamp(32, 4096));
+    let scale = max_px / vw.max(vh);
+    let (w, h) = ((vw * scale).ceil().max(1.0), (vh * scale).ceil().max(1.0));
+    let mut pixmap = Pixmap::new(w as u32, h as u32).ok_or("Cannot allocate the image.")?;
+    pixmap.fill(Color::WHITE);
+    // Documento (mm, Y arriba) a píxeles (Y abajo).
+    let t = Transform::from_row(
+        scale as f32,
+        0.0,
+        0.0,
+        -scale as f32,
+        (-x0 * scale) as f32,
+        (y1 * scale) as f32,
+    );
+    let px_mm = 1.0 / scale;
+
+    let mut grid_mm = None;
+    if req.grid {
+        let step = nice_step(vw.max(vh));
+        grid_mm = Some(step);
+        let light = Color::from_rgba8(225, 228, 232, 255);
+        let axis = Color::from_rgba8(170, 176, 186, 255);
+        let mut x = (x0 / step).ceil() * step;
+        while x <= x1 + 1e-9 {
+            let c = if x.abs() < 1e-9 { axis } else { light };
+            line(&mut pixmap, [x, y0], [x, y1], c, px_mm, t);
+            x += step;
+        }
+        let mut y = (y0 / step).ceil() * step;
+        while y <= y1 + 1e-9 {
+            let c = if y.abs() < 1e-9 { axis } else { light };
+            line(&mut pixmap, [x0, y], [x1, y], c, px_mm, t);
+            y += step;
+        }
+    }
+    if let Some([bw, bh]) = req.bed_mm {
+        let c = Color::from_rgba8(120, 130, 145, 255);
+        for (a, b) in [
+            ([0.0, 0.0], [bw, 0.0]),
+            ([bw, 0.0], [bw, bh]),
+            ([bw, bh], [0.0, bh]),
+            ([0.0, bh], [0.0, 0.0]),
+        ] {
+            line(&mut pixmap, a, b, c, 1.5 * px_mm, t);
+        }
+    }
+
+    let tolerance = (0.5 * px_mm).max(0.005);
+    let stroke_mm = (0.2_f64).max(1.5 * px_mm);
+    let mut visible = 0usize;
+    let mut layers: Vec<(String, String)> = Vec::new();
+    for (i, o) in req.doc.objects.iter().enumerate() {
+        if req.only.is_some_and(|s| !s.contains(&i)) || !is_drawn(req.doc, o) {
+            continue;
+        }
+        let Some(bounds) = o.bounds() else { continue };
+        if !overlaps(&bounds, &req.view) {
+            continue;
+        }
+        let polys = match &o.kind {
+            ObjectKind::Image(_) => o
+                .curves()
+                .iter()
+                .flat_map(|c| c.flatten(tolerance))
+                .collect(),
+            _ => o.polylines_with(tolerance),
+        };
+        let is_image = matches!(o.kind, ObjectKind::Image(_));
+        let color = if is_image {
+            Rgb(128, 128, 128)
+        } else {
+            o.layer
+        };
+        let fill = req
+            .doc
+            .layer(o.layer)
+            .is_some_and(|l| l.mode == LayerMode::Fill)
+            && !is_image;
+        if fill {
+            let mut pb = PathBuilder::new();
+            add_polylines(&mut pb, &polys, true);
+            if let Some(path) = pb.finish() {
+                pixmap.fill_path(
+                    &path,
+                    &paint(layer_color(color, 70)),
+                    FillRule::EvenOdd,
+                    t,
+                    None,
+                );
+            }
+        }
+        let mut pb = PathBuilder::new();
+        add_polylines(&mut pb, &polys, false);
+        if let Some(path) = pb.finish() {
+            let stroke = Stroke {
+                width: stroke_mm as f32,
+                ..Stroke::default()
+            };
+            pixmap.stroke_path(&path, &paint(layer_color(color, 255)), &stroke, t, None);
+        }
+        visible += 1;
+        let name = crate::describe::layer_name(req.doc, o.layer);
+        let entry = (name, o.layer.to_string());
+        if !layers.contains(&entry) {
+            layers.push(entry);
+        }
+    }
+
+    let png = pixmap
+        .encode_png()
+        .map_err(|e| format!("PNG encoding failed: {e}"))?;
+    Ok(Rendered {
+        png,
+        width_px: w as u32,
+        height_px: h as u32,
+        px_per_mm: r3(scale),
+        visible,
+        grid_mm,
+        layers,
+    })
+}
+
+/// Vista del calco: la imagen original (aclarada) con los contornos y el relleno del calco en rojo.
+///
+/// `size_mm` es el tamaño con que se calcó; `max_px` el lado mayor del PNG.
+pub fn trace_overlay(
+    original: &image::DynamicImage,
+    paths: &[tlaku_core::bezpath::BezPath],
+    size_mm: [f64; 2],
+    max_px: u32,
+) -> Result<Vec<u8>, String> {
+    let scale = f64::from(max_px.clamp(32, 4096)) / size_mm[0].max(size_mm[1]);
+    let (w, h) = (
+        (size_mm[0] * scale).ceil().max(1.0) as u32,
+        (size_mm[1] * scale).ceil().max(1.0) as u32,
+    );
+    let small = original
+        .resize_exact(w, h, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let mut pixmap = Pixmap::new(w, h).ok_or("Cannot allocate the image.")?;
+    // Sobre blanco y aclarada al 40 % para que el rojo se distinga.
+    let (rgba, _) = pixmap.data_mut().as_chunks_mut::<4>();
+    for (dst, src) in rgba.iter_mut().zip(small.pixels()) {
+        let a = f32::from(src.0[3]) / 255.0;
+        for (d, s) in dst.iter_mut().zip(src.0).take(3) {
+            let on_white = f32::from(s) * a + 255.0 * (1.0 - a);
+            *d = (on_white * 0.6 + 255.0 * 0.4).round().clamp(0.0, 255.0) as u8;
+        }
+        dst[3] = 255;
+    }
+    let t = Transform::from_row(
+        scale as f32,
+        0.0,
+        0.0,
+        -scale as f32,
+        0.0,
+        (size_mm[1] * scale) as f32,
+    );
+    let px_mm = 1.0 / scale;
+    let mut pb = PathBuilder::new();
+    for p in paths {
+        add_polylines(&mut pb, &p.flatten((0.4 * px_mm).max(0.002)), false);
+    }
+    if let Some(path) = pb.finish() {
+        pixmap.fill_path(
+            &path,
+            &paint(Color::from_rgba8(220, 0, 0, 60)),
+            FillRule::EvenOdd,
+            t,
+            None,
+        );
+        let stroke = Stroke {
+            width: (1.5 * px_mm) as f32,
+            ..Stroke::default()
+        };
+        pixmap.stroke_path(
+            &path,
+            &paint(Color::from_rgba8(220, 0, 0, 255)),
+            &stroke,
+            t,
+            None,
+        );
+    }
+    pixmap
+        .encode_png()
+        .map_err(|e| format!("PNG encoding failed: {e}"))
+}

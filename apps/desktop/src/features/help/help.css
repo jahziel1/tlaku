@@ -571,3 +571,40 @@ ol.md__list {
   color: var(--warn);
   font-weight: 600;
 }
+
+/* ---- conectar un agente de IA (MCP) ---------------------------------------------------------- */
+
+.mcp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+}
+.mcp__safety {
+  font-weight: 600;
+}
+.mcp__folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-4);
+}
+.mcp__clienthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+.mcp__clienthead h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.mcp__code {
+  margin: var(--s-2) 0 0;
+  padding: var(--s-4);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
+  font-size: var(--text-sm);
+  user-select: text;
+}

@@ -20,6 +20,7 @@ import type {
   LhyPreview,
   LhyState,
   OverrideKind,
+  McpLaunchInfo,
   ProbeTouch,
   RealtimeCommand,
   RuidaApplyReport,
@@ -448,6 +449,8 @@ export interface LaserApi {
   appVersion(): Promise<string>;
   /** Idioma de los avisos y errores del motor; se llama al arrancar y al cambiar la preferencia `language`. */
   setEngineLocale(args: { locale: 'es' | 'en' }): Promise<void>;
+  /** Cómo lanzar el servidor MCP con esta instalación (Ayuda > Conectar un agente de IA); no inicia nada. */
+  mcpLaunchInfo(): Promise<McpLaunchInfo>;
 
   // Archivos y proyecto
   importFile(args: { path: string }): Promise<ImportResult>;
@@ -1011,6 +1014,7 @@ export interface LaserApi {
 export const COMMAND_NAMES = {
   appVersion: 'app_version',
   setEngineLocale: 'set_engine_locale',
+  mcpLaunchInfo: 'mcp_launch_info',
   importFile: 'import_file',
   saveProject: 'save_project',
   loadProject: 'load_project',
