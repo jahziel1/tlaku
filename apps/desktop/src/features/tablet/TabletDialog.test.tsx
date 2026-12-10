@@ -38,7 +38,7 @@ describe('Diseñar desde una tablet…', () => {
     await vi.waitFor(() => expect(document.querySelector('img')).not.toBeNull());
     expect(api.designRemote.config).toEqual({ enabled: true, ip: null });
     expect(document.querySelector('img')!.getAttribute('src')).toContain('data:image/svg+xml;utf8,%3Csvg');
-    expect(text()).toContain('http://192.168.1.20:47803/');
+    expect(text()).toContain('https://192.168.1.20:47803/');
     expect(text()).toContain('El código caduca en 2:00.');
     expect(text()).toContain('Libre: ninguna tablet está editando.');
     // El código de un solo uso no se escribe en pantalla, solo va dentro del QR.

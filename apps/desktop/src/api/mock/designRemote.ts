@@ -22,20 +22,31 @@ export interface MockDesignRemote {
   changes: { tab_id: string; revision: number }[];
   /** ¿Hay una tablet escuchando? Es lo que devuelve `designRemoteDocumentChanged`. */
   listening: boolean;
+  /** Huella de la raíz simulada; `designRemoteTlsRegenerate` la cambia. */
+  rootFingerprint: string;
+  /** ¿La raíz es nueva desde que se encendió? */
+  rootRegenerated: boolean;
 }
+
+function randomFingerprint(): string {
+  return Array.from({ length: 32 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0').toUpperCase()).join(':');
+}
+
+const ROOT_YEARS_MS = 5 * 365 * 24 * 3600 * 1000;
 
 function randomCode(): string {
   return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 }
 
 /** Servidor de diseño para tablets simulado: no abre ningún socket; guarda la configuración y el código. */
-export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigure' | 'designRemoteStatus' | 'designRemoteNewCode' | 'designRemoteKick' | 'designRemoteReply' | 'designRemoteDocumentChanged'> & { designRemote: MockDesignRemote } {
-  const designRemote: MockDesignRemote = { config: null, sessions: [], codeSeconds: null, code: randomCode(), replies: [], changes: [], listening: true };
+export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigure' | 'designRemoteStatus' | 'designRemoteNewCode' | 'designRemoteKick' | 'designRemoteTlsRegenerate' | 'designRemoteReply' | 'designRemoteDocumentChanged'> & { designRemote: MockDesignRemote } {
+  const designRemote: MockDesignRemote = { config: null, sessions: [], codeSeconds: null, code: randomCode(), replies: [], changes: [], listening: true, rootFingerprint: randomFingerprint(), rootRegenerated: false };
   const status = (): DesignRemoteStatus => {
     const c = designRemote.config;
     const running = !!c && c.enabled;
     const ip = c?.ip && ADDRS.some((a) => a.ip === c.ip) ? c.ip : ADDRS[0]!.ip;
-    const url = running ? `http://${ip}:47803/` : null;
+    const tls = c?.tls ?? true;
+    const url = running ? `${tls ? 'https' : 'http'}://${ip}:47803/` : null;
     const pairUrl = url && designRemote.codeSeconds !== null ? `${url}#pair=${designRemote.code}` : null;
     return {
       running,
@@ -49,6 +60,10 @@ export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigur
       sessions: running ? designRemote.sessions : [],
       error: null,
       addrs: ADDRS,
+      tls,
+      root_fingerprint: running && tls ? designRemote.rootFingerprint : null,
+      root_not_after: running && tls ? Date.now() + ROOT_YEARS_MS : null,
+      root_regenerated: running && tls && designRemote.rootRegenerated,
     };
   };
   return {
@@ -62,6 +77,7 @@ export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigur
         } else {
           designRemote.sessions = [];
           designRemote.codeSeconds = null;
+          designRemote.rootRegenerated = false;
         }
         return status();
       }),
@@ -83,6 +99,17 @@ export function mockDesignRemote(lag: Lag): Pick<LaserApi, 'designRemoteConfigur
       lag(() => {
         designRemote.changes.push(change);
         return designRemote.listening;
+      }),
+    designRemoteTlsRegenerate: () =>
+      lag(() => {
+        designRemote.rootFingerprint = randomFingerprint();
+        designRemote.sessions = [];
+        if (designRemote.config?.enabled) {
+          designRemote.code = randomCode();
+          designRemote.codeSeconds = 120;
+        }
+        designRemote.rootRegenerated = true;
+        return status();
       }),
     designRemoteKick: ({ id }) =>
       lag(() => {

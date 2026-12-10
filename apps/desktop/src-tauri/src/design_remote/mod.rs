@@ -18,15 +18,20 @@
 //! otra autenticación**: encender uno no enciende el otro. Apagado de fábrica; se enciende desde
 //! «Diseñar desde una tablet…». Diseño y riesgos: `docs/diseno-tablet-t2.md`.
 //!
-//! No hay HTTPS (lo trae la fase T3): el código y la cookie viajan en claro por la Wi-Fi. Usa solo
-//! redes de confianza.
+//! # HTTPS (fase T3)
+//!
+//! Por omisión el servidor habla **HTTPS** con una raíz propia de la instalación ([`tls`]); la tablet
+//! debe instalar esa raíz una vez (etapas T3-3 y T3-4). Con `tls: false` en la configuración vuelve el
+//! modo HTTP de la fase T2, en el que el código y la cookie viajan en claro por la Wi-Fi: usa solo redes de
+//! confianza. **No hay vuelta silenciosa**: si la raíz no se puede cargar o crear, el servidor no
+//! arranca y el error llega al diálogo.
 
 pub mod dispatch;
 pub mod docsync;
 pub mod pairing;
 pub mod server;
-// Autoridad de certificados de la fase T3-1: el servidor TLS que la usa llega en T3-2, así que por ahora
-// nada la llama desde fuera.
+// Autoridad de certificados (T3-1) y lo que el servidor usa de ella (T3-2). Falta que la use la instalación
+// en la tablet (T3-3): el servidor de `/setup` y el archivo de la raíz.
 #[allow(dead_code)]
 mod tls;
 
@@ -40,10 +45,14 @@ use serde::{Deserialize, Serialize};
 use server::{Asset, Assets, DocBus, Server};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
+use time::OffsetDateTime;
 use tlaku_i18n::tr;
+use tls::serve::{LeafResolver, RENEW_CHECK_EVERY, Renewer, TlsConfig, first_leaf};
+use tls::store::{RootOrigin, RootStore};
 use tokio::sync::broadcast;
 
 use crate::mcp_bridge::protocol::UiReply;
@@ -58,6 +67,13 @@ pub struct DesignConfig {
     /// IP donde escuchar; `None` o una que ya no existe = la recomendada.
     #[serde(default)]
     pub ip: Option<String>,
+    /// HTTPS (por omisión) o HTTP sin cifrar.
+    #[serde(default = "default_tls")]
+    pub tls: bool,
+}
+
+fn default_tls() -> bool {
+    true
 }
 
 /// Estado del servidor, que la interfaz de la PC muestra en el diálogo.
@@ -66,7 +82,7 @@ pub struct DesignStatus {
     pub running: bool,
     pub port: u16,
     pub ip: Option<String>,
-    /// Dirección sin el código (`http://192.168.1.20:47803/`).
+    /// Dirección sin el código (`https://192.168.1.20:47803/`, o `http://` en modo sin cifrar).
     pub url: Option<String>,
     /// Dirección con el código de un solo uso, la del QR (`…/#pair=<código>`). `None` si el código
     /// ya se usó o caducó: pide uno nuevo.
@@ -83,6 +99,23 @@ pub struct DesignStatus {
     pub error: Option<String>,
     /// Direcciones de este equipo donde se puede escuchar.
     pub addrs: Vec<LocalAddr>,
+    /// Modo de la última configuración: `true` = HTTPS, `false` = HTTP. (Apagado, el que se usará al encender.)
+    pub tls: bool,
+    /// Huella SHA-256 de la raíz (`AB:CD:…`); solo con el servidor encendido en HTTPS.
+    pub root_fingerprint: Option<String>,
+    /// Fin de la validez de la raíz, en milisegundos desde 1970; solo con el servidor encendido en HTTPS.
+    pub root_not_after: Option<i64>,
+    /// La raíz es **nueva** (se regeneró, o la guardada faltaba o no servía): las tablets deben instalar
+    /// la nueva. Solo con el servidor encendido en HTTPS; dura hasta apagar el servidor.
+    pub root_regenerated: bool,
+}
+
+/// Lo que se sabe de la raíz mientras el servidor corre en HTTPS.
+struct TlsInfo {
+    fingerprint: String,
+    not_after_ms: Option<i64>,
+    /// Revisa cada hora si hay que firmar otra hoja; al soltarse se detiene.
+    _renewer: Renewer,
 }
 
 struct Running {
@@ -92,16 +125,32 @@ struct Running {
     ip: Ipv4Addr,
     port: u16,
     requested_ip: Option<String>,
+    /// `Some` si corre en HTTPS.
+    tls: Option<TlsInfo>,
     /// El código que sigue vigente, para armar el QR.
     code: Option<String>,
     /// Avisos `document` hacia las tablets conectadas.
     events: broadcast::Sender<serde_json::Value>,
 }
 
-#[derive(Default)]
 struct Inner {
     running: Option<Running>,
     error: Option<String>,
+    /// Modo de la última configuración (HTTPS por omisión).
+    tls_pref: bool,
+    /// Ver [`DesignStatus::root_regenerated`].
+    root_regenerated: bool,
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            running: None,
+            error: None,
+            tls_pref: true,
+            root_regenerated: false,
+        }
+    }
 }
 
 /// Estado administrado por Tauri: el servidor de diseño (si está encendido).
@@ -131,18 +180,69 @@ fn start_server(
     bus: DocBus,
     ip: Ipv4Addr,
     port: u16,
+    tls: Option<TlsConfig>,
 ) -> io::Result<Server> {
     match Server::start(
         pairing.clone(),
         assets.clone(),
         bus.clone(),
         SocketAddr::from((ip, port)),
+        tls.clone(),
     ) {
         Err(e) if e.kind() == io::ErrorKind::AddrInUse && port != 0 => {
-            Server::start(pairing, assets, bus, SocketAddr::from((ip, 0)))
+            Server::start(pairing, assets, bus, SocketAddr::from((ip, 0)), tls)
         }
         other => other,
     }
+}
+
+/// Nombre de la PC para el nombre legible de la raíz (`Tlaku (<nombre>) <8 hex>`).
+fn pc_name() -> String {
+    ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|s| !s.trim().is_empty()))
+        .or_else(|| {
+            let out = std::process::Command::new("hostname").output().ok()?;
+            let name = String::from_utf8(out.stdout).ok()?.trim().to_string();
+            (!name.is_empty()).then_some(name)
+        })
+        .unwrap_or_else(|| "PC".into())
+}
+
+fn tls_error(e: impl std::fmt::Display) -> String {
+    tr!("desktop.design_remote.tls_failed", err = e)
+}
+
+/// Carga o crea la raíz y arma lo que el servidor necesita para HTTPS: la hoja para estas IP y su
+/// renovación. Si algo falla devuelve el texto para el diálogo; **no hay vuelta a HTTP**.
+fn prepare_tls(
+    dir: Option<&Path>,
+    addrs: &[LocalAddr],
+    ip: Ipv4Addr,
+) -> Result<(TlsConfig, TlsInfo, bool), String> {
+    let dir = dir.ok_or_else(|| tr!("desktop.design_remote.tls_no_dir"))?;
+    let now = OffsetDateTime::now_utc();
+    let loaded = RootStore::new(dir)
+        .load_or_create(&pc_name(), now)
+        .map_err(tls_error)?;
+    let regenerated = matches!(loaded.origin, RootOrigin::Replaced);
+    let root = Arc::new(loaded.root);
+    let leaf = first_leaf(&root, addrs, ip, now).map_err(tls_error)?;
+    let resolver = LeafResolver::new(leaf).map_err(tls_error)?;
+    let renewer = Renewer::start(
+        resolver.clone(),
+        root.clone(),
+        ip,
+        RENEW_CHECK_EVERY,
+        net::local_addrs,
+    )
+    .map_err(tls_error)?;
+    let info = TlsInfo {
+        fingerprint: root.fingerprint_hex(),
+        not_after_ms: root.not_after().map(|t| t.unix_timestamp() * 1000),
+        _renewer: renewer,
+    };
+    Ok((TlsConfig::new(resolver), info, regenerated))
 }
 
 impl DesignRemoteState {
@@ -158,14 +258,15 @@ impl DesignRemoteState {
             Some(r) => {
                 let sessions = r.pairing.views(now);
                 let remaining = r.pairing.code_remaining(now);
+                let scheme = if r.tls.is_some() { "https" } else { "http" };
                 let pair_url = remaining
                     .and(r.code.as_ref())
-                    .map(|c| format!("http://{}:{}/#pair={c}", r.ip, r.port));
+                    .map(|c| format!("{scheme}://{}:{}/#pair={c}", r.ip, r.port));
                 DesignStatus {
                     running: true,
                     port: r.port,
                     ip: Some(r.ip.to_string()),
-                    url: Some(format!("http://{}:{}/", r.ip, r.port)),
+                    url: Some(format!("{scheme}://{}:{}/", r.ip, r.port)),
                     qr_svg: pair_url
                         .as_deref()
                         .and_then(|u| crate::remote::qr_svg(u).ok()),
@@ -175,6 +276,10 @@ impl DesignRemoteState {
                     sessions,
                     error: None,
                     addrs,
+                    tls: r.tls.is_some(),
+                    root_fingerprint: r.tls.as_ref().map(|t| t.fingerprint.clone()),
+                    root_not_after: r.tls.as_ref().and_then(|t| t.not_after_ms),
+                    root_regenerated: r.tls.is_some() && g.root_regenerated,
                 }
             }
             None => DesignStatus {
@@ -189,12 +294,19 @@ impl DesignRemoteState {
                 sessions: Vec::new(),
                 error: g.error.clone(),
                 addrs,
+                tls: g.tls_pref,
+                root_fingerprint: None,
+                root_not_after: None,
+                root_regenerated: false,
             },
         }
     }
 
     /// Enciende, apaga o mueve el servidor. `addrs` son las direcciones locales del equipo (en las
-    /// pruebas, las que se quiera).
+    /// pruebas, las que se quiera). `tls_dir` es la carpeta de la raíz
+    /// (`<app_local_data_dir>/design_remote/tls`); sin ella no se puede encender en HTTPS.
+    ///
+    /// Cambiar la IP **o el modo** reinicia el servidor y expulsa a todas las tablets.
     pub fn configure(
         &self,
         config: &DesignConfig,
@@ -202,21 +314,24 @@ impl DesignRemoteState {
         link: Arc<dyn DocLink>,
         addrs: Vec<LocalAddr>,
         port: u16,
+        tls_dir: Option<&Path>,
     ) -> DesignStatus {
         {
             let mut g = self.lock();
+            g.tls_pref = config.tls;
             if !config.enabled {
                 // Al apagar, todas las tablets quedan fuera: encender de nuevo pide emparejar otra vez.
                 if let Some(r) = g.running.take() {
                     r.pairing.revoke_all();
                 }
                 g.error = None;
+                g.root_regenerated = false;
                 drop(g);
                 return self.status(addrs);
             }
             if g.running
                 .as_ref()
-                .is_some_and(|r| r.requested_ip == config.ip)
+                .is_some_and(|r| r.requested_ip == config.ip && r.tls.is_some() == config.tls)
             {
                 drop(g);
                 return self.status(addrs);
@@ -225,13 +340,29 @@ impl DesignRemoteState {
                 r.pairing.revoke_all();
             }
             g.error = None;
+            g.root_regenerated = false;
         }
+        let mut regenerated = false;
         let result = net::pick_addr(config.ip.as_deref(), &addrs).and_then(|ip| {
+            let tls = if config.tls {
+                let (cfg, info, new_root) = prepare_tls(tls_dir, &addrs, ip)?;
+                regenerated = new_root;
+                Some((cfg, info))
+            } else {
+                None
+            };
             let pairing = Arc::new(Pairing::new());
             let bus = DocBus::new(link);
             let events = bus.events.clone();
-            let server = start_server(pairing.clone(), assets, bus, ip, port)
-                .map_err(|e| open_error(&e, ip))?;
+            let server = start_server(
+                pairing.clone(),
+                assets,
+                bus,
+                ip,
+                port,
+                tls.as_ref().map(|(cfg, _)| cfg.clone()),
+            )
+            .map_err(|e| open_error(&e, ip))?;
             let (code, _) = pairing.new_code(Instant::now());
             Ok(Running {
                 pairing,
@@ -239,17 +370,61 @@ impl DesignRemoteState {
                 _server: server,
                 ip,
                 requested_ip: config.ip.clone(),
+                tls: tls.map(|(_, info)| info),
                 code: Some(code),
                 events,
             })
         });
         let mut g = self.lock();
         match result {
-            Ok(r) => g.running = Some(r),
+            Ok(r) => {
+                g.running = Some(r);
+                g.root_regenerated = regenerated;
+            }
             Err(e) => g.error = Some(e),
         }
         drop(g);
         self.status(addrs)
+    }
+
+    /// «Regenerar certificado de confianza»: borra la raíz y crea otra, expulsa todas las sesiones y
+    /// reinicia el servidor con la misma configuración. Las raíces viejas quedan inútiles: nadie más
+    /// tiene su clave. Con el servidor apagado solo cambia la raíz. Si no se pudo crear la raíz nueva no
+    /// se toca nada (el servidor sigue con la que tenía) y se devuelve el error.
+    pub fn tls_regenerate(
+        &self,
+        assets: Arc<dyn Assets>,
+        link: Arc<dyn DocLink>,
+        addrs: Vec<LocalAddr>,
+        port: u16,
+        tls_dir: Option<&Path>,
+    ) -> Result<DesignStatus, String> {
+        let dir = tls_dir.ok_or_else(|| tr!("desktop.design_remote.tls_no_dir"))?;
+        RootStore::new(dir)
+            .regenerate(&pc_name(), OffsetDateTime::now_utc())
+            .map_err(tls_error)?;
+        // El servidor que corría tiene la raíz vieja en memoria: se apaga y se arma de nuevo.
+        let previous = {
+            let mut g = self.lock();
+            let config = g.running.as_ref().map(|r| DesignConfig {
+                enabled: true,
+                ip: r.requested_ip.clone(),
+                tls: r.tls.is_some(),
+            });
+            config.map(|c| (c, g.running.take()))
+        };
+        let Some((config, running)) = previous else {
+            return Ok(self.status(addrs));
+        };
+        if let Some(r) = running {
+            r.pairing.revoke_all();
+            // Soltar el servidor espera a su hilo: se hace sin el candado del estado.
+            drop(r);
+        }
+        let status = self.configure(&config, assets, link, addrs, port, tls_dir);
+        // La raíz es nueva en HTTPS: las tablets deben instalarla.
+        self.lock().root_regenerated = status.running && status.tls;
+        Ok(self.status(status.addrs))
     }
 
     /// Código nuevo (anula el anterior). No hace nada si el servidor está apagado.
@@ -314,7 +489,16 @@ pub fn design_remote_status(state: State<'_, DesignRemoteState>) -> DesignStatus
     state.status(net::local_addrs())
 }
 
-/// Enciende o apaga el servidor de diseño para tablets, o cambia su dirección.
+/// Carpeta de la raíz: `<app_local_data_dir>/design_remote/tls`. Local, **no** `app_data_dir` (en Windows el
+/// Roaming se copia entre equipos).
+fn tls_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|d| d.join("design_remote").join("tls"))
+}
+
+/// Enciende o apaga el servidor de diseño para tablets, o cambia su dirección o su modo (HTTPS o HTTP).
 #[tauri::command(rename_all = "snake_case")]
 pub fn design_remote_configure(
     app: AppHandle,
@@ -325,12 +509,35 @@ pub fn design_remote_configure(
         app: app.clone(),
         pending: state.pending.clone(),
     };
+    let dir = tls_dir(&app);
     state.configure(
         &config,
         Arc::new(TauriAssets(app)),
         Arc::new(link),
         net::local_addrs(),
         DEFAULT_PORT,
+        dir.as_deref(),
+    )
+}
+
+/// «Regenerar certificado de confianza»: borra la raíz y crea otra, expulsa todas las sesiones y reinicia
+/// el servidor. Las tablets deben instalar la raíz nueva.
+#[tauri::command(rename_all = "snake_case")]
+pub fn design_remote_tls_regenerate(
+    app: AppHandle,
+    state: State<'_, DesignRemoteState>,
+) -> Result<DesignStatus, String> {
+    let link = TauriDocLink {
+        app: app.clone(),
+        pending: state.pending.clone(),
+    };
+    let dir = tls_dir(&app);
+    state.tls_regenerate(
+        Arc::new(TauriAssets(app)),
+        Arc::new(link),
+        net::local_addrs(),
+        DEFAULT_PORT,
+        dir.as_deref(),
     )
 }
 
