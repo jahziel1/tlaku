@@ -66,6 +66,14 @@ if-addrs = "0.15"
 # Puente local con el servidor MCP (`src/mcp_bridge/`): socket Unix / tubería con nombre de Windows
 # (0BSD o Apache-2.0). Sin la función `tokio`: el puente usa hilos y es sincrónico.
 interprocess = "2"
+# HTTPS de la tablet de diseño (`src/design_remote/tls/`, fase T3): la raíz propia y las hojas por IP.
+# `rcgen` (MIT o Apache-2.0) genera y firma los certificados X.509 con `ring` (el mismo proveedor que ya
+# usa `rustls`), sin `aws-lc-rs` ni las funciones de lectura de certificados. `sha2` (MIT o Apache-2.0,
+# ya está en el árbol) saca la huella SHA-256 que se muestra al usuario; `time` (MIT o Apache-2.0, ya
+# está en el árbol) da las fechas de validez que pide `rcgen`.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+sha2 = "0.11"
+time = "0.3"
 
 # Actualizaciones automáticas (ver docs/publicar.md). Sin `pubkey` ni endpoints en tauri.conf.json el
 # actualizador no se registra y la interfaz avisa que no está configurado. Ambos son MIT o Apache-2.0.
@@ -81,3 +89,6 @@ tauri-plugin-single-instance = "2"
 [dev-dependencies]
 # Cliente WebSocket (MIT) para probar `src/design_remote/`; ya es una dependencia de tlaku-grbl.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# Verificar en las pruebas que la hoja pasa (o no) contra la raíz como ancla, con el mismo verificador
+# que usa `rustls` (ISC; ya llega por `rustls`). `ring` da la lista de algoritmos de firma.
+rustls-webpki = { version = "0.103", default-features = false, features = ["std", "ring"] }

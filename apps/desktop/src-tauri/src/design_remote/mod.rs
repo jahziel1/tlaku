@@ -25,6 +25,10 @@ pub mod dispatch;
 pub mod docsync;
 pub mod pairing;
 pub mod server;
+// Autoridad de certificados de la fase T3-1: el servidor TLS que la usa llega en T3-2, así que por ahora
+// nada la llama desde fuera.
+#[allow(dead_code)]
+mod tls;
 
 #[cfg(test)]
 mod tests;
