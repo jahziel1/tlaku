@@ -22,14 +22,28 @@ pub struct AllowedDirs {
     dirs: Vec<PathBuf>,
 }
 
+/// `canonicalize` sin el prefijo `\\?\` que Windows le pone a las rutas con letra de unidad
+/// (`\\?\C:\…` → `C:\…`). Así las rutas que se guardan en un `.tlaku` son las normales, las
+/// que la app y otros programas abren sin problema. Las rutas de red (`\\?\UNC\…`) se dejan
+/// como están. Todas las comparaciones usan esta misma forma.
+fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    let canon = path.canonicalize()?;
+    #[cfg(windows)]
+    if let Some(rest) = canon.to_str().and_then(|s| s.strip_prefix(r"\\?\"))
+        && let [drive, b':', b'\\', ..] = rest.as_bytes()
+        && drive.is_ascii_alphabetic()
+    {
+        return Ok(PathBuf::from(rest));
+    }
+    Ok(canon)
+}
+
 impl AllowedDirs {
     /// Canoniza las carpetas; una que no existe o no es carpeta es un error de arranque.
     pub fn new(dirs: &[PathBuf]) -> Result<Self, String> {
         let mut out: Vec<PathBuf> = Vec::new();
         for d in dirs {
-            let canon = d
-                .canonicalize()
-                .map_err(|e| format!("--allow-dir {}: {e}", d.display()))?;
+            let canon = canonical(d).map_err(|e| format!("--allow-dir {}: {e}", d.display()))?;
             if !canon.is_dir() {
                 return Err(format!("--allow-dir {}: no es una carpeta", d.display()));
             }
@@ -117,7 +131,7 @@ impl AllowedDirs {
     /// Archivo existente y permitido que se puede leer.
     pub fn resolve_read(&self, raw: &str, exts: &[&str]) -> ToolResult<PathBuf> {
         let joined = self.lexical(raw)?;
-        let canon = match joined.canonicalize() {
+        let canon = match canonical(&joined) {
             Ok(c) => c,
             Err(_) => {
                 // No se revela si existe algo fuera de las carpetas permitidas.
@@ -153,7 +167,7 @@ impl AllowedDirs {
             return Err(ToolError::new(format!("'{raw}' is not a file path.")));
         };
         let parent = joined.parent().unwrap_or(Path::new(""));
-        let parent_canon = match parent.canonicalize() {
+        let parent_canon = match canonical(parent) {
             Ok(c) => c,
             Err(_) => {
                 if !self.contains(parent) {
@@ -172,7 +186,7 @@ impl AllowedDirs {
         // Un enlace en el destino que apunta fuera de las carpetas permitidas.
         if let Ok(meta) = std::fs::symlink_metadata(&target) {
             if meta.file_type().is_symlink() {
-                match target.canonicalize() {
+                match canonical(&target) {
                     Ok(real) if self.contains(&real) => target = real,
                     _ => return Err(self.outside(raw)),
                 }
@@ -200,7 +214,7 @@ mod tests {
             std::env::temp_dir().join(format!("tlaku-mcp-paths-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        canonical(&dir).unwrap()
     }
 
     #[test]
@@ -260,5 +274,19 @@ mod tests {
         let allowed = AllowedDirs::default();
         assert!(allowed.resolve_read("x.svg", &["svg"]).is_err());
         assert!(allowed.resolve_write("x.svg", &["svg"], true).is_err());
+    }
+
+    #[test]
+    fn resolved_paths_are_plain() {
+        let dir = scratch("d");
+        std::fs::write(dir.join("a.svg"), "<svg/>").unwrap();
+        let allowed = AllowedDirs::new(std::slice::from_ref(&dir)).unwrap();
+        let read = allowed.resolve_read("a.svg", &["svg"]).unwrap();
+        let write = allowed.resolve_write("b.svg", &["svg"], false).unwrap();
+        for p in [read, write] {
+            // Sin el prefijo `\\?\` de Windows: es la ruta que se guarda en el proyecto.
+            assert!(!p.to_string_lossy().starts_with(r"\\?\"), "{}", p.display());
+            assert!(p.is_absolute());
+        }
     }
 }

@@ -177,14 +177,22 @@ async fn image_objects_trace_only_from_allowed_files() {
     // Un `.tlaku` ajeno cuya imagen apunta fuera de las carpetas permitidas no se lee.
     c.ok("tlaku_save_as", json!({"doc_id": doc, "path": "p.tlaku"}))
         .await;
+    // Se cambia la ruta leyendo el JSON (en Windows las barras van escapadas en el texto).
     let text = std::fs::read_to_string(dir.join("p.tlaku")).unwrap();
-    let inside = dir.join("c.png");
-    let hacked = text.replace(
-        inside.to_str().unwrap(),
-        other.join("ajena.png").to_str().unwrap(),
-    );
-    assert_ne!(text, hacked, "el proyecto guarda la ruta de la imagen");
-    std::fs::write(dir.join("p.tlaku"), hacked).unwrap();
+    let mut project: Value = serde_json::from_str(&text).unwrap();
+    let source = &mut project["objects"][0]["kind"]["source_path"];
+    let saved = source
+        .as_str()
+        .expect("el proyecto guarda la ruta de la imagen");
+    assert!(saved.ends_with("c.png"), "{saved}");
+    // La ruta guardada es la normal, sin el prefijo `\\?\` de Windows.
+    assert!(!saved.starts_with(r"\\?\"), "{saved}");
+    *source = Value::from(other.join("ajena.png").to_str().unwrap());
+    std::fs::write(
+        dir.join("p.tlaku"),
+        serde_json::to_string_pretty(&project).unwrap(),
+    )
+    .unwrap();
     let reopened = c
         .ok("tlaku_open_document", json!({"path": "p.tlaku"}))
         .await;
