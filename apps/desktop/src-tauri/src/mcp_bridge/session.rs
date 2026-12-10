@@ -4,12 +4,15 @@
 //!   responder nada.
 //! - Solo un cliente autenticado a la vez: el segundo recibe `busy` (tras un `hello` válido, para
 //!   que quien no conoce el token no pueda ni saber si hay alguien conectado).
+//! - Excepción: un `hello` con `"purpose": "decision"` abre una conexión **de solo decidir**: no ocupa el
+//!   lugar del cliente (así se puede usar mientras la conexión principal espera su `propose_document`) y solo
+//!   admite `decide_proposal`; cualquier otro método da `bad_request`.
 //! - Después de autenticar, cada petición pasa por la lista cerrada de métodos y por la validación
 //!   de parámetros; solo entonces llega al [`Backend`].
 
 use super::protocol::{
-    BridgeError, Code, Method, err_line, hello_result, hello_token, ok_line, parse_request,
-    validate_params,
+    BridgeError, Code, Method, err_line, hello_is_decision, hello_result, hello_token, ok_line,
+    parse_request, validate_params,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -61,6 +64,8 @@ pub struct Session {
     app_version: Arc<str>,
     slot: Arc<Slot>,
     guard: Option<SlotGuard>,
+    /// Autenticada como conexión de solo decidir propuestas (sin ocupar el [`Slot`]).
+    decide_only: bool,
 }
 
 impl Session {
@@ -70,11 +75,12 @@ impl Session {
             app_version,
             slot,
             guard: None,
+            decide_only: false,
         }
     }
 
     pub fn authenticated(&self) -> bool {
-        self.guard.is_some()
+        self.guard.is_some() || self.decide_only
     }
 
     /// Mensaje que se manda cuando una línea supera el tamaño máximo (y se cierra).
@@ -119,6 +125,15 @@ impl Session {
                 ),
             ));
         };
+        if self.decide_only && method != Method::DecideProposal {
+            return Outcome::Reply(err_line(
+                Some(req.id),
+                &BridgeError::new(
+                    Code::BadRequest,
+                    "this connection can only call `decide_proposal`",
+                ),
+            ));
+        }
         let params = match validate_params(method, req.params) {
             Ok(p) => p,
             Err(e) => return Outcome::Reply(err_line(Some(req.id), &e)),
@@ -136,6 +151,10 @@ impl Session {
         let ok = hello_token(params).is_some_and(|t| super::protocol::ct_eq(t, &self.token));
         if !ok {
             return Outcome::Close;
+        }
+        if hello_is_decision(params) {
+            self.decide_only = true;
+            return Outcome::Reply(ok_line(id, &hello_result(&self.app_version)));
         }
         match self.slot.try_acquire() {
             Some(g) => {

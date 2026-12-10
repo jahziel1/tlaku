@@ -237,7 +237,7 @@ export interface McpBridgeStatus {
 export interface McpBridgeRequest {
   /** Número que se devuelve en `mcpBridgeReply`. */
   req: number;
-  method: 'status' | 'get_document' | 'apply_document' | 'propose_document' | 'open_path';
+  method: 'status' | 'get_document' | 'apply_document' | 'propose_document' | 'decide_proposal' | 'open_path';
   /** Parámetros ya validados por el puente (ver `docs/app-api/mcp-puente.md`). */
   params: Record<string, unknown>;
 }

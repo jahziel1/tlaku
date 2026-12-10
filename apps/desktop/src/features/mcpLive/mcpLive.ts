@@ -35,7 +35,7 @@ export async function answerRequest(req: McpBridgeRequest, reply: (args: { req: 
  * Arranque (lo monta el shell una vez, solo en la ventana principal): sigue la preferencia `mcpLive` y
  * atiende `mcp://request` de una en una (el cliente es secuencial, pero `open_path` es asíncrono y no
  * debe cruzarse con un `apply_document`), salvo `propose_document`, que espera al usuario y no frena
- * la cola. Devuelve cómo deshacerlo y apaga el puente.
+ * la cola, y `decide_proposal`, que la resuelve. Devuelve cómo deshacerlo y apaga el puente.
  */
 export function startMcpLive(): () => void {
   const api = getApi();
@@ -44,8 +44,9 @@ export function startMcpLive(): () => void {
   let queue: Promise<void> = Promise.resolve();
   void api
     .on('mcp://request', (req) => {
-      // Una propuesta espera al usuario (minutos): no puede frenar la cola de las demás peticiones.
-      if (req.method === 'propose_document') void answerRequest(req);
+      // Una propuesta espera al usuario (minutos): no puede frenar la cola de las demás peticiones, y
+      // `decide_proposal` (la decisión desde el chat) llega justo mientras ella espera: tampoco hace cola.
+      if (req.method === 'propose_document' || req.method === 'decide_proposal') void answerRequest(req);
       else queue = queue.then(() => answerRequest(req));
     })
     .then((u) => (stopped ? u() : (off = u)));

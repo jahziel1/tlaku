@@ -733,6 +733,126 @@ fn propose_document_es_un_metodo_conocido_y_pasa_por_la_sesion() {
 }
 
 // ---------------------------------------------------------------------------
+// Decidir una propuesta desde otra conexión (`decide_proposal`)
+// ---------------------------------------------------------------------------
+
+fn decide_params(decision: &str) -> Value {
+    json!({"tab_id": "t1", "decision": decision, "extra": 1})
+}
+
+#[test]
+fn decide_proposal_valida_sus_campos() {
+    for d in ["apply", "discard"] {
+        let v = validate_params(Method::DecideProposal, decide_params(d)).unwrap();
+        assert_eq!(
+            v,
+            json!({"tab_id": "t1", "decision": d}),
+            "solo claves conocidas"
+        );
+    }
+    for bad in [
+        json!({"decision": "apply"}),
+        json!({"tab_id": "", "decision": "apply"}),
+        json!({"tab_id": 3, "decision": "apply"}),
+        json!({"tab_id": "t"}),
+        json!({"tab_id": "t", "decision": "applied"}),
+        json!({"tab_id": "t", "decision": "Apply"}),
+        json!({"tab_id": "t", "decision": 1}),
+    ] {
+        let e = validate_params(Method::DecideProposal, bad.clone()).unwrap_err();
+        assert_eq!(e.code, Code::BadRequest, "{bad}");
+    }
+    assert_eq!(
+        Method::parse("decide_proposal"),
+        Some(Method::DecideProposal)
+    );
+    assert_eq!(Method::DecideProposal.name(), "decide_proposal");
+}
+
+#[test]
+fn decide_proposal_se_reenvia_a_la_interfaz_y_devuelve_su_decision() {
+    for decision in [
+        json!({"decision": "applied", "revision": 5}),
+        json!({"decision": "discarded"}),
+    ] {
+        let (b, ui) = backend(Some(json!({"result": decision.clone()})), 2000);
+        let params = validate_params(Method::DecideProposal, decide_params("apply")).unwrap();
+        assert_eq!(b.call(Method::DecideProposal, params).unwrap(), decision);
+        let sent = ui.sent.lock().unwrap();
+        assert_eq!(sent[0].1, "decide_proposal");
+        assert_eq!(sent[0].2, json!({"tab_id": "t1", "decision": "apply"}));
+    }
+}
+
+#[test]
+fn decide_proposal_errores_de_la_interfaz_llegan_con_su_codigo() {
+    for (ui_code, code, as_str) in [
+        ("no_proposal", Code::NoProposal, "no_proposal"),
+        ("busy", Code::Busy, "busy"),
+        ("conflict", Code::Conflict, "conflict"),
+    ] {
+        let (b, _ui) = backend(
+            Some(json!({"error": {"code": ui_code, "message": "x"}})),
+            2000,
+        );
+        let params = validate_params(Method::DecideProposal, decide_params("apply")).unwrap();
+        let e = b.call(Method::DecideProposal, params).unwrap_err();
+        assert_eq!(e.code, code);
+        assert_eq!(e.code.as_str(), as_str);
+    }
+}
+
+#[test]
+fn decide_proposal_pasa_por_la_sesion_y_una_conexion_de_decision_no_ocupa_el_cupo() {
+    // Conexión principal (ocupa el cupo) y una de solo decidir, a la vez.
+    let slot = Arc::new(Slot::default());
+    let mk = || Session::new(Arc::from(TOKEN), Arc::from("1"), Arc::clone(&slot));
+    let (mut main, mut dec) = (mk(), mk());
+    let echo = Echo::default();
+    assert!(reply(main.handle_line(&hello(1, TOKEN), &echo))["result"].is_object());
+    let hello_dec = req(
+        2,
+        "hello",
+        json!({"token": TOKEN, "client": "test", "version": "1", "purpose": "decision"}),
+    );
+    assert!(reply(dec.handle_line(&hello_dec, &echo))["result"].is_object());
+    assert!(dec.authenticated());
+
+    let v = reply(dec.handle_line(&req(3, "decide_proposal", decide_params("discard")), &echo));
+    assert_eq!(v["result"]["method"], "decide_proposal");
+    assert_eq!(v["result"]["echo"]["decision"], "discard");
+
+    // Solo sirve para decidir: nada más.
+    for m in [
+        "status",
+        "get_document",
+        "apply_document",
+        "propose_document",
+        "open_path",
+        "focus",
+        "hello",
+    ] {
+        let v = reply(dec.handle_line(&req(4, m, json!({"token": TOKEN})), &echo));
+        assert_eq!(v["error"]["code"], "bad_request", "{m}");
+    }
+    assert_eq!(echo.calls.lock().unwrap().len(), 1);
+
+    // La principal también puede decidir; y un `hello` sin `purpose` con el cupo ocupado sigue siendo `busy`.
+    let v = reply(main.handle_line(&req(5, "decide_proposal", decide_params("apply")), &echo));
+    assert_eq!(v["result"]["method"], "decide_proposal");
+    match mk().handle_line(&hello(6, TOKEN), &echo) {
+        Outcome::ReplyAndClose(l) => {
+            let v: Value = serde_json::from_slice(&l).unwrap();
+            assert_eq!(v["error"]["code"], "busy");
+        }
+        other => panic!("se esperaba busy, llegó {other:?}"),
+    }
+    // Con token malo, `purpose` no abre nada.
+    let bad = req(7, "hello", json!({"token": "malo", "purpose": "decision"}));
+    assert_eq!(mk().handle_line(&bad, &echo), Outcome::Close);
+}
+
+// ---------------------------------------------------------------------------
 // Archivo de descubrimiento
 // ---------------------------------------------------------------------------
 
