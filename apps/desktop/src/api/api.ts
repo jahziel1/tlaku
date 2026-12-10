@@ -430,6 +430,8 @@ export interface DesignRemoteConfig {
   enabled: boolean;
   /** IP de la red local donde escuchar; `null` = la recomendada. */
   ip: string | null;
+  /** `true` = HTTPS con la raíz propia de la instalación; `false` = HTTP sin cifrar. Sin indicar, HTTPS. Cambiarlo reinicia el servidor. */
+  tls?: boolean;
 }
 
 /** Una tablet emparejada con la computadora. */
@@ -451,9 +453,9 @@ export interface DesignRemoteStatus {
   running: boolean;
   port: number;
   ip: string | null;
-  /** Dirección sin el código. */
+  /** Dirección sin el código (`https://` o `http://` según el modo). */
   url: string | null;
-  /** Dirección con el código de un solo uso (`http://ip:puerto/#pair=código`): la del QR. `null` si ya se usó o caducó. */
+  /** Dirección con el código de un solo uso (`https://ip:puerto/#pair=código`): la del QR. `null` si ya se usó o caducó. */
   pair_url: string | null;
   /** El QR de `pair_url` como SVG. */
   qr_svg: string | null;
@@ -464,6 +466,26 @@ export interface DesignRemoteStatus {
   sessions: DesignRemoteSession[];
   error: string | null;
   addrs: RemoteAddr[];
+  /** Modo de la última configuración: `true` = HTTPS, `false` = HTTP. Apagado, el que se usará al encender. */
+  tls: boolean;
+  /** Huella SHA-256 de la raíz (`AB:CD:…`); solo con el servidor encendido en HTTPS. */
+  root_fingerprint: string | null;
+  /** Fin de la validez de la raíz, ms desde 1970; solo con el servidor encendido en HTTPS. */
+  root_not_after: number | null;
+  /** La raíz es nueva (se regeneró o la guardada no servía): cada tablet debe instalar la nueva. Dura hasta apagar el servidor. */
+  root_regenerated: boolean;
+  /** `http://<ip>:<puerto>/setup` mientras el panel de instalación del certificado está abierto; si no, `null`. */
+  setup_url: string | null;
+  /** El QR de `setup_url` como SVG. */
+  setup_qr_svg: string | null;
+  /** Segundos que le quedan al puerto de instalación (máximo 600). */
+  setup_expires_in_s: number | null;
+  /** Apretones TLS rechazados porque una tablet no confía en la raíz, desde que arrancó el servidor. */
+  tls_rejects: number;
+  /** IP del último rechazo TLS. */
+  tls_last_reject_ip: string | null;
+  /** Una tablet ya abrió una sesión HTTPS con éxito (se guarda junto a la raíz y se reinicia al regenerarla). Pliega el paso 1. */
+  tls_trusted_once: boolean;
 }
 
 /** Familia de firmware que reconoce `probe_port`. */
@@ -561,6 +583,14 @@ export interface LaserApi {
   designRemoteNewCode(): Promise<DesignRemoteStatus>;
   /** Desconecta a una tablet (y libera el candado de editor si lo tenía). */
   designRemoteKick(args: { id: string }): Promise<DesignRemoteStatus>;
+  /** «Regenerar certificado de confianza»: borra la raíz y crea otra, expulsa todas las sesiones y reinicia el servidor. Falla si no se pudo crear la raíz. */
+  designRemoteTlsRegenerate(): Promise<DesignRemoteStatus>;
+  /** Abre el puerto HTTP de instalación del certificado (47804 o el siguiente libre) por 10 minutos. Falla con el servidor apagado o en HTTP. */
+  designRemoteSetupOpen(): Promise<DesignRemoteStatus>;
+  /** Cierra el puerto de instalación (también se cierra solo a los 10 minutos y al apagar el servidor). */
+  designRemoteSetupClose(): Promise<DesignRemoteStatus>;
+  /** Escribe el certificado raíz (DER) en `path`, elegido con el diálogo de guardar. */
+  designRemoteSaveRoot(args: { path: string }): Promise<void>;
   /** Contesta una petición `design://request` de la tablet. `false` si ya nadie la esperaba (venció). Solo la ventana de la PC. */
   designRemoteReply(args: { req: number; reply: McpBridgeReply }): Promise<boolean>;
   /** El documento de una pestaña cambió en la PC. Avisa a las tablets que la cargaron; `false` si no hay ninguna escuchando. */
@@ -1117,6 +1147,10 @@ export const COMMAND_NAMES = {
   designRemoteStatus: 'design_remote_status',
   designRemoteNewCode: 'design_remote_new_code',
   designRemoteKick: 'design_remote_kick',
+  designRemoteTlsRegenerate: 'design_remote_tls_regenerate',
+  designRemoteSetupOpen: 'design_remote_setup_open',
+  designRemoteSetupClose: 'design_remote_setup_close',
+  designRemoteSaveRoot: 'design_remote_save_root',
   designRemoteReply: 'design_remote_reply',
   designRemoteDocumentChanged: 'design_remote_document_changed',
   connect: 'connect',

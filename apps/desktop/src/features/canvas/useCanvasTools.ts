@@ -320,6 +320,11 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
       }
     };
 
+    // Chromium: muestras del lápiz sin esperar al cuadro (solo existe donde el navegador lo da).
+    const onRawUpdate = (e: PointerEvent) => {
+      freehandTool.raw(e);
+    };
+
     const onUp = (e: PointerEvent) => {
       if (freehandTool.up(e)) return;
       if (warpTool.up(e)) return;
@@ -465,6 +470,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
 
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
+    if ('onpointerrawupdate' in el) el.addEventListener('pointerrawupdate', onRawUpdate as EventListener);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', cancel);
     el.addEventListener('pointerleave', onLeave);
@@ -515,6 +521,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
     return () => {
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerrawupdate', onRawUpdate as EventListener);
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', cancel);
       el.removeEventListener('pointerleave', onLeave);

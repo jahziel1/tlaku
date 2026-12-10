@@ -7,6 +7,8 @@ import { useOutlineSync } from '@/features/text/outlineSync';
 import type { Document, JobOptions } from '@/api/types';
 import { t } from '@/i18n';
 import { useStore } from '@/store';
+import { liveCameraSupported } from './camera';
+import { FullscreenButton } from './FullscreenButton';
 import { attachLongPress } from './longPress';
 import { PreviewSheet } from './PreviewSheet';
 import type { CutPreviewResult } from './previewRun';
@@ -16,6 +18,7 @@ import { TabletFields } from './TabletFields';
 import { TabletToolbar } from './TabletToolbar';
 import { TextSheet } from './TextSheet';
 import { TraceSheet } from './TraceSheet';
+import { keepScreenAwake } from './wakeLock';
 // Registra los comandos de la app: la paleta de herramientas y el lienzo los leen por id.
 import '@/commands';
 
@@ -61,7 +64,7 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
   const mainRef = useRef<HTMLElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [traceOpen, setTraceOpen] = useState(false);
-  const [photo, setPhoto] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<Blob | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   // Los menús (portal en el `body`) y los controles de la tablet leen esta marca para crecer a zonas táctiles.
@@ -69,6 +72,8 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
     document.documentElement.classList.add('tablet-ui');
     return () => document.documentElement.classList.remove('tablet-ui');
   }, []);
+  // Con HTTPS, la pantalla no se apaga mientras el editor está abierto (se vuelve a pedir al volver a verla).
+  useEffect(() => (loaded ? keepScreenAwake() : undefined), [loaded]);
   // Pulsación larga con el dedo sobre el lienzo = menú contextual.
   useEffect(() => {
     const area = mainRef.current?.querySelector<HTMLElement>('[data-testid="canvas-area"]');
@@ -78,7 +83,8 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
   const pick = () => fileRef.current?.click();
   const openTrace = () => {
     setTraceOpen(true);
-    pick();
+    // Con cámara en vivo (HTTPS) la hoja la abre sola; sin ella, el selector de archivos con cámara.
+    if (!liveCameraSupported()) pick();
   };
   return (
     <div className="tablet-editor">
@@ -98,6 +104,7 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
             {t('tablet.preview.open')}
           </button>
         )}
+        <FullscreenButton />
       </header>
       {loaded ? (
         <>
@@ -105,7 +112,7 @@ export function TabletEditorView({ view, canUndo, canRedo, onUndo, onRedo, onRet
             {children}
             <SelectionBar />
             {!traceOpen && <TextSheet />}
-            {traceOpen && <TraceSheet file={photo} onPick={pick} onClose={() => setTraceOpen(false)} />}
+            {traceOpen && <TraceSheet file={photo} onPick={pick} onClose={() => setTraceOpen(false)} onPhoto={setPhoto} />}
           </main>
           <footer className="tablet-editor__foot">
             <TabletFields />

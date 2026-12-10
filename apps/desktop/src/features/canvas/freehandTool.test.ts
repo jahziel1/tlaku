@@ -167,6 +167,38 @@ describe('Dibujo a mano: el trazo', () => {
     expect(samplesOf(ptr('pen', 1, 1, 1, { getCoalescedEvents: () => [] }))).toHaveLength(1);
   });
 
+  it('sin getCoalescedEvents el trazo sigue con un punto por evento', () => {
+    const tool = createFreehandTool(deps());
+    tool.down(ptr('pen', 1, 10, 10));
+    for (const x of [20, 30, 40]) tool.move(ptr('pen', 1, x, 10 + x / 2, { getCoalescedEvents: undefined }));
+    expect(useInteraction.getState().draft?.ink?.length).toBe(4);
+    tool.cancel();
+  });
+
+  it('pointerrawupdate suma muestras y pointermove no las repite', () => {
+    const tool = createFreehandTool(deps());
+    tool.down(ptr('pen', 1, 10, 10));
+    const a = ptr('pen', 1, 20, 20);
+    const b = ptr('pen', 1, 30, 25);
+    expect(tool.raw(a)).toBe(true);
+    expect(tool.raw(b)).toBe(true);
+    expect(useInteraction.getState().draft?.ink?.length).toBe(3);
+    // El pointermove que llega después trae las mismas muestras fusionadas, más una nueva.
+    const c = ptr('pen', 1, 40, 30);
+    tool.move({ ...(c as object), getCoalescedEvents: () => [a, b, c] } as unknown as PointerEvent);
+    expect(useInteraction.getState().draft?.ink?.length).toBe(4);
+    tool.cancel();
+  });
+
+  it('pointerrawupdate sin trazo en curso, o de otro puntero, se ignora', () => {
+    const tool = createFreehandTool(deps());
+    expect(tool.raw(ptr('pen', 1, 5, 5))).toBe(false);
+    tool.down(ptr('pen', 1, 10, 10));
+    expect(tool.raw(ptr('pen', 2, 50, 50))).toBe(false);
+    expect(useInteraction.getState().draft?.ink?.length).toBe(1);
+    tool.cancel();
+  });
+
   it('«Cerrar solo» cierra el trazo que termina cerca del inicio', async () => {
     const tool = createFreehandTool(deps());
     stroke(tool, 'pen', circle(80, 352)); // el final queda a ~4 mm del inicio (< 10 px)

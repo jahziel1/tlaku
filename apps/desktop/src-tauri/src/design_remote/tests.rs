@@ -27,6 +27,20 @@ impl Assets for FakeAssets {
         let (bytes, mime) = match path {
             "assets/app-1.js" => (b"console.log(1)".to_vec(), "text/javascript"),
             "favicon.svg" => (b"<svg/>".to_vec(), "image/svg+xml"),
+            "diag.html" => (b"<!doctype html><title>Diag</title>".to_vec(), "text/html"),
+            // Tipos «equivocados» a propósito: el servidor debe fijar los suyos (T3-2). El de Tauri
+            // real no conoce `.webmanifest` y lo da como `text/html` (visto en la app compilada).
+            "manifest.webmanifest" => (br#"{"name":"Tlaku"}"#.to_vec(), "text/html"),
+            "sw.js" => (
+                b"self.addEventListener('fetch',()=>{})".to_vec(),
+                "application/javascript",
+            ),
+            "icons/icon-192.png" => (b"\x89PNG".to_vec(), "image/png"),
+            // Como Tauri: los bytes de `index.html`, con el tipo adivinado por la ruta pedida.
+            _ if path.ends_with(".js") => (
+                b"<!doctype html><title>Tlaku</title>".to_vec(),
+                "text/javascript",
+            ),
             _ => (b"<!doctype html><title>Tlaku</title>".to_vec(), "text/html"),
         };
         Some(Asset {
@@ -211,6 +225,7 @@ fn start_doc(doc: Arc<FakeDoc>) -> (Server, Arc<Pairing>, SocketAddr, DocBus) {
         Arc::new(FakeAssets),
         bus.clone(),
         "127.0.0.1:0".parse().unwrap(),
+        None,
     )
     .unwrap();
     let addr = server.addr();
@@ -356,6 +371,32 @@ fn serves_the_interface_with_hardened_headers() {
     assert_eq!(js.status, 200);
     assert!(js.header("cache-control").unwrap().contains("max-age"));
     assert_eq!(get(addr, "/favicon.svg").status, 200);
+}
+
+#[test]
+fn diag_html_is_served_and_no_other_html_page_is() {
+    let (_s, _p, addr) = start();
+    let r = get(addr, "/diag.html");
+    assert_eq!(r.status, 200);
+    assert_eq!(r.header("content-type").as_deref(), Some("text/html"));
+    assert!(r.body.contains("<title>Diag</title>"), "{}", r.body);
+    // Sin sesión y con las mismas cabeceras de seguridad que `index.html`.
+    assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
+    let csp = r.header("content-security-policy").unwrap();
+    assert!(
+        csp.contains("default-src 'none'") && csp.contains(&format!("ws://{addr}")),
+        "{csp}"
+    );
+    assert_eq!(get(addr, "/diag.html").body, r.body);
+    // Cualquier otro `.html` sigue dando 404 (el motor de Tauri caería en `index.html`).
+    for other in [
+        "/otra.html",
+        "/diag2.html",
+        "/assets/diag.html",
+        "/x/index.html",
+    ] {
+        assert_eq!(get(addr, other).status, 404, "{other}");
+    }
 }
 
 #[test]
@@ -729,6 +770,8 @@ fn enabled() -> DesignConfig {
     DesignConfig {
         enabled: true,
         ip: None,
+        // Las pruebas de T2 siguen en HTTP; las de HTTPS están en `tests/tls_mode.rs`.
+        tls: false,
     }
 }
 
@@ -744,6 +787,7 @@ fn the_state_starts_pairs_and_stops() {
         Arc::new(FakeDoc::new()),
         loopback(),
         0,
+        None,
     );
     assert!(on.running, "{:?}", on.error);
     let url = on.pair_url.clone().expect("debe haber QR");
@@ -780,14 +824,18 @@ fn the_state_starts_pairs_and_stops() {
         &DesignConfig {
             enabled: false,
             ip: None,
+            tls: false,
         },
         Arc::new(FakeAssets),
         Arc::new(FakeDoc::new()),
         loopback(),
         0,
+        None,
     );
     assert!(!off.running && off.sessions.is_empty());
-    assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_err());
+    // No se comprueba que el puerto quede cerrado conectándose a él: las demás pruebas corren en
+    // paralelo y el sistema puede darle ese mismo puerto a otro servidor de prueba al instante.
+    let _ = addr;
 }
 
 #[test]
@@ -799,6 +847,7 @@ fn without_a_local_network_it_reports_why() {
         Arc::new(FakeDoc::new()),
         Vec::new(),
         0,
+        None,
     );
     assert!(!st.running);
     assert!(st.error.is_some_and(|e| !e.is_empty()));
@@ -815,6 +864,7 @@ fn a_busy_preferred_port_falls_back_to_a_free_one() {
         Arc::new(FakeDoc::new()),
         loopback(),
         port,
+        None,
     );
     assert!(st.running, "{:?}", st.error);
     assert_ne!(st.port, port);
@@ -1099,6 +1149,7 @@ fn the_state_tells_whether_a_tablet_is_listening_and_closes_with_it() {
         Arc::new(FakeDoc::new()),
         loopback(),
         0,
+        None,
     );
     assert!(on.running);
     assert!(!state.notify_document("t1", 1), "sin tablets conectadas");
@@ -1410,3 +1461,5 @@ fn a_preview_with_bad_arguments_fails_cleanly() {
     assert_eq!(r["error"]["code"], "failed", "{r}");
     assert!(!all_text(&r).contains("passwd"), "{r}");
 }
+
+mod tls_mode;

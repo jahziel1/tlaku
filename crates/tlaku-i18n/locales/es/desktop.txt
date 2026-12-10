@@ -704,3 +704,9 @@ desktop.edit.tonal.bad_size = El tamaño pedido para la vista por tonos no es v�
 # edit/camera/head_align.rs
 desktop.edit.camera.head_align.frame_count = hay {n} fotos y el máximo es {max}
 desktop.edit.camera.head_align.bad_position = una posición del cabezal no es un número válido
+desktop.design_remote.tls_failed = No se pudo preparar el certificado de HTTPS: {err}. El servidor no se encendió; revisa la carpeta de datos de Tlaku o elige el modo sin cifrar.
+desktop.design_remote.tls_no_dir = No se encontró la carpeta de datos de Tlaku donde guardar el certificado de HTTPS. El servidor no se encendió.
+desktop.design_remote.setup_needs_server = Enciende primero el servidor de diseño para instalar el certificado en la tablet.
+desktop.design_remote.setup_needs_https = El servidor está en modo sin cifrar: no hay certificado que instalar. Activa HTTPS para usarlo.
+desktop.design_remote.setup_open_failed = No se pudo abrir el puerto para instalar el certificado en {ip}: {err}
+desktop.design_remote.save_root_failed = No se pudo guardar el certificado en «{path}»: {err}

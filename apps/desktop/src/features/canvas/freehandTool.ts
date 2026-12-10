@@ -92,6 +92,10 @@ interface Stroke {
   /** Tinta: los mismos puntos con la presión. */
   ink: [number, number, number][];
   lastScreen: [number, number] | null;
+  /** Hora de la última muestra tomada (ms): con `pointerrawupdate` evita repetir lo que ya llegó por ahí. */
+  lastTs: number;
+  /** Ya llegó al menos un `pointerrawupdate`: las muestras con hora ya vista (de `pointermove`) se saltan. */
+  usingRaw: boolean;
 }
 
 /** Eventos que el navegador fusionó en uno solo; sin `getCoalescedEvents` (o vacío) es el propio evento. */
@@ -109,8 +113,12 @@ export function createFreehandTool(d: ToolDeps) {
   };
 
   /** Agrega las muestras de `e` al trazo (filtradas) y repinta la tinta. */
-  const addSamples = (s: Stroke, e: PointerEvent) => {
+  const addSamples = (s: Stroke, e: PointerEvent, raw = false) => {
+    if (raw) s.usingRaw = true;
     for (const ev of samplesOf(e)) {
+      // `pointerrawupdate` (Chromium) llega antes que `pointermove` con las mismas muestras: no se cuentan dos veces.
+      if (s.usingRaw && ev.timeStamp <= s.lastTs) continue;
+      s.lastTs = ev.timeStamp;
       const [rx, ry] = localOf(ev);
       const [fx, fy] = s.filter.filter(rx, ry, ev.timeStamp);
       if (s.lastScreen && Math.hypot(fx - s.lastScreen[0], fy - s.lastScreen[1]) < MIN_STEP_PX) continue;
@@ -125,7 +133,7 @@ export function createFreehandTool(d: ToolDeps) {
   const down = (e: PointerEvent): boolean => {
     if (stroke) return true; // ya hay un trazo (otro puntero): se ignora
     if (e.pointerType === 'touch' && !useFreehandTool.getState().fingerDraws) return false;
-    stroke = { pointerId: e.pointerId, pointerType: e.pointerType, filter: createOneEuro(), world: [], ink: [], lastScreen: null };
+    stroke = { pointerId: e.pointerId, pointerType: e.pointerType, filter: createOneEuro(), world: [], ink: [], lastScreen: null, lastTs: -Infinity, usingRaw: false };
     d.capture(e);
     patchInteraction({ gesture: 'freehand', hoverId: null });
     addSamples(stroke, e);
@@ -136,6 +144,16 @@ export function createFreehandTool(d: ToolDeps) {
     if (!stroke) return false;
     if (e.pointerId === stroke.pointerId) addSamples(stroke, e);
     return true; // mientras hay trazo, ningún otro puntero toca el lienzo
+  };
+
+  /**
+   * `pointerrawupdate` (Chromium): muestras sin esperar al cuadro, con la menor latencia posible. Solo suma
+   * al trazo en curso; sin el evento (Safari, Firefox) todo sigue por `pointermove` y sus eventos fusionados.
+   */
+  const raw = (e: PointerEvent): boolean => {
+    if (!stroke || e.pointerId !== stroke.pointerId) return false;
+    addSamples(stroke, e, true);
+    return true;
   };
 
   const cancel = () => {
@@ -187,7 +205,7 @@ export function createFreehandTool(d: ToolDeps) {
     }
   };
 
-  return { down, move, up, cancel, active: () => stroke !== null };
+  return { down, move, raw, up, cancel, active: () => stroke !== null };
 }
 
 export type FreehandTool = ReturnType<typeof createFreehandTool>;

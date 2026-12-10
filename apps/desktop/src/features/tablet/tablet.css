@@ -98,8 +98,14 @@
 /* Cuerpo: arriba el estado, en el centro el lienzo y abajo (al alcance del pulgar) campos y herramientas. */
 .tablet-editor {
   display: grid;
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
+  /* La barra de arriba crece lo que mida la muesca o la barra del sistema (`viewport-fit=cover`). */
+  grid-template-rows: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)) minmax(0, 1fr) auto;
   height: 100%;
+  /* `dvh`: la altura visible de verdad, sin la barra de direcciones que sube y baja en el móvil y la tablet. */
+  height: 100dvh;
+  /* Nada queda bajo la muesca ni bajo las esquinas redondeadas en horizontal. */
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   background: var(--bg-app);
   /* Sin selección de texto ni menú del sistema al mantener pulsado: la pulsación larga abre el nuestro. */
   -webkit-touch-callout: none;
@@ -116,7 +122,7 @@
   align-items: center;
   gap: var(--s-4);
   min-width: 0;
-  padding: 0 var(--s-4);
+  padding: env(safe-area-inset-top, 0px) var(--s-4) 0;
   background: var(--bg-chrome);
   border-bottom: 1px solid var(--border);
 }
@@ -432,6 +438,33 @@
   font-weight: 400;
 }
 
+/* Botón de pantalla completa (solo se pinta si el navegador la permite): a la derecha de la cabecera. */
+.tablet-editor__bar .tablet-fs-btn {
+  flex-direction: row;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 var(--s-4);
+}
+.tablet-editor__bar .tablet-preview-btn + .tablet-fs-btn {
+  margin-left: 0;
+}
+
+/* Cámara en vivo del calco (HTTPS): el video entero, sin recortar, y el botón debajo. */
+.tablet-camera {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.tablet-camera__video {
+  width: 100%;
+  max-height: 40dvh;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #000;
+}
+
 /* Controles de rango con el color de la app. */
 .tablet-editor input[type='range'] {
   accent-color: var(--accent);
@@ -441,6 +474,7 @@
    despliegan dentro de la lista (no flotan al lado, donde un dedo no los alcanza ni caben). */
 .tablet-ui .ctxmenu-host > .ctxmenu {
   max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -557,4 +591,41 @@
   padding: var(--s-4) var(--s-5);
   border-top: 1px solid var(--border);
   background: var(--bg-raised);
+}
+
+/* Sin rebote ni «tirar para refrescar» al arrastrar en el borde: el lienzo recibe el gesto, no la página. */
+html.tablet-ui,
+html.tablet-ui body {
+  overscroll-behavior: none;
+}
+
+/* ---- HTTPS en el diálogo de la computadora (T3-4) ---------------------------------------------- */
+
+.tablet-fp {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+.tablet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+.tablet-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.tablet-notices p,
+.tablet-regen .help__warnnote p {
+  margin: 0;
+}
+.tablet-regen .help__warnnote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
 }

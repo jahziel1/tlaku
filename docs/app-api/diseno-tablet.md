@@ -17,7 +17,11 @@ Los llama el diálogo Ayuda > «Diseñar desde una tablet…». **No están en l
 | Comando | Argumentos | Devuelve |
 |---|---|---|
 | `design_remote_status` | — | `DesignRemoteStatus` |
-| `design_remote_configure` | `config: {enabled, ip}` | `DesignRemoteStatus` (enciende, apaga o mueve a otra IP; apagar o mover borra todas las sesiones) |
+| `design_remote_configure` | `config: {enabled, ip, tls?}` | `DesignRemoteStatus` (enciende, apaga o mueve a otra IP o de modo; apagar, mover o cambiar de modo borra todas las sesiones). `tls` es `true` (HTTPS, **por omisión**) o `false` (HTTP sin cifrar). Si no se puede cargar o crear la raíz, no arranca y `error` lo dice: no hay vuelta silenciosa a HTTP |
+| `design_remote_tls_regenerate` | — | `DesignRemoteStatus` (T3-2). Borra la raíz, crea otra, expulsa todas las sesiones y reinicia el servidor con la misma configuración; con el servidor apagado solo cambia la raíz. Falla (promesa rechazada con el texto) si no se pudo crear la raíz; en ese caso no cambia nada. Las tablets deben instalar la raíz nueva (`root_regenerated`) |
+| `design_remote_setup_open` | — | `DesignRemoteStatus` (T3-3). Abre el servidor HTTP **temporal** de instalación del certificado (puerto 47804 o el siguiente libre, en la IP del servidor) por 10 minutos; si ya estaba abierto lo reinicia con otros 10. Falla (promesa rechazada con el texto) si el servidor está apagado o en modo HTTP |
+| `design_remote_setup_close` | — | `DesignRemoteStatus` (T3-3). Cierra ese puerto. También se cierra solo a los 10 minutos y al apagar o reiniciar el servidor de diseño |
+| `design_remote_save_root` | `path: string` | — (T3-3). Escribe el certificado raíz en DER (sin la clave) en `path`, elegido con el diálogo de guardar; nombre sugerido `tlaku-root-<8 hex de la huella, en minúsculas>.cer`. Con el servidor apagado lee o crea la raíz de la carpeta de datos. Falla con el texto si no puede escribir |
 | `design_remote_new_code` | — | `DesignRemoteStatus` con un código nuevo (el anterior deja de valer) |
 | `design_remote_kick` | `id` | `DesignRemoteStatus` (expulsa una tablet y libera su candado) |
 | `design_remote_reply` | `req: number`, `reply: {result?, error?: {code, message, data?}}` | — (la ventana principal contesta una petición de documento de la tablet; ver abajo) |
@@ -28,22 +32,66 @@ Los llama el diálogo Ayuda > «Diseñar desde una tablet…». **No están en l
 `editor` (la tablet con la conexión abierta, o `null` = libre), `sessions[]` (`id`, `label`, `ip`,
 `since_ms`, `editor`, `connected`), `error`, `addrs[]`.
 
+Desde T3-2 también: `tls` (modo de la última configuración; apagado, el que se usará al encender; `url` y
+`pair_url` salen con `https://` o `http://` según el modo), `root_fingerprint` (SHA-256 de la raíz, `AB:CD:…`),
+`root_not_after` (fin de su validez, ms desde 1970) y `root_regenerated` (la raíz es nueva: se regeneró o la
+guardada faltaba o no servía; dura hasta apagar el servidor). Los tres últimos solo con el servidor encendido
+en HTTPS (`null`/`false` si no). La raíz vive en `<app_local_data_dir>/design_remote/tls/`. Los campos de la
+instalación en la tablet llegan en T3-3: `setup_url` (`http://<ip>:<puerto>/setup`) y `setup_qr_svg` (su QR)
+mientras el panel de instalación está abierto, `setup_expires_in_s` (lo que le queda, máximo 600; `null` si está
+cerrado), `tls_rejects` (apretones TLS que una tablet cortó por no confiar en la raíz, desde que arrancó el
+servidor), `tls_last_reject_ip` (IP del último) y `tls_trusted_once` (una tablet ya abrió una sesión HTTPS; ver
+abajo). Todos en `null`/`0`/`false` con el servidor apagado o en HTTP.
+
+`tls_trusted_once` se marca cuando un WebSocket de diseño **emparejado** se abre sobre TLS. Se guarda como el
+archivo `tablet-trusted` junto a la raíz, sobrevive a reiniciar la app y se borra al regenerar (o reemplazar) la
+raíz. Sirve para plegar el paso 1 del diálogo.
+
 ## HTTP
 
 | Ruta | Auth | Qué hace |
 |---|---|---|
 | `GET /`, `GET /<archivo>` | no | La interfaz embebida (`asset_resolver`). 404 si el archivo no existe |
-| `POST /design/pair` | código | `{"code": "<hex>"}` → cookie `tlaku_design` (`HttpOnly`, `SameSite=Strict`) y `{ok, protocol, session}`. 401 `bad_code`; 429 `locked` con `Retry-After`. Exige `X-Requested-With` |
+| `GET /diag.html` | no | Página de diagnóstico de la interfaz (estática, sin sesión; la única otra página `.html` que se sirve) |
+| `POST /design/pair` | código | `{"code": "<hex>"}` → cookie `tlaku_design` (`HttpOnly`, `SameSite=Strict`; en HTTPS `__Host-tlaku_design` con `Secure`) y `{ok, protocol, session}`. 401 `bad_code`; 429 `locked` con `Retry-After`. Exige `X-Requested-With` |
 | `GET /design/ws` | cookie | Abre el canal de edición (WebSocket) |
 
-Todas pasan por los filtros de `remote/` (par local, `Host` IP, `Origin` propio). Cabeceras y CSP en
+Todas pasan por los filtros de red (par local, `Host` IP, `Origin` propio). Cabeceras y CSP en
 la sección 2 del diseño.
+
+### Servidor de instalación del certificado (T3-3)
+
+Servidor HTTP aparte (`design_remote/setup.rs`), **solo** mientras el panel «Instalar certificado» está abierto
+(máximo 10 minutos; se cierra al cerrar el panel, al vencer o al apagar el servidor de diseño). Va en HTTP porque
+la tablet aún no confía en la raíz; por eso no reparte nada secreto (la raíz es pública, sin su clave) y la
+página muestra la huella SHA-256 para compararla.
+
+| Ruta | Qué sirve |
+|---|---|
+| `GET /setup` | Página HTML estática bilingüe (es/en según `Accept-Language`, en por omisión), sin JavaScript. Muestra los pasos de iPad/iPhone o de Android según el `User-Agent` (los dos si no se sabe, p. ej. un iPad con Safari «de escritorio») y la huella |
+| `GET /tlaku.mobileconfig` | Perfil de iOS sin firmar con una carga `com.apple.security.root` (DER), `application/x-apple-aspen-config`, UUID al azar; sin datos del usuario ni de la red |
+| `GET /tlaku-root.cer` | La raíz en DER, `application/x-x509-ca-cert`, `Content-Disposition: attachment; filename="tlaku-root-<8 hex>.cer"` |
+
+Filtros: par local y `Host` IP (400 `bad_host`, 403 `not_local`); solo `GET` y `HEAD` (405 con `Allow`); cualquier
+otra ruta, 404. Sin cookies. Cabeceras: CSP `default-src 'none'; style-src 'unsafe-inline'; img-src data:;
+base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `nosniff`, `no-referrer`, `X-Frame-Options: DENY` y
+`Cache-Control: no-store`. Los textos de la página son constantes bilingües de `setup.rs` (no del catálogo
+`tlaku-i18n`); los errores cortos sí usan `tr!`.
+
+### HTTPS (T3-2)
+
+Con `tls: true` el mismo puerto habla TLS 1.2 y 1.3 con ALPN solo `http/1.1` (`axum-server` + `rustls`).
+Cambia: el `Origin` válido es solo `https://<host>`; la CSP usa `connect-src 'self' wss://<host>`; la cookie es
+`__Host-tlaku_design` con `Secure`, `Path=/` y sin `Domain`. `.webmanifest` sale como
+`application/manifest+json` y `sw.js` como `text/javascript` con `Cache-Control: no-cache`. La hoja del servidor
+(30 días, por IP) se renueva sola, en caliente y sin cortar conexiones. Código: `design_remote/tls/serve.rs`.
 
 ## WebSocket (protocolo v1)
 
 Cliente a servidor: `{"id": n, "cmd": "<comando>", "args": {…}}`. Servidor a cliente:
 `{"id", "ok": true, "result"}` o `{"id", "ok": false, "error": {"code", "message"}}`, y eventos
-`hello`, `unauthorized` (cierre 4401), `busy` (cierre 4409) y `closed`. Tabla completa en la sección 3
+`hello` (incluye `build`: versión y commit corto de la app, `0.1.4-ab12cd3`, la misma fórmula que
+`__TLAKU_BUILD__` de la interfaz), `unauthorized` (cierre 4401), `busy` (cierre 4409) y `closed`. Tabla completa en la sección 3
 del diseño.
 
 Comandos permitidos (lista cerrada; el resto responde `forbidden`): `freehand_fit`, `geometry_op`,

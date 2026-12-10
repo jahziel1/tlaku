@@ -7,19 +7,77 @@ Con esta función dibujas y editas **desde una tablet (iPad, Android, Surface…
 ## Antes de empezar: lo que debes saber
 
 - **Apagado de fábrica.** Solo se enciende cuando tú lo activas, en **Ayuda > Diseñar desde una tablet…**. Mientras está apagado no se abre ningún puerto.
-- **No hay HTTPS.** La conexión entre la tablet y la computadora **no está cifrada** (en una red local no se puede conseguir un certificado de confianza para una dirección privada). Quien pueda espiar esa Wi-Fi vería el código de emparejamiento y tu diseño. **Úsalo solo en tu red de casa o del taller, con contraseña; nunca en un Wi-Fi público.** El código de emparejamiento sirve una sola vez y caduca a los 2 minutos, y la computadora lo avisa en la propia ventana.
+- **La conexión va cifrada (HTTPS) por omisión.** Como en una red local no se puede conseguir un certificado público para una dirección privada, Tlaku crea **su propio certificado de confianza** en tu computadora y tú lo instalas **una vez en cada tablet** (ver [Conexión cifrada (HTTPS)](#conexión-cifrada-https)). Ese certificado **solo sirve para direcciones de redes privadas** (192.168.x.x, 10.x.x.x…): aunque alguien lo consiguiera, no valdría para falsificar un sitio de internet.
+- **Si prefieres no instalar nada**, desmarca **Usar HTTPS (recomendado)** en el diálogo. Entonces la conexión **no está cifrada**: quien pueda espiar esa Wi-Fi vería el código de emparejamiento y tu diseño, y el navegador de la tablet limita varias funciones (cámara en vivo, pantalla completa, presión del lápiz). **Úsalo así solo en tu red de casa o del taller, con contraseña; nunca en un Wi-Fi público.** El diálogo lo avisa con «Sin cifrar».
+- El código de emparejamiento sirve una sola vez y caduca a los 2 minutos.
 - **Solo escucha en tu red local** (nunca en internet) y exige el código del QR: otro equipo de la red no puede entrar sin él.
 
 ## Paso a paso
 
-1. En la computadora abre el diseño que quieres editar y ve a **Ayuda > Diseñar desde una tablet…**. Pulsa **Activar**. Debe aparecer «Escuchando en 192.168.x.x:47803» y un código QR.
+1. En la computadora abre el diseño que quieres editar y ve a **Ayuda > Diseñar desde una tablet…**. Con **Usar HTTPS (recomendado)** marcado, pulsa **Activar**. Debe aparecer «Escuchando en 192.168.x.x:47803» y, debajo, **Paso 1** (instalar el certificado) y **Paso 2** (emparejar).
 
    Si la computadora está en varias redes (cable, Wi-Fi, VPN), elige en **Dirección de red** la misma red a la que está conectada la tablet. La opción **Automática** elige la más probable.
 2. Conecta la tablet **a la misma red Wi-Fi** que la computadora.
-3. Abre la cámara de la tablet, apunta al código QR y toca el enlace. Se abre el editor en el navegador de la tablet. La página queda **emparejada**: la computadora la muestra en **Tablets emparejadas** y, mientras edita, dice «Conectada y editando: …».
-4. Para emparejar **otra** tablet (o la misma de nuevo), pulsa **Código nuevo**: el anterior deja de servir. **Desconectar** saca a una tablet; **Desactivar** apaga el servidor y saca a todas.
+3. **Paso 1, solo la primera vez con cada tablet:** instala el certificado de la computadora en la tablet (siguiente sección). Cuando una tablet ya confía en él y abre una sesión, el diálogo **pliega el Paso 1** solo; **Instalar en otra tablet** lo vuelve a abrir.
+4. **Paso 2:** abre la cámara de la tablet, apunta al código QR y toca el enlace. Se abre el editor en el navegador de la tablet. La página queda **emparejada**: la computadora la muestra en **Tablets emparejadas** y, mientras edita, dice «Conectada y editando: …».
+5. Para emparejar **otra** tablet (o la misma de nuevo), pulsa **Código nuevo**: el anterior deja de servir. **Desconectar** saca a una tablet; **Desactivar** apaga el servidor y saca a todas.
 
 La tablet edita **la pestaña que estaba activa en la computadora** al conectarse. Si abres otro diseño en la computadora, recarga la página de la tablet.
+
+## Conexión cifrada (HTTPS)
+
+### Cómo funciona
+
+Al encender el servidor con HTTPS, Tlaku crea (una vez por instalación) una **autoridad de certificados propia** y su clave, que **nunca salen de tu computadora**. Esa autoridad solo puede firmar direcciones de **redes privadas**. La tablet tiene que **confiar en ella una vez**; después abre la página con el candado, sin avisos.
+
+El **Paso 1** del diálogo te da tres cosas:
+
+- **Abrir la instalación:** un código QR y una dirección (`http://192.168.x.x:47804/setup`) con una guía paso a paso para la tablet y la descarga del certificado. Ese puerto **solo está abierto mientras el Paso 1 está a la vista** y como máximo **10 minutos** (el diálogo muestra la cuenta atrás); se cierra al plegar el paso, al cerrar el diálogo o al apagar el servidor.
+- **La huella SHA-256** del certificado, en filas de ocho bytes.
+- **Guardar certificado…**, para guardar el archivo (`tlaku-root-xxxxxxxx.cer`) y pasárselo a la tablet por **AirDrop, cable o nube**. **Es más seguro que descargarlo por Wi-Fi**, porque no pasa por la red.
+
+### iPad (iPadOS 16.4 o posterior)
+
+1. Escanea el QR del Paso 1 y ábrelo en **Safari**.
+2. Toca **Descargar perfil** y **Permitir**.
+3. Abre **Ajustes** > **Perfil descargado** > **Instalar** (pide el código del iPad; aparece una advertencia de perfil sin firmar, es normal porque lo creó tu propia computadora). Tienes unos **8 minutos** desde la descarga.
+4. Ve a **Ajustes > General > Información > Ajustes de confianza de certificados** y activa la confianza total en «Tlaku (…)».
+
+### Android (11 a 15)
+
+1. Baja el archivo `.crt` (queda en **Descargas**), o recíbelo de la computadora con **Guardar certificado…**.
+2. Abre **Ajustes > Seguridad y privacidad > Más seguridad > Cifrado y credenciales > Instalar un certificado > Certificado de CA** y toca **Instalar de todos modos**.
+3. Elige el archivo.
+4. Comprueba la huella en **Credenciales de usuario**.
+
+Los nombres de los menús **cambian según el fabricante y la versión** (Samsung, Xiaomi…); busca «Instalar un certificado» o «Certificado de CA» en el buscador de Ajustes. Android exige tener un **bloqueo de pantalla** (PIN, patrón o contraseña) para instalar certificados. *(Estos pasos están tomados de la documentación de cada sistema y aún faltan probarlos en dispositivos reales.)*
+
+### Comparar la huella
+
+Antes de aceptar, **compara la huella**: la del diálogo de la computadora debe ser **igual** a la que muestra la tablet (en el iPad, en los detalles del perfil o del certificado; en Android, en **Credenciales de usuario**). Si no coincide, **no la instales**: alguien en la red pudo haber puesto otro archivo. Guardar el certificado con **Guardar certificado…** y enviarlo por AirDrop o cable evita ese riesgo.
+
+### Avisos del diálogo
+
+- **«El certificado cambió: instala el nuevo en cada tablet.»** Se regeneró la autoridad (o la guardada no servía). Cada tablet tiene que instalar la nueva.
+- **«Una tablet intentó abrir y aún no confía en el certificado.»** (con su dirección, si se conoce). Esa tablet todavía no hizo el Paso 1.
+- **«El certificado vence el …»** Aparece cuando faltan **30 días o menos**. Regenéralo y vuelve a instalarlo en tus tablets.
+
+### Quitar el certificado de una tablet
+
+- **iPad:** **Ajustes > General > VPN y gestión de dispositivos >** el perfil de Tlaku **> Eliminar perfil**.
+- **Android:** **Ajustes > Seguridad > Cifrado y credenciales > Credenciales de usuario >** el certificado de Tlaku **> Eliminar**.
+
+**«Olvidar» una tablet** desde el diálogo (**Desconectar**) solo cierra su sesión: **el certificado sigue instalado** en ella. Para invalidarlo en **todas** las tablets a la vez, usa **Regenerar certificado de confianza**: borra el certificado y su clave, crea otro, cierra todas las sesiones y reinicia el servidor. Los certificados viejos quedan inútiles porque su clave ya no existe, pero conviene quitarlos de las tablets.
+
+### Si cambia la dirección IP de la computadora
+
+El certificado y la app instalada van atados a la dirección (`https://192.168.x.x:47803`). Si el router le da **otra IP** a la computadora, la app instalada deja de abrir y la tablet dice que no encuentra la computadora. Lo más cómodo es una **IP fija** para la computadora o una **reserva de DHCP** en el router. Si ya cambió, abre Tlaku de nuevo desde el **QR** del diálogo (en una pestaña del navegador sigue funcionando); no hace falta repetir el Paso 1.
+
+### La app instalable y la página de diagnóstico
+
+Con HTTPS, el navegador de la tablet ofrece **instalar Tlaku en la pantalla de inicio** (iPad: **Compartir > Añadir a pantalla de inicio**; Android: **Instalar app**). Así se abre **a pantalla completa**, y con HTTPS se habilitan además la **cámara en vivo** para calcar, evitar que la **pantalla se apague** mientras dibujas y recibir más datos del lápiz.
+
+Si algo de eso no funciona en tu tablet, abre **`/diag.html`** en la dirección del servidor (por ejemplo `https://192.168.1.20:47803/diag.html`). La **página de diagnóstico** dice si la conexión es segura, si el service worker está activo, qué tipo de puntero y presión da el lápiz y si el WebSocket va cifrado (`wss`). Es lo que conviene copiar al pedir ayuda.
 
 ## Qué ves y cómo se usa
 
@@ -49,7 +107,7 @@ La tablet solo hace **cálculo de edición**: entra geometría o texto y sale ge
 - **Conectar, mover, enmarcar, probar, iniciar ni enviar nada a la máquina.**
 - **Abrir, importar, guardar ni exportar archivos**, ni leer o escribir carpetas de la computadora; tampoco usar la biblioteca de materiales, las preferencias, la cola o el historial de trabajos.
 
-**Por qué:** la conexión no está cifrada y cualquier equipo de la red local que consiguiera una sesión podría, si pudiera hacer eso, mover un láser. Por eso **el servidor de la computadora rechaza esos comandos** (no solo los esconde en la pantalla): lo que no está en una lista cerrada de comandos de diseño recibe un error «no permitido» sin ejecutar nada, y una prueba automática lo comprueba contra todos los comandos de la app. Para esas cosas, usa la computadora.
+**Por qué:** cualquier equipo de la red local que consiguiera una sesión (sobre todo si usas el modo sin cifrar) podría, si pudiera hacer eso, mover un láser. Por eso **el servidor de la computadora rechaza esos comandos** (no solo los esconde en la pantalla): lo que no está en una lista cerrada de comandos de diseño recibe un error «no permitido» sin ejecutar nada, y una prueba automática lo comprueba contra todos los comandos de la app. Para esas cosas, usa la computadora.
 
 ## Calcar una foto con la cámara
 
@@ -79,7 +137,9 @@ Toca **Más** en la barra inferior: se despliegan **Capas**, **Piezas** y **Cód
 | «**La computadora cerró esta sesión**». | Alguien pulsó **Desconectar**, apagó el servidor o cambió de dirección de red. Escanea el QR otra vez. |
 | «**Se perdió la conexión con la computadora**». | Revisa la Wi-Fi de las dos. El editor sigue y reconecta solo; si se rinde, toca **Reintentar**. |
 | «**La computadora cambió el diseño mientras tanto**». | Fue un conflicto: la tablet recargó. Vuelve a hacer tu último cambio. |
-| La tablet muestra la página pero **el lápiz no es sensible a la presión**. | Sin HTTPS el navegador no entrega todos los datos del lápiz. Está previsto para una fase futura (ver abajo). |
+| La tablet muestra la página pero **el lápiz no es sensible a la presión**. | Sin HTTPS el navegador no entrega todos los datos del lápiz. Usa HTTPS (ver [Conexión cifrada](#conexión-cifrada-https)) y abre `/diag.html` para ver qué datos da tu lápiz. |
+| El navegador avisa que **la conexión no es privada** o la tablet **no abre la dirección `https://`**. | La tablet todavía no confía en el certificado: haz el **Paso 1** (el diálogo avisa «Una tablet intentó abrir y aún no confía»). Si ya lo hiciste y cambió el certificado (se regeneró), instala el nuevo. |
+| La app instalada **dice que no encuentra la computadora**. | Cambió la IP de la computadora. Abre Tlaku de nuevo desde el QR y, para que no vuelva a pasar, dale una IP fija o una reserva en el router. |
 
 ## Ver la vista previa del corte (solo mirar)
 
@@ -93,7 +153,7 @@ Es **solo para mirar**: no hay ningún botón para iniciar, enmarcar ni enviar. 
 
 ## Límites conocidos
 
-- **Sin HTTPS** (ver arriba): úsalo solo en redes de confianza. Una fase futura traerá una autoridad de certificados propia para poder usar HTTPS, instalar la página como app y verla a pantalla completa.
+- **Sin cifrar** (si desmarcas HTTPS): úsalo solo en redes de confianza. Con HTTPS hay que **instalar el certificado una vez en cada tablet**, y los nombres de los menús de iPad y Android pueden variar.
 - **Falta probarlo con tablets y lápices reales** (iPad con Apple Pencil, tablet Samsung con S Pen, Surface): hasta ahora se probó con un navegador a tamaño de tablet. Ningún simulador da presión ni hover.
 - **Una sola pestaña por conexión** (la que estaba activa en la computadora) y **un editor a la vez**; editar varias tablets a la vez no está previsto por ahora.
 - Las imágenes del disco se ven como un marcador, y no hay nodos, ni deformar, ni booleanas en la barra de la tablet (varias opciones sí salen con la pulsación larga).

@@ -17,13 +17,19 @@
 //! - Respuestas con `Cache-Control: no-store` (salvo los archivos con huella), `nosniff`, sin
 //!   `Referer`, sin ningún encabezado CORS y con una política de contenido que solo deja ejecutar
 //!   el código de la propia interfaz y conectar con este mismo servidor.
+//! - **HTTPS (T3-2):** con un [`TlsConfig`] el servidor habla TLS (`axum-server` con `rustls`, solo
+//!   ALPN `http/1.1`); el origen debe ser `https://<host>`, la CSP conecta por `wss://` y la cookie
+//!   lleva `Secure` y el prefijo `__Host-`. Sin él, todo queda como en T2 (HTTP). No hay vuelta
+//!   silenciosa de un modo al otro: quien arma el servidor decide y el resultado es uno solo.
 
 use super::dispatch::{CmdError, dispatch};
 use super::docsync::{self, Conn, DocLink};
 use super::pairing::{EditorBusy, EditorTicket, PairError, Pairing, SessionInfo};
+use super::tls::serve::TlsConfig;
+use super::tls::store::TrustedOnce;
 use crate::remote::auth::friendly_agent;
 use crate::remote::net::is_local_peer;
-use crate::remote::server::{header_str, host_is_ip, origin_matches};
+use crate::remote::server::{header_str, host_is_ip};
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -44,8 +50,15 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 /// Versión del protocolo del WebSocket.
 pub const PROTOCOL: u32 = 1;
-/// Nombre de la cookie de sesión de diseño.
+/// Nombre de la cookie de sesión de diseño en HTTP.
 pub const COOKIE: &str = "tlaku_design";
+/// En HTTPS la cookie lleva el prefijo `__Host-`: el navegador la acepta solo con `Secure`, `Path=/` y
+/// sin `Domain`, y ningún otro origen del mismo equipo puede pisarla.
+pub const COOKIE_TLS: &str = "__Host-tlaku_design";
+/// Identificador de compilación que ve la tablet en el `hello`: versión y commit corto (`0.1.4-ab12cd3`).
+/// Es la misma fórmula de `apps/desktop/scripts/gen-sw.mjs` (`buildId`), que la interfaz usa como
+/// `__TLAKU_BUILD__`; el commit lo pone `build.rs`.
+pub const BUILD: &str = concat!(env!("CARGO_PKG_VERSION"), "-", env!("TLAKU_GIT_COMMIT"));
 /// Tamaño máximo de un mensaje del cliente: un documento grande cabe, un abuso no.
 pub const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 /// Comandos en curso a la vez por conexión.
@@ -92,6 +105,28 @@ pub(crate) struct Shared {
     pub pairing: Arc<Pairing>,
     pub assets: Arc<dyn Assets>,
     pub bus: DocBus,
+    /// ¿Se sirve por HTTPS? Cambia el origen válido, la CSP y la cookie.
+    pub tls: bool,
+    /// En HTTPS: se marca cuando una tablet emparejada abre el canal (T3-3).
+    pub trusted: Option<Arc<TrustedOnce>>,
+}
+
+/// Nombre de la cookie según el modo.
+fn cookie_name(tls: bool) -> &'static str {
+    if tls { COOKIE_TLS } else { COOKIE }
+}
+
+/// Si el navegador manda `Origin`, debe ser este mismo servidor **y con el esquema del modo** (en HTTPS
+/// solo `https://<host>`: un origen `http://` del mismo host es otro origen y se rechaza).
+fn origin_matches(h: &HeaderMap, tls: bool) -> bool {
+    let Some(origin) = header_str(h, header::ORIGIN) else {
+        return true;
+    };
+    let Some(host) = header_str(h, header::HOST) else {
+        return false;
+    };
+    let scheme = if tls { "https://" } else { "http://" };
+    origin.strip_prefix(scheme).is_some_and(|o| o == host)
 }
 
 type SharedRef = Arc<Shared>;
@@ -100,7 +135,7 @@ type SharedRef = Arc<Shared>;
 // Respuestas y filtros
 // ---------------------------------------------------------------------------
 
-fn json_response(status: StatusCode, value: Value) -> Response {
+pub(super) fn json_response(status: StatusCode, value: Value) -> Response {
     let mut r = Response::new(Body::from(value.to_string()));
     *r.status_mut() = status;
     r.headers_mut().insert(
@@ -110,24 +145,30 @@ fn json_response(status: StatusCode, value: Value) -> Response {
     r
 }
 
-fn fail(status: StatusCode, code: &str, message: &str) -> Response {
+pub(super) fn fail(status: StatusCode, code: &str, message: &str) -> Response {
     json_response(
         status,
         json!({ "ok": false, "code": code, "message": message }),
     )
 }
 
-/// Valor de la cookie de sesión de diseño, si viene.
-fn session_cookie(h: &HeaderMap) -> Option<String> {
+/// Valor de la cookie de sesión de diseño, si viene (con el nombre del modo).
+fn session_cookie(h: &HeaderMap, tls: bool) -> Option<String> {
     let raw = header_str(h, header::COOKIE)?;
+    let wanted = cookie_name(tls);
     raw.split(';').find_map(|part| {
         let (name, value) = part.trim().split_once('=')?;
-        (name == COOKIE).then(|| value.trim().to_string())
+        (name == wanted).then(|| value.trim().to_string())
     })
 }
 
 /// Primer filtro: par local, `Host` válido, origen propio y, en las acciones, la marca de la página.
-async fn gate(ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
+async fn gate(
+    State(sh): State<SharedRef>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
     if !is_local_peer(peer.ip()) {
         return fail(
             StatusCode::FORBIDDEN,
@@ -145,7 +186,7 @@ async fn gate(ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Ne
     }
     let marked = h.contains_key("x-requested-with");
     let is_read = req.method() == Method::GET || req.method() == Method::HEAD;
-    if !origin_matches(h) || (!is_read && !marked) {
+    if !origin_matches(h, sh.tls) || (!is_read && !marked) {
         return fail(
             StatusCode::FORBIDDEN,
             "bad_origin",
@@ -156,7 +197,7 @@ async fn gate(ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Ne
 }
 
 /// Encabezados de seguridad en todas las respuestas.
-async fn harden(req: Request, next: Next) -> Response {
+async fn harden(State(sh): State<SharedRef>, req: Request, next: Next) -> Response {
     // `Host` ya está validado como IP por `gate` (corre antes); aquí solo se copia.
     let host = header_str(req.headers(), header::HOST).map(str::to_owned);
     let mut r = next.run(req).await;
@@ -173,10 +214,11 @@ async fn harden(req: Request, next: Next) -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    // `ws://<host>` va explícito: no todos los navegadores toman `'self'` para WebSocket.
+    // `ws://<host>` (o `wss://` en HTTPS) va explícito: no todos los navegadores toman `'self'` para WebSocket.
+    let scheme = if sh.tls { "wss" } else { "ws" };
     let ws = host
         .as_deref()
-        .map_or(String::new(), |h| format!(" ws://{h}"));
+        .map_or(String::new(), |h| format!(" {scheme}://{h}"));
     let csp = format!(
         "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
          img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'{ws}; \
@@ -202,6 +244,18 @@ fn safe_segment(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'@' | b'-'))
 }
 
+/// Tipo de contenido del archivo. Dos se fijan por nombre porque los navegadores los exigen exactos: el
+/// manifiesto (`application/manifest+json`) y el service worker (`text/javascript`).
+fn mime_for(key: &str, given: &str) -> String {
+    if key.ends_with(".webmanifest") {
+        "application/manifest+json".into()
+    } else if key == "sw.js" {
+        "text/javascript".into()
+    } else {
+        given.to_string()
+    }
+}
+
 fn serve_asset(sh: &Shared, path: &str) -> Response {
     let clean = path.trim_start_matches('/');
     let key = if clean.is_empty() {
@@ -219,13 +273,22 @@ fn serve_asset(sh: &Shared, path: &str) -> Response {
     let has_ext = key.rsplit('/').next().is_some_and(|f| f.contains('.'));
     let found = sh.assets.get(key).filter(|a| {
         // El motor de archivos de Tauri cae en `index.html` para rutas que no existen: un script
-        // o una fuente que falta no debe responder con la página.
-        key == "index.html" || !has_ext || !a.mime.starts_with("text/html")
+        // o una fuente que falta no debe responder con la página. Se reconoce porque devuelve los
+        // mismos bytes que `index.html`. El tipo no sirve para saberlo (visto en la app compilada):
+        // Tauri lo adivina por la ruta pedida (`text/javascript` para un `.js` que falta) y da
+        // `text/html` a extensiones que no conoce, como `.webmanifest`. `diag.html` (T3-6) es la otra
+        // página real; las rutas sin extensión son de la app y sí reciben la página.
+        if matches!(key, "index.html" | "diag.html") || !has_ext {
+            return true;
+        }
+        sh.assets
+            .get("index.html")
+            .is_none_or(|index| index.bytes != a.bytes)
     });
     match found {
         Some(a) => {
             let mut r = Response::new(Body::from(a.bytes));
-            if let Ok(v) = HeaderValue::from_str(&a.mime) {
+            if let Ok(v) = HeaderValue::from_str(&mime_for(key, &a.mime)) {
                 r.headers_mut().insert(header::CONTENT_TYPE, v);
             }
             // Los archivos de `assets/` llevan huella en el nombre: pueden guardarse.
@@ -234,6 +297,10 @@ fn serve_asset(sh: &Shared, path: &str) -> Response {
                     header::CACHE_CONTROL,
                     HeaderValue::from_static("private, max-age=86400"),
                 );
+            } else if key == "sw.js" {
+                // El navegador revisa el service worker en cada carga: que nunca salga de una caché vieja.
+                r.headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
             }
             r
         }
@@ -300,8 +367,11 @@ async fn pair(
                 StatusCode::OK,
                 json!({ "ok": true, "protocol": PROTOCOL, "session": grant.id }),
             );
+            // En HTTPS: `Secure` y prefijo `__Host-` (exige `Path=/` y ningún `Domain`).
+            let secure = if sh.tls { "; Secure" } else { "" };
             let value = format!(
-                "{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200",
+                "{}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200{secure}",
+                cookie_name(sh.tls),
                 grant.secret
             );
             if let Ok(v) = HeaderValue::from_str(&value) {
@@ -355,7 +425,7 @@ async fn ws(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    let cookie = session_cookie(&headers);
+    let cookie = session_cookie(&headers, sh.tls);
     upgrade
         .max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
@@ -387,6 +457,10 @@ async fn enter(sh: SharedRef, cookie: Option<String>, socket: WebSocket) {
         });
         return refuse(socket, event, CLOSE_UNAUTHORIZED).await;
     };
+    // Una tablet con sesión pudo hablar TLS con nuestra raíz: ya confía en ella.
+    if let Some(t) = &sh.trusted {
+        t.mark();
+    }
     let ticket = match sh.pairing.acquire_editor(&session.id, now) {
         Ok(t) => t,
         Err(EditorBusy::Held { holder }) => {
@@ -457,6 +531,8 @@ async fn run_socket(
         "event": "hello",
         "protocol": PROTOCOL,
         "app_version": env!("CARGO_PKG_VERSION"),
+        // Versión y commit de esta compilación: la tablet los compara con los de su service worker.
+        "build": BUILD,
         "session": session.id,
     });
     if socket.send(text(&hello)).await.is_err() {
@@ -622,8 +698,8 @@ fn router(sh: SharedRef) -> Router {
         .route("/design/{*rest}", get(not_found).post(not_found))
         .route("/{*path}", get(file))
         .fallback(not_found)
-        .layer(middleware::from_fn(gate))
-        .layer(middleware::from_fn(harden))
+        .layer(middleware::from_fn_with_state(sh.clone(), gate))
+        .layer(middleware::from_fn_with_state(sh.clone(), harden))
         .with_state(sh)
 }
 
@@ -636,13 +712,22 @@ pub struct Server {
 
 impl Server {
     /// Escucha en `addr` (puerto 0 = uno libre, para las pruebas). El error de abrir el puerto se
-    /// devuelve aquí, no en el hilo.
+    /// devuelve aquí, no en el hilo. Con `tls` habla HTTPS; sin él, HTTP.
     pub fn start(
         pairing: Arc<Pairing>,
         assets: Arc<dyn Assets>,
         bus: DocBus,
         addr: SocketAddr,
+        tls: Option<TlsConfig>,
     ) -> io::Result<Self> {
+        // La configuración de `rustls` se arma antes de abrir el puerto: si falla, no queda nada abierto.
+        let tls = tls
+            .map(|t| {
+                t.server_config()
+                    .map(|cfg| (t, cfg))
+                    .map_err(|e| io::Error::other(e.to_string()))
+            })
+            .transpose()?;
         let listener = TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
         let addr = listener.local_addr()?;
@@ -651,6 +736,8 @@ impl Server {
             pairing,
             assets,
             bus,
+            tls: tls.is_some(),
+            trusted: tls.as_ref().map(|(t, _)| t.trusted.clone()),
         });
         let thread = thread::Builder::new()
             .name("tlaku-design-remote".into())
@@ -662,13 +749,33 @@ impl Server {
                     return;
                 };
                 rt.block_on(async move {
-                    let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
-                        return;
-                    };
                     let app = router(shared).into_make_service_with_connect_info::<SocketAddr>();
-                    tokio::select! {
-                        _ = axum::serve(listener, app) => {}
-                        _ = stopped => {}
+                    match tls {
+                        Some((tls, cfg)) => {
+                            let config = axum_server::tls_rustls::RustlsConfig::from_config(cfg);
+                            let Ok(server) =
+                                axum_server::tls_rustls::from_tcp_rustls(listener, config)
+                            else {
+                                return;
+                            };
+                            let rejects = tls.rejects.clone();
+                            let server = server.accept_error_handler(move |peer, e| {
+                                rejects.note(peer.map(SocketAddr::ip), e);
+                            });
+                            tokio::select! {
+                                _ = server.serve(app) => {}
+                                _ = stopped => {}
+                            }
+                        }
+                        None => {
+                            let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
+                                return;
+                            };
+                            tokio::select! {
+                                _ = axum::serve(listener, app) => {}
+                                _ = stopped => {}
+                            }
+                        }
                     }
                 });
                 // Al soltar el motor se cancelan las conexiones que sigan abiertas.
@@ -709,6 +816,11 @@ mod unit {
             "index-Ab_1.js",
             "a@2x.png",
             "favicon.svg",
+            "manifest.webmanifest",
+            "sw.js",
+            "icons",
+            "icon-192.png",
+            "apple-touch-icon.png",
         ] {
             assert!(safe_segment(ok), "{ok}");
         }
@@ -726,12 +838,21 @@ mod unit {
             header::COOKIE,
             HeaderValue::from_static("a=1; tlaku_design=abc123; tlaku_session=zzz"),
         );
-        assert_eq!(session_cookie(&h).as_deref(), Some("abc123"));
+        assert_eq!(session_cookie(&h, false).as_deref(), Some("abc123"));
+        // En HTTPS la cookie sin prefijo no vale: solo la `__Host-`.
+        assert_eq!(session_cookie(&h, true), None);
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_static("x=1; __Host-tlaku_design=abc123"),
+        );
+        assert_eq!(session_cookie(&h, true).as_deref(), Some("abc123"));
+        assert_eq!(session_cookie(&h, false), None);
         let mut h = HeaderMap::new();
         h.insert(
             header::COOKIE,
             HeaderValue::from_static("tlaku_session=zzz"),
         );
-        assert_eq!(session_cookie(&h), None);
+        assert_eq!(session_cookie(&h, false), None);
     }
 }
