@@ -45,8 +45,9 @@ Options:
 |---|---|
 | `--allow-dir <folder>` | A folder the server may read and write. Repeatable. A relative path from the agent is resolved from the first one. |
 | `--max-image-px <n>` | Longest side, in pixels, of the pictures the server returns (64 to 4096; default 1024). Larger means more detail but more cost on the client side. |
+| `--http [<address>]` | Serve over local HTTP instead of stdio (optional; see "Local HTTP connection"). Only `127.0.0.1` or `::1`; default `127.0.0.1:47900`. |
 
-The server talks over standard input and output (stdio): the client starts it and stops it by itself. It opens no network port.
+The server talks over standard input and output (stdio): the client starts it and stops it by itself. It opens no network port (unless you turn on the optional local HTTP connection, below).
 
 ### Claude Desktop
 
@@ -109,6 +110,67 @@ Copilot Chat only uses MCP tools in **Agent** mode.
 ### Antigravity
 
 Antigravity (Google's editor) accepts stdio MCP servers, but **we could not verify its exact format or where its configuration file lives**. The expected shape is the same `mcpServers` block as Claude Desktop and Cursor, edited from the agent panel (**Manage MCP Servers**, then **View raw config**). If your version asks for something different, give it the same facts: `command` = the path to Tlaku's program, `args` = `mcp`, `--allow-dir`, your folder. If you try it, tell us which format it wanted.
+
+### Local HTTP connection (optional)
+
+**stdio is still the recommended way**: it is the simplest and opens no port. Local HTTP is for clients that prefer HTTP, or when you want **several clients at once** talking to the same server (they all see the same open documents). It is **off** by default: it only exists if you ask for it with `--http`.
+
+```
+tlaku mcp --http --allow-dir /Users/your-user/Tlaku
+```
+
+In the desktop app it is the same subcommand: `/path/to/tlaku mcp --http --allow-dir ...`. With no address it listens on `127.0.0.1:47900`; give another with `--http 127.0.0.1:PORT` (or `--http [::1]:PORT`). On start it prints, **to stderr**, the URL (`http://127.0.0.1:47900/mcp`), the **token** and the commands to set up the client. Press Ctrl+C to stop it.
+
+The token changes on every start. If you would rather set the client up once, fix it yourself with the `TLAKU_MCP_TOKEN` environment variable (at least 32 characters, visible ASCII only, no spaces):
+
+```
+TLAKU_MCP_TOKEN="$(openssl rand -hex 32)" tlaku mcp --http --allow-dir /Users/your-user/Tlaku
+```
+
+**Claude Code** (with the authorization header; in `--header`, put your own token):
+
+```
+claude mcp add --transport http tlaku http://127.0.0.1:47900/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+**VS Code** (`.vscode/mcp.json`; the token is asked once and is not written in the file):
+
+```json
+{
+  "inputs": [
+    { "type": "promptString", "id": "tlaku-token", "description": "Tlaku MCP token", "password": true }
+  ],
+  "servers": {
+    "tlaku": {
+      "type": "http",
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer ${input:tlaku-token}" }
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "tlaku": {
+      "url": "http://127.0.0.1:47900/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+These formats follow each client's documentation; we have not tried them on every version. If yours asks for a different shape, give it the same facts: the URL and the `Authorization: Bearer <token>` header.
+
+**Security:**
+
+- **This computer only.** The server refuses at start any address other than `127.0.0.1` or `::1`; there is no option to open it to the network. It also checks `Host` and `Origin` (a 403 if they are not local), so a web page cannot use it from your browser. It sends no CORS headers.
+- **The token is the key.** Every request without the right token gets a 401. Anyone who has it and is on this computer can design in the folders you allowed, so **do not share it**, do not paste it in chats and do not commit it to a repository (that is why VS Code asks for it separately). If you think it leaked, stop the server and start it again (or change `TLAKU_MCP_TOKEN`).
+- The **same allowed folders** (`--allow-dir`) and the same tools as over stdio, with no machine tools at all. Open documents are shared among the clients connected to the same server.
+- Requests can be up to 32 MiB.
 
 ## Live connection: let the agent work on the design you have open
 
