@@ -31,6 +31,7 @@
 //! El plan completo (modo en vivo con la app, imagen a pieza, calidad) está en
 //! `docs/plan-mcp-y-tablet.md`, sección 1.
 
+mod apps;
 mod args;
 mod bridge;
 mod compare;

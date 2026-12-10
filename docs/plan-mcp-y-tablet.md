@@ -251,6 +251,12 @@ líneas compartidas.
 | **M3: calidad de imagen a pieza** | `inspect_image`, `compare_with_reference` (IoU), ancho mínimo en `check_design`; modo propuesta con Aplicar o Descartar en la app; evals de 20 a 30 tareas | M |
 | **M4: extras del protocolo** | Prompts, elicitation opcional, Tasks, MCP Apps; HTTP local opcional | S-M |
 
+> **Nota sobre M4 (Tasks):** las Tasks (tareas largas del protocolo) **no se usan**. Calcar y generar ya
+> responden en segundos, y casi ningún cliente las soporta; la única espera larga, la propuesta, ya se
+> maneja con una espera acotada (`wait_s`) y la decisión del usuario. MCP Apps sí se implementó (M4-C):
+> `tlaku_propose_in_app` declara la vista `ui://tlaku/proposal` y `tlaku_decide_proposal` (solo para la
+> vista) deja decidir en el chat, solo con clientes que declaran la extensión `io.modelcontextprotocol/ui`.
+
 ### 1.11 Riesgos y pendientes
 
 1. Imágenes desiguales entre clientes: por eso siempre texto, métricas y ruta del archivo.

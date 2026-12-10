@@ -292,7 +292,7 @@ Calcar o importar una imagen necesita su tamaño real en mm. Si el agente no lo 
 ## Límites conocidos
 
 - **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
-- **Faltan herramientas previstas:** `arrange` (acomodar en la hoja) y aprobar la propuesta dentro del propio chat (hoy se aprueba en la ventana de Tlaku).
+- **Falta una herramienta prevista:** `arrange` (acomodar en la hoja).
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
 - **`check_design` halla cuellos angostos hasta unos 0,1 mm**, y cuenta las puntas muy agudas (menos de unos 50 grados) como angostas; necesita `min_width_mm`, `material_thickness_mm` o `kerf_mm` para correr. Los agujeros y las piezas pequeñas se siguen revisando por su caja. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
 - **Tiempo estimado:** perfil genérico, no el de tu máquina, y sin imágenes raster.
@@ -351,7 +351,9 @@ Si prefieres revisar antes de que el agente toque tu diseño, pídele que trabaj
 - Mientras hay una propuesta abierta en esa pestaña, el agente no puede cambiarla por otra vía. Si hay un trabajo en curso desde la pestaña, **Aplicar** queda desactivado.
 - Nunca se envía nada a la máquina: ni aplicar ni descartar la conectan, la mueven ni inician trabajos.
 
-Si tu Tlaku es de una versión anterior a este modo, el agente recibe un mensaje claro que pide actualizar la app.
+**Decidir en el propio chat.** Si tu cliente de IA soporta las **MCP Apps** (una extensión del protocolo que deja a un servidor mostrar una mini-vista dentro de la conversación), la propuesta también aparece como una tarjeta en el chat: la vista previa del diseño propuesto y los botones **Aplicar** y **Descartar**. Decides donde te quede más cómodo: **gana la primera decisión**, y la otra vista se pone al día (la tarjeta muestra «aplicada» o «descartada», y la ventana de Tlaku se cierra). La ventana de Tlaku **sigue funcionando igual** y es la única vía en los clientes sin MCP Apps. Según la documentación del protocolo, hoy las soportan Claude (web y Claude Desktop), GitHub Copilot en VS Code, Goose, Postman y otros; **no se ha probado con cada uno**, y la lista cambia con el tiempo. Si en el tuyo no aparece la tarjeta, decide en la ventana de Tlaku. El agente no puede pulsar esos botones por ti: la decisión es siempre tuya.
+
+Si tu Tlaku es de una versión anterior a este modo, el agente recibe un mensaje claro que pide actualizar la app. Si es anterior a la tarjeta del chat, esta avisa que no puede decidir y la ventana de Tlaku sigue sirviendo.
 
 ---
 

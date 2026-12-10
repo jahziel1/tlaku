@@ -84,6 +84,12 @@ pub struct State {
     pub opened: Vec<String>,
     pub focused: usize,
     pub hellos: usize,
+    /// El `purpose` de cada `hello` (`None` si no lo traía), en orden.
+    pub hello_purposes: Vec<Option<String>>,
+    /// Una app anterior a decidir desde el chat: `decide_proposal` es un método desconocido.
+    pub no_decide: bool,
+    /// Las decisiones que llegaron por `decide_proposal` (`apply` o `discard`), en orden.
+    pub decide_requests: Vec<String>,
     /// Cuántas conexiones se aceptaron (para probar que reconecta).
     pub connections: usize,
 }
@@ -266,6 +272,8 @@ async fn serve(conn: Stream, state: Arc<Mutex<State>>, kick: Arc<AtomicU64>) {
             let reply = {
                 let mut s = state.lock().unwrap();
                 s.hellos += 1;
+                s.hello_purposes
+                    .push(params["purpose"].as_str().map(str::to_string));
                 match &s.hello_error {
                     Some(code) => err(&id, code, "refused by the test", None),
                     None => json!({"id": id, "result": {"app_version": "test", "protocol": 1}}),
@@ -404,6 +412,34 @@ fn handle(state: &Mutex<State>, id: &Value, method: &str, params: &Value) -> Val
                 })
                 .collect();
             json!({"id": id, "result": {"live_enabled": true, "tabs": tabs}})
+        }
+        // La decisión desde el chat: llega por otra conexión mientras `propose_document` espera.
+        "decide_proposal" if s.no_decide => {
+            err(id, "bad_request", "unknown method decide_proposal", None)
+        }
+        "decide_proposal" => {
+            let decision = params["decision"].as_str().unwrap_or("");
+            if !matches!(decision, "apply" | "discard") {
+                return err(id, "bad_request", "decision must be apply or discard", None);
+            }
+            let Some(i) = s.tabs.iter().position(|t| t.id == params["tab_id"]) else {
+                return err(id, "no_proposal", "that tab has no open proposal", None);
+            };
+            if !s.proposal_open {
+                return err(id, "no_proposal", "that tab has no open proposal", None);
+            }
+            if decision == "apply" && s.tabs[i].job_running {
+                return err(id, "busy", "a job is running", None);
+            }
+            s.decide_requests.push(decision.to_string());
+            let revision = s.tabs[i].revision + 1;
+            if decision == "apply" {
+                s.decision = Some("applied".to_string());
+                json!({"id": id, "result": {"decision": "applied", "revision": revision}})
+            } else {
+                s.decision = Some("discarded".to_string());
+                json!({"id": id, "result": {"decision": "discarded"}})
+            }
         }
         "get_document" => match find(&s, &params["tab_id"]) {
             None => err(id, "not_found", "There is no tab \"missing\".", None),

@@ -5,7 +5,7 @@
 //! app solo reemplaza documentos, abre archivos y trae la ventana al frente.
 
 use super::{finish, reply};
-use crate::bridge::{BridgeError, TabStatus, tab_text};
+use crate::bridge::{BridgeError, Decision, TabStatus, tab_text};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
 use crate::project;
@@ -158,6 +158,48 @@ pub struct ProposeOutput {
     pub note: String,
 }
 
+// ---------------------------------------------------------------------------------------------
+// decide_proposal (solo la vista de MCP Apps)
+// ---------------------------------------------------------------------------------------------
+
+/// Lo que el usuario eligió en la vista del chat.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DecideChoice {
+    /// Apply the proposal: the app takes the proposed design.
+    Apply,
+    /// Discard the proposal: nothing changes.
+    Discard,
+}
+
+impl DecideChoice {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Apply => "apply",
+            Self::Discard => "discard",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DecideInput {
+    /// Document of the open proposal (the doc_id that tlaku_propose_in_app was called with).
+    pub doc_id: String,
+    /// The user's choice: apply or discard.
+    pub decision: DecideChoice,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DecideOutput {
+    pub doc_id: String,
+    /// `applied` or `discarded`.
+    pub decision: String,
+    /// Revision of the tab in the app after applying (absent when discarded).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_revision: Option<u64>,
+}
+
 #[tool_router(router = live_router, vis = "pub(crate)")]
 impl TlakuServer {
     #[tool(
@@ -285,6 +327,30 @@ if the app is closed, the live connection is off, the tab is busy with a running
     }
 
     #[tool(
+        name = "tlaku_decide_proposal",
+        description = "FOR THE APP VIEW ONLY, NOT FOR THE MODEL: the Apply and Discard buttons of the proposal card that Tlaku shows in the chat \
+(MCP Apps) call this to send the USER's decision about the proposal that tlaku_propose_in_app has open. Never call it yourself: \
+approving or rejecting a proposal is the user's choice. Applies or discards the open proposal of the document's tab in the Tlaku app; \
+the waiting tlaku_propose_in_app call then returns the same decision. Fails if there is no open proposal (it was decided in the Tlaku \
+window or expired), if a job is running in that tab, or if the design changed meanwhile.",
+        input_schema = schema_of::<DecideInput>(),
+        output_schema = schema_of::<DecideOutput>(),
+        annotations(
+            title = "Decide the proposal (chat view)",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn decide_proposal(
+        &self,
+        Parameters(input): Parameters<DecideInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        finish(self.decide_proposal_impl(&input).await)
+    }
+
+    #[tool(
         name = "tlaku_open_in_app",
         description = "Show a design in the open Tlaku app and bring its window to the front, so the user can look at it. With doc_id: \
 if that document is live (opened with app: true) it is already in a tab, so it only focuses the window; otherwise it saves the \
@@ -311,6 +377,55 @@ clear message if the app is not open or its live connection is off.",
 }
 
 impl TlakuServer {
+    /// La decisión del usuario desde la vista del chat. No toma la compuerta de edición (la
+    /// tiene la propuesta que espera) y va por otra conexión del puente. La copia local la
+    /// actualiza la propia llamada de `tlaku_propose_in_app` cuando recibe la decisión.
+    async fn decide_proposal_impl(&self, input: &DecideInput) -> ToolResult<CallToolResult> {
+        let link = self.with_doc(&input.doc_id, |d| Ok(d.linked.clone()))?;
+        let Some(link) = link.filter(|l| l.propose) else {
+            fail!(
+                "{} has no proposal in proposal mode: it is not linked to a Tlaku tab with propose: true.",
+                input.doc_id
+            );
+        };
+        let decision = self
+            .shared
+            .bridge
+            .decide_proposal(&link.tab_id, input.decision.as_str())
+            .await
+            .map_err(|e| match &e {
+                BridgeError::Remote { code, .. } => match code.as_str() {
+                    "no_proposal" => ToolError::new(
+                        "That tab has no open proposal: it was already decided in the Tlaku window, or it expired. Nothing was changed.",
+                    ),
+                    "busy" => ToolError::new(
+                        "A job is running from that tab, so the proposal cannot be applied now. Nothing was changed: finish or stop the job in Tlaku, then try again (or discard).",
+                    ),
+                    "conflict" => ToolError::new(
+                        "The design changed while the proposal was open, so it expired. Nothing was changed.",
+                    ),
+                    "bad_request" => ToolError::new(format!(
+                        "Tlaku rejected the decision: {}",
+                        e.message()
+                    )),
+                    _ => e.tool_error(),
+                },
+                _ => e.tool_error(),
+            })?;
+        let (name, app_revision) = match decision {
+            Decision::Applied { revision } => ("applied", Some(revision)),
+            _ => ("discarded", None),
+        };
+        reply(
+            format!("Decision sent: proposal {name}."),
+            &DecideOutput {
+                doc_id: input.doc_id.clone(),
+                decision: name.to_string(),
+                app_revision,
+            },
+        )
+    }
+
     async fn open_in_app_impl(&self, input: &OpenInAppInput) -> ToolResult<CallToolResult> {
         let bridge = &self.shared.bridge;
         match (&input.doc_id, &input.path) {

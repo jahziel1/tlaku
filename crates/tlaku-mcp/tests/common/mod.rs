@@ -60,6 +60,13 @@ pub struct Client {
     elicit: Elicit,
     /// Los `params` de cada pregunta que llegó, en orden.
     pub elicit_seen: Vec<Value>,
+    /// Respuestas que llegaron mientras se esperaba otra (peticiones en paralelo).
+    stash: Vec<Value>,
+}
+
+/// `capabilities` de un cliente con MCP Apps (extensión `io.modelcontextprotocol/ui`).
+pub fn ui_capabilities() -> Value {
+    json!({"extensions": {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}})
 }
 
 /// Cómo contesta el cliente de prueba a una pregunta al usuario.
@@ -131,6 +138,16 @@ impl Client {
     /// Como `start`, con el puente de la app en `bridge_file` (archivo de descubrimiento) y una
     /// espera por petición de `timeout_ms`.
     pub async fn start_live(allow: &[&Path], bridge_file: &Path, timeout_ms: u64) -> Self {
+        Self::start_live_with(allow, bridge_file, timeout_ms, json!({})).await
+    }
+
+    /// Como `start_live`, declarando estas `capabilities` (por ejemplo [`ui_capabilities`]).
+    pub async fn start_live_with(
+        allow: &[&Path],
+        bridge_file: &Path,
+        timeout_ms: u64,
+        capabilities: Value,
+    ) -> Self {
         let mut c = Self::connect_with(
             allow,
             BridgeOptions {
@@ -144,7 +161,7 @@ impl Client {
                 "initialize",
                 json!({
                     "protocolVersion": "2025-11-25",
-                    "capabilities": {},
+                    "capabilities": capabilities,
                     "clientInfo": {"name": "pruebas", "version": "0"}
                 }),
             )
@@ -239,6 +256,7 @@ impl Client {
             next_id: 0,
             elicit: Elicit::Silent,
             elicit_seen: Vec::new(),
+            stash: Vec::new(),
         }
     }
 
@@ -280,6 +298,43 @@ impl Client {
             if v["id"] == json!(id) {
                 return v;
             }
+        }
+    }
+
+    /// Envía una petición sin esperar la respuesta (para dos en paralelo); devuelve su id.
+    pub async fn send_request(&mut self, method: &str, params: Value) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+            .await;
+        id
+    }
+
+    /// La respuesta a una petición de [`Client::send_request`]; las de otras peticiones que
+    /// lleguen antes se guardan para después.
+    pub async fn response(&mut self, id: u64) -> Value {
+        if let Some(i) = self.stash.iter().position(|v| v["id"] == json!(id)) {
+            return self.stash.remove(i);
+        }
+        loop {
+            let mut line = String::new();
+            let n = tokio::time::timeout(
+                std::time::Duration::from_secs(60),
+                self.reader.read_line(&mut line),
+            )
+            .await
+            .expect("el servidor responde a tiempo")
+            .unwrap();
+            assert!(n > 0, "el servidor cerró la conexión");
+            let v: Value = serde_json::from_str(line.trim()).expect("cada línea es JSON");
+            if v.get("method").is_some() {
+                self.answer_server_request(&v).await;
+                continue;
+            }
+            if v["id"] == json!(id) {
+                return v;
+            }
+            self.stash.push(v);
         }
     }
 

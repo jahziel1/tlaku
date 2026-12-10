@@ -292,7 +292,7 @@ Tracing or importing an image needs its real size in mm. If the agent does not g
 ## Known limits
 
 - **File mode by default.** Without the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open), the agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku, or turn the live connection on.
-- **Planned tools that do not exist yet:** `arrange` (lay parts out on the sheet) and approving a proposal inside the chat itself (today you approve it in the Tlaku window).
+- **A planned tool that does not exist yet:** `arrange` (lay parts out on the sheet).
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
 - **`check_design` finds narrow necks down to about 0.1 mm**, and counts sharp tips (under about 50 degrees) as narrow; it needs `min_width_mm`, `material_thickness_mm` or `kerf_mm` to run. Holes and small pieces are still checked by their box. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
 - **Estimated time:** a generic profile, not your machine's, and without raster images.
@@ -351,7 +351,9 @@ If you would rather review before the agent touches your design, ask it to work 
 - While a proposal is open in that tab, the agent cannot change it any other way. If a job is running from the tab, **Apply** is disabled.
 - Nothing is ever sent to the machine: neither applying nor discarding connects it, moves it or starts jobs.
 
-If your Tlaku is older than this mode, the agent gets a clear message asking you to update the app.
+**Deciding in the chat itself.** If your AI client supports **MCP Apps** (a protocol extension that lets a server show a small view inside the conversation), the proposal also appears as a card in the chat: a preview of the proposed design and the **Apply** and **Discard** buttons. You decide wherever is handier: **the first decision wins**, and the other place catches up (the card shows "applied" or "discarded", and the Tlaku window closes). The Tlaku window **keeps working exactly as before** and is the only way in clients without MCP Apps. According to the protocol documentation, Claude (web and Claude Desktop), GitHub Copilot in VS Code, Goose, Postman and others support them today; **it has not been tested with each one**, and the list changes over time. If the card does not show up in yours, decide in the Tlaku window. The agent cannot press those buttons for you: the decision is always yours.
+
+If your Tlaku is older than this mode, the agent gets a clear message asking you to update the app. If it is older than the chat card, the card says it cannot decide and the Tlaku window still works.
 
 ---
 
