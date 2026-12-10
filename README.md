@@ -173,6 +173,17 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   only on your local network and with a key that changes every time the app opens. **There is no
   HTTPS: use it only on a trusted network.** See
   [Control from your phone](docs/manual/en/09e-control-desde-el-celular.md).
+- **Design from a tablet:** open Tlaku in a tablet or phone browser (pen or finger) to draw, edit and
+  trace camera photos while the machine stays connected to the computer. Served over **HTTPS** (with
+  its own certificate, limited to your local network) and installable as an app. Hold the pen still
+  and a stroke snaps into a clean circle, rectangle or polygon; Measure can scale the design to a
+  real size. The tablet **never controls the machine**. Off by default. See
+  [Design from a tablet](docs/manual/en/06c-disenar-desde-tablet.md).
+- **Design with AI agents (MCP):** Tlaku ships an MCP server for Claude, VS Code, Cursor and other
+  clients: the agent builds parts, traces images, checks whether a design can be cut and measures it.
+  It works on files or, if you turn it on, **live in the open design**, with **proposals you
+  approve** (in the Tlaku window or right in the chat). No tool touches the machine. See
+  [MCP server](docs/manual/en/06b-servidor-mcp.md).
 - **Tabs and live view:** several designs open as tabs in one window, and a **live view** of the
   running job (the head and what has already been engraved) in a floating window, a separate window
   or on the phone; it can be turned off.

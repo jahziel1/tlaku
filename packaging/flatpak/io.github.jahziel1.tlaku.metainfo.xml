@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.5" date="2026-12-10">
+      <description>
+        <p>Design with AI agents through the built-in MCP server (on files or live in the open design, with proposals you approve), and design from a tablet or phone over the local network with pen support, HTTPS and shape recognition.</p>
+        <p xml:lang="es">Diseña con agentes de IA mediante el servidor MCP incluido (sobre archivos o en vivo en el diseño abierto, con propuestas que tú apruebas), y diseña desde una tablet o celular por la red local con lápiz, HTTPS y reconocimiento de formas.</p>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-11-12">
       <description>
         <p>Maintenance release: security updates for the built-in updater and up-to-date drawing, SVG and interface libraries.</p>
