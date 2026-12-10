@@ -48,8 +48,8 @@ del diseño.
 
 Comandos permitidos (lista cerrada; el resto responde `forbidden`): `freehand_fit`, `geometry_op`,
 `shape_op`, `warp_objects`, `hull_outline`, `tangent_circles`, `text_outline`, `font_capabilities`,
-`list_fonts`, `generate_code`, `list_generators`, `generate_part`, `review_design` y
-`trace_image_bytes`. Sus argumentos y resultados son los de [edicion.md](edicion.md).
+`list_fonts`, `generate_code`, `list_generators`, `generate_part`, `review_design`,
+`trace_image_bytes` y `design_cut_preview`. Sus argumentos y resultados son los de [edicion.md](edicion.md).
 
 ### Idioma de los errores
 
@@ -68,6 +68,7 @@ contesta con `design_remote_reply`. Sin respuesta en 10 s: `internal`.
 |---|---|---|
 | `get_document` | `{tab_id?}` (sin él, la pestaña activa de la PC) | `{tab_id, name, revision, document, device: {id, name, bed, origin}}`. Sin ninguna ruta del disco. La pestaña queda ligada a la conexión |
 | `apply_document` | `{tab_id, base_revision, document, label?}` | `{revision}`. Una sola entrada de historial «Tablet: {label}» (es) / «From tablet: {label}» (en) |
+| `get_device` | `{}` | `{device: DeviceProfile}`: el perfil de la máquina activa de la PC **sin datos de conexión** (T2c-B) |
 
 Errores: `bad_request` (argumentos mal formados o no es la pestaña ligada), `not_found` (pestaña
 cerrada), `conflict` (`error.data.current_revision`), `job_running` (la pestaña es el origen de un
@@ -79,6 +80,26 @@ devuelve al aplicar (por id de objeto y nombre de fuente).
 
 Evento servidor a cliente: `{"event":"document","tab_id","revision"}` cuando la PC cambia la pestaña
 ligada (no cuando la cambia la propia tablet). La ventana avisa con `design_remote_document_changed`.
+
+### `get_device` y `design_cut_preview` (vista previa del corte, T2c-B)
+
+`get_device` es un mensaje del transporte (como `get_document`; `dispatch` lo rechaza como `forbidden`). La
+ventana de la PC contesta con el perfil activo y el servidor lo **limpia** antes de dárselo a la tablet
+(`edit/cut_preview.rs::scrub_device`): `connection` pasa a `serial` (fuera puerto, host, URL), y se vacían
+`macros`, `positions`, `start_gcode`, `end_gcode`, `feeder.feed_gcode`, `galvo.correction.cor_file` y
+`ruida.magic`. Lo demás (cama, velocidades, dialecto, galvo) queda: lo usa el cálculo. Una prueba
+obliga a revisar cualquier campo nuevo del perfil.
+
+`design_cut_preview`: `{ doc: Document, device: DeviceProfile, options: JobOptions }` →
+`{ preview: JobPreview, omitted_images: number }`. Es el cálculo de `compute_job` **sin máquina ni disco**:
+
+- **Punto de partida fijo:** siempre `start_from = absolute`, sin origen de usuario, sin transformación de
+  Print & Cut ni tramos; no lee el estado de la máquina (`compute_job` usa `state.head()`; aquí no hay cabezal).
+- **Sin rutas del disco:** las imágenes enlazadas se **omiten** y se cuentan en `omitted_images` (no fallan);
+  se borran las rutas de datos variables y el perfil se vuelve a limpiar con `scrub_device`.
+- **Límites:** 5 000 objetos, un peso de 1 000 000 de segmentos de curva (por copias virtuales), **un solo
+  cálculo a la vez** en toda la app (el segundo recibe un error «ya se está calculando») y 30 s de espera.
+- Errores: `bad_args`, `failed` (límite, tiempo, o el error del motor, p. ej. nada que producir o fuera de la cama).
 
 ### `trace_image_bytes`
 

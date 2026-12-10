@@ -26,6 +26,7 @@ export function createTauriApi(): LaserApi {
     saveProject: (a) => call('saveProject', a),
     loadProject: (a) => call('loadProject', a),
     computeJob: (a) => call('computeJob', a),
+    designCutPreview: (a) => call('designCutPreview', a),
     exportGcode: (a) => call('exportGcode', a),
     listDevices: () => call('listDevices'),
     saveDevice: (a) => call('saveDevice', a),

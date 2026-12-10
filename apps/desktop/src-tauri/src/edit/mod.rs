@@ -4,6 +4,7 @@ pub mod art;
 pub mod camera;
 pub mod codes;
 pub mod components;
+pub mod cut_preview;
 pub mod design;
 pub mod devices;
 pub mod files;

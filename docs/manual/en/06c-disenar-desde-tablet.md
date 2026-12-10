@@ -73,12 +73,22 @@ The photo travels to the computer **as bytes** and is vectorized in memory: **it
 | "**The computer changed the design in the meantime**". | That was a conflict: the tablet reloaded. Do your last change again. |
 | The tablet shows the page but **the pen is not pressure-sensitive**. | Without HTTPS the browser does not hand over all the pen data. It is planned for a future phase (see below). |
 
+## Viewing the cut preview (look only)
+
+1. Tap **Preview** in the **header** (top right). A screen opens with the **cut and engrave** toolpath over your machine's bed, calculated on the computer.
+2. **One finger pans, two fingers zoom** (there are also **+**, **−** and **Fit the bed** buttons). The **Toolpath progress** slider shows how far the laser would get and how much time would have passed.
+3. On the side you see the **estimated time**, the distances and times for cutting, engraving and rapid moves, the **layer order** (with a button to highlight each one in the drawing) and the engine's notes. **Show rapid moves** and **Show overscan** choose what is drawn.
+4. **Linked images are not part of the calculation** (the tablet does not have the computer's files): a notice says how many were left out. To see them, use the computer's preview. The path always starts from the absolute origin, not from wherever the head is.
+5. If the design changes while the screen is open, a notice offers **Refresh**. **Back to the design** closes it.
+
+It is **view only**: there is no button to start, frame or send. The computer gives the tablet the machine profile **without the port, network address, macros or saved positions**.
+
 ## Known limits
 
 - **No HTTPS** (see above): use it only on trusted networks. A future phase will bring our own certificate authority so you can use HTTPS, install the page as an app and view it full screen.
 - **Real tablets and pens still need testing** (iPad with Apple Pencil, Samsung tablet with S Pen, Surface): so far it was tried with a browser at tablet size. No simulator gives pressure or hover.
 - **One tab per connection** (the one active on the computer) and **one editor at a time**; several tablets editing at once is not planned for now.
-- Disk images show as a placeholder, and the tablet's bar has no cut preview, no node editing, no warp and no boolean operations (several options do come up with the long press).
+- Disk images show as a placeholder, and the tablet's bar has no node editing, no warp and no boolean operations (several options do come up with the long press).
 
 ---
 

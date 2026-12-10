@@ -120,6 +120,13 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
     loadProject: ({ path }) => lag(() => clone(projects.get(path) ?? sampleDocument())),
 
     computeJob: ({ doc, device, options: o }) => lag(() => mockComputeJob(doc, device, o)),
+    designCutPreview: ({ doc, device, options: o }) =>
+      lag(() => {
+        // Como el motor: sin imágenes enlazadas (se cuentan) y siempre con origen absoluto.
+        const images = doc.objects.filter((ob) => ob.kind.type === 'image').length;
+        const kept = { ...doc, objects: doc.objects.filter((ob) => ob.kind.type !== 'image') };
+        return { preview: mockComputeJob(kept, device, { ...o, start_from: 'absolute', user_origin: null }), omitted_images: images };
+      }),
     exportGcode: ({ doc, device, options: o }) =>
       lag(() => {
         const p = mockComputeJob(doc, device, o);

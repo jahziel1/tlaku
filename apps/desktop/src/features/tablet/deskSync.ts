@@ -54,6 +54,11 @@ export async function handleDesignRequest(req: DesignRequest): Promise<McpBridge
         lastSeen = out.revision;
         return { result: { ...out, device: deviceView(s) } };
       }
+      case 'get_device': {
+        // El perfil activo completo (el servidor le quita los datos de conexión antes de dárselo a la tablet):
+        // la tablet lo necesita para calcular la vista previa del corte. No toca nada ni cambia el estado.
+        return { result: { device: selectActiveDevice(state()) } };
+      }
       case 'tablet_apply_document': {
         const params = p as unknown as ApplyParams;
         applyingTab = params.tab_id;

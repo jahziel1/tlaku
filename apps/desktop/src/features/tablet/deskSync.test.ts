@@ -5,7 +5,7 @@ import { sampleLayers, sampleObjects } from '@/api/mock/sample';
 import type { DesignRequest, Document } from '@/api/types';
 import { buildTimeline } from '@/features/history/timeline';
 import { setLanguage, t } from '@/i18n';
-import { useStore } from '@/store';
+import { selectActiveDevice, useStore } from '@/store';
 import { emptyDocument } from '@/store/document';
 import { answerDesignRequest, handleDesignRequest, notifyIfChanged, resetDeskSync, startDeskSync } from './deskSync';
 import { restoreDiskPaths } from './diskPaths';
@@ -73,6 +73,21 @@ describe('get_document para la tablet', () => {
   it('una pestaña que no existe es not_found', async () => {
     const r = await handleDesignRequest(get({ tab_id: 'no-existe' }));
     expect(r.error?.code).toBe('not_found');
+  });
+});
+
+describe('get_device para la tablet', () => {
+  it('da el perfil activo completo (el servidor le quita la conexión) y no cambia nada', async () => {
+    const before = s().doc;
+    const rev = s().revision;
+    const r = await handleDesignRequest({ req: ++nextReq, method: 'get_device', params: {} });
+    expect(r.error).toBeUndefined();
+    const device = (r.result as { device: { id: string; bed: [number, number]; connection: unknown } }).device;
+    expect(device.id).toBe(selectActiveDevice(s()).id);
+    expect(device.bed).toHaveLength(2);
+    expect(device.connection).toBeDefined();
+    expect(s().doc).toBe(before);
+    expect(s().revision).toBe(rev);
   });
 });
 

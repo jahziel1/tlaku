@@ -316,6 +316,7 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             edit::design::tangent_circles,
             edit::trace::trace_image,
             edit::trace::trace_image_bytes,
+            edit::cut_preview::design_cut_preview,
             edit::trace::vectors_to_bitmap,
             edit::trace::save_processed_image,
             edit::imaging::preview_image,

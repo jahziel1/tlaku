@@ -91,6 +91,8 @@ red; (4) no deja nada guardado.
 | `generate_code` | QR y códigos de barras |
 | `list_generators`, `generate_part` | Generadores de piezas |
 | `review_design` | Revisar el diseño |
+| `trace_image_bytes` | Calco de una foto que llega por sus bytes |
+| `design_cut_preview` | Vista previa del corte (recorrido, orden, tiempo), sin máquina ni disco (T2c-B) |
 
 **Quedan fuera a propósito** (con su motivo; ver la nota del módulo `dispatch.rs`):
 
@@ -103,8 +105,8 @@ red; (4) no deja nada guardado.
 - `trace_image` (calco) y `preview_image`/`tonal_preview`/`vectors_to_bitmap`: reciben **rutas** del
   disco. El calco desde la tablet usa el comando nuevo **`trace_image_bytes`** (T2b-1, ya en la lista):
   recibe los bytes en base64, nunca una ruta.
-- `compute_job`, `nest_*`: guardan estado o son de la fase de trabajo; la vista previa de T2b decidirá
-  si entran.
+- `compute_job`, `nest_*`: `compute_job` lee la posición del cabezal de la máquina y acepta rutas, así que
+  **no entra**; su versión pura **`design_cut_preview`** (T2c-B, sección 8c) sí. `nest_*` siguen fuera.
 
 **Cómo se hace cumplir.** `dispatch(cmd, args)` decide por nombre exacto *antes* de mirar los
 argumentos; lo que no está en `ALLOWED` devuelve `forbidden` sin ejecutar nada. El cliente repite la
@@ -243,6 +245,46 @@ Código en `features/tablet/` (`TabletEditor.tsx` monta todo; pruebas `TabletUi.
   pulsación larga); el estado «Cargando…» y los errores de emparejamiento siguen en `TabletApp`; los
   checkbox/radio de los paneles flotantes del lienzo (propiedades de forma) se agrandan a 44 px por CSS
   pero no se rediseñaron; sin probar con lápiz ni tablet reales.
+
+## 8c. Vista previa del corte en la tablet (T2c-B, hecho)
+
+Botón **Vista previa** en la **cabecera** de `TabletEditor.tsx` (la barra inferior es del agente A). Abre
+`PreviewSheet.tsx`, una pantalla completa que **solo mira**: no tiene botón de iniciar, enmarcar ni enviar
+(prueba en `PreviewSheet.test.tsx`).
+
+- **Perfil de la máquina:** la tablet no carga dispositivos. Mensaje nuevo del transporte `get_device`
+  (`docsync.rs`, `SYNC_CMDS`; no es comando y `dispatch` lo rechaza): la ventana de la PC contesta con
+  `selectActiveDevice` y **el servidor** lo limpia con `scrub_device` (conexión a `serial`, sin macros,
+  posiciones, G-code de inicio/fin, G-code del alimentador, `.cor` del galvo ni byte de Ruida). Pruebas: la
+  del servidor (`get_device_never_lets_connection_data_out`), la de WebSocket (`get_device_gives_the_profile…`)
+  y `every_device_field_has_been_reviewed_for_leaks`, que falla si el perfil gana un campo sin revisarlo.
+- **Cálculo:** comando puro `design_cut_preview(doc, device, options)` en `edit/cut_preview.rs`, en la lista
+  blanca (nombre sin «job»: la prueba de nombres prohíbe esa palabra). Llama a `engine::compute_job` con
+  cabezal `None` y `start_from = absolute`; ignora lo que la tablet pida de origen, transformación y tramos.
+  Las **imágenes** se omiten y se cuentan (`omitted_images`); la tablet avisa (las imágenes llegan sin
+  `source_path` y, aunque llegaran con uno, no se leen). Límites: 5 000 objetos, peso de 1 000 000 de
+  segmentos (por copias virtuales), un cálculo a la vez (`Semaphore` global; el permiso vive en el hilo
+  aunque quien lo pidió se rinda) y 30 s. Los errores del motor salen en el idioma de la PC (como los demás
+  cálculos en otros hilos).
+- **Interfaz:** `previewRun.ts` (`get_device` + `designCutPreview`), `PreviewCanvas.tsx` (reutiliza
+  `drawPreviewModel`, `getModel` y `BlockCache` de `features/preview/`; un dedo desplaza, dos dedos hacen
+  zoom con `previewGesture.ts`, y hay botones +, −, encuadrar y rueda), `PreviewSheet.tsx` (reutiliza `Stats`,
+  `LayerList` y `Notes` de `Results.tsx`: tiempo estimado, orden de capas, notas y avisos; deslizador de
+  avance; aviso de imágenes omitidas; aviso y «Actualizar» si el diseño cambió). Estilos en
+  `previewSheet.css` (todo control mide ≥ 44 px; se midió en la prueba real). `api.ts`: `designCutPreview`.
+- **Prueba real** (app con `HOME`/`XDG_*` falsos, identificador propio por `TAURI_CONFIG` para no chocar con
+  otras apps de prueba, la interfaz embebida con `npm run build:tauri` y la tablet en el navegador del panel
+  a 768×1024): diseño de ejemplo con corte, relleno y una imagen enlazada, perfil de la PC con IP y macros
+  inventadas. La vista previa salió con 8:26, 3 capas y «Imágenes enlazadas que no se incluyeron: 1»; con
+  WebSocket crudo, `get_device` no devolvió IP ni macros, `design_cut_preview` con la ruta `/etc/passwd` en
+  la imagen la omitió, y `compute_job`, `connect`, `connect_machine`, `start_job`, `frame_job`, `jog`,
+  `export_gcode`, `job_link_warning`, `tonal_preview`, `list_devices`, `save_device`, `list_ports`,
+  `load_preferences` e `import_file` respondieron `forbidden`. Un pellizco sintético con dos punteros
+  cambió el dibujo. La prueba real encontró que el lienzo fijaba el ancho de la hoja (el resumen quedaba
+  recortado): ahora el lienzo va fuera del flujo.
+- **Limitaciones:** sin imágenes en el recorrido (ni por tonos); los textos con variables salen con su
+  plantilla sin resolver (la resolución usa CSV del disco); sin lápiz ni dedos reales; sin reproducción
+  animada (solo el deslizador).
 
 ## 9. Riesgos y lo que queda para T3
 
