@@ -12,7 +12,7 @@ import { englishFiles, findPage, indexPages, INDEX_FILE, manualPages, NEWS_FILE,
 import { systemInfo } from './clipboard';
 import { donationLinks, PROJECT_LINKS } from './links';
 
-const HELP_IDS = ['help.manual', 'help.shortcuts', 'help.news', 'help.jobLog', 'help.checkUpdates', 'help.report', 'help.shareMachine', 'help.shareMaterial', 'help.mcp', 'help.donate', 'help.about'];
+const HELP_IDS = ['help.manual', 'help.shortcuts', 'help.news', 'help.jobLog', 'help.checkUpdates', 'help.report', 'help.shareMachine', 'help.shareMaterial', 'help.mcp', 'help.tablet', 'help.donate', 'help.about'];
 
 describe('menú Ayuda', () => {
   it('todos los comandos de Ayuda existen y el menú los muestra en orden', () => {
@@ -37,6 +37,7 @@ describe('diálogos de ayuda', () => {
       'help.news': 'news',
       'help.jobLog': 'jobLog',
       'help.mcp': 'mcp',
+      'help.tablet': 'tablet',
       'help.report': 'report',
       'help.shareMachine': 'shareMachine',
       'help.shareMaterial': 'shareMaterial',

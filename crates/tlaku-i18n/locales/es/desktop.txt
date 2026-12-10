@@ -387,6 +387,19 @@ desktop.remote.action_interrupted = La acción se interrumpió.
 desktop.remote.bad_request = Petición mal formada.
 desktop.remote.too_many_streams = Demasiadas conexiones abiertas.
 desktop.remote.browser = Navegador
+
+# design_remote (diseñar desde una tablet por la red local)
+desktop.design_remote.forbidden = El comando «{cmd}» no está disponible desde la tablet: solo se permite el cálculo de edición. La máquina y los archivos se manejan desde la computadora.
+desktop.design_remote.bad_args = Argumentos no válidos para «{cmd}»: {err}
+desktop.design_remote.missing_code = Falta el código de emparejamiento.
+desktop.design_remote.bad_code = El código no es válido, ya se usó o caducó. Pide uno nuevo en la computadora.
+desktop.design_remote.unauthorized = Esta tablet no está emparejada. Escanea el código QR de nuevo.
+desktop.design_remote.busy = Otra tablet está editando ahora ({who}). Espera a que termine o desconéctala desde la computadora.
+desktop.design_remote.text_only = El canal solo acepta mensajes de texto en formato JSON.
+desktop.design_remote.bad_json = El mensaje no es un JSON válido.
+desktop.design_remote.bad_id = Cada mensaje necesita un «id» numérico o de texto.
+desktop.design_remote.missing_cmd = Falta el campo «cmd».
+desktop.design_remote.too_many = Hay demasiados comandos en curso; espera a que terminen.
 desktop.lhymicro.profile_changed = El perfil de la máquina cambió (placa, cama, origen o velocidad máxima) desde que te conectaste. Desconecta y vuelve a conectar para aplicarlo.
 # --- fin resto de src-tauri ---
 

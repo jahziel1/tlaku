@@ -1,0 +1,557 @@
+//! Despachador con **lista blanca** de los comandos que puede llamar una tablet de diseño.
+//!
+//! Un cliente de diseño solo puede pedir **cálculo puro de edición**: entra geometría o texto, sale
+//! geometría o texto. Nada de máquina, de archivos del disco, de preferencias, del actualizador ni
+//! de la automatización. La lista es cerrada ([`ALLOWED`]) y se decide por nombre exacto: lo que no
+//! está se rechaza con `forbidden` **aquí, en el servidor**; no basta con ocultar botones.
+//!
+//! Cada comando permitido llama a **la misma función** que el comando de Tauri del mismo nombre
+//! (`edit::*`), así que la tablet y la ventana de la PC no pueden divergir. Los argumentos llegan
+//! con las mismas claves que recibiría `invoke`.
+//!
+//! # Criterios para entrar en la lista
+//!
+//! 1. No recibe una ruta ni lee o escribe el disco (`trace_image` recibe una ruta: queda fuera hasta
+//!    que haya una variante que reciba los bytes, ver `docs/diseno-tablet-t2.md`).
+//! 2. No toca estado global de la app: preferencias, biblioteca de materiales, idioma del motor.
+//! 3. No habla con la máquina ni con la red.
+//! 4. Devuelve lo que calcula; no deja nada guardado.
+//!
+//! Agregar un comando exige editar [`ALLOWED`], su brazo en [`dispatch`] y la lista fija de la
+//! prueba `the_list_is_exactly_this`: tres sitios a propósito.
+
+use crate::edit;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::future::Future;
+use tlaku_core::Rgb;
+use tlaku_doc::{BezPath, DesignObject, Document, TextObject};
+use tlaku_i18n::tr;
+
+/// Comandos de Tauri que puede llamar un cliente de diseño. Cerrada: ver la nota del módulo.
+pub const ALLOWED: &[&str] = &[
+    "freehand_fit",
+    "geometry_op",
+    "shape_op",
+    "warp_objects",
+    "hull_outline",
+    "tangent_circles",
+    "text_outline",
+    "font_capabilities",
+    "list_fonts",
+    "generate_code",
+    "list_generators",
+    "generate_part",
+    "review_design",
+];
+
+/// ¿Puede un cliente de diseño llamar a este comando?
+pub fn is_allowed(cmd: &str) -> bool {
+    ALLOWED.contains(&cmd)
+}
+
+/// Error de un comando, tal como viaja por el WebSocket.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CmdError {
+    /// `forbidden` (fuera de la lista), `bad_args` (los argumentos no encajan) o `failed` (el
+    /// comando falló; `message` es su texto, ya en el idioma de la app).
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl CmdError {
+    pub fn forbidden(cmd: &str) -> Self {
+        Self {
+            code: "forbidden",
+            message: tr!(
+                "desktop.design_remote.forbidden",
+                cmd = cmd.chars().take(64).collect::<String>()
+            ),
+        }
+    }
+
+    fn bad_args(cmd: &str, e: &serde_json::Error) -> Self {
+        Self {
+            code: "bad_args",
+            message: tr!("desktop.design_remote.bad_args", cmd = cmd, err = e),
+        }
+    }
+
+    fn failed(message: String) -> Self {
+        Self {
+            code: "failed",
+            message,
+        }
+    }
+}
+
+/// Ejecuta `f` con los argumentos ya leídos y devuelve el resultado como JSON.
+async fn call<A, R, F, Fut>(cmd: &str, args: Value, f: F) -> Result<Value, CmdError>
+where
+    A: DeserializeOwned,
+    R: Serialize,
+    F: FnOnce(A) -> Fut,
+    Fut: Future<Output = Result<R, String>>,
+{
+    // Un comando sin argumentos puede llegar sin `args` (o con `null`): equivale a `{}`.
+    let args = if args.is_null() {
+        Value::Object(Default::default())
+    } else {
+        args
+    };
+    let parsed: A = serde_json::from_value(args).map_err(|e| CmdError::bad_args(cmd, &e))?;
+    let out = f(parsed).await.map_err(CmdError::failed)?;
+    serde_json::to_value(out).map_err(|e| CmdError::failed(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Argumentos (mismas claves que el `invoke` de cada comando)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct FreehandArgs {
+    points: Vec<[f64; 2]>,
+    #[serde(default)]
+    neighbors: Vec<DesignObject>,
+    options: edit::freehand::FreehandFitOptions,
+}
+
+#[derive(Deserialize)]
+struct GeometryArgs {
+    op: edit::geometry::GeometryOp,
+    objects: Vec<DesignObject>,
+    distance: Option<f64>,
+    join: Option<edit::geometry::JoinStyle>,
+    tolerance: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct ShapeArgs {
+    op: edit::shape_ops::ShapeOp,
+    objects: Vec<DesignObject>,
+    params: Option<edit::shape_ops::ShapeParams>,
+}
+
+#[derive(Deserialize)]
+struct WarpArgs {
+    objects: Vec<DesignObject>,
+    bounds: [[f64; 2]; 2],
+    envelope: edit::design::EnvelopeArg,
+    tolerance: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct HullArgs {
+    objects: Vec<DesignObject>,
+    max_edge: Option<f64>,
+    layer: Option<Rgb>,
+}
+
+#[derive(Deserialize)]
+struct TangentArgs {
+    objects: Vec<DesignObject>,
+    radius: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct TextOutlineArgs {
+    text: TextObject,
+    path: Option<BezPath>,
+}
+
+#[derive(Deserialize)]
+struct CapabilitiesArgs {
+    text: TextObject,
+}
+
+#[derive(Deserialize)]
+struct CodeArgs {
+    spec: tlaku_codes::CodeSpec,
+}
+
+#[derive(Deserialize)]
+struct PartArgs {
+    generator: String,
+    params: Value,
+    max_width_mm: Option<f64>,
+    gap_mm: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct ReviewArgs {
+    doc: Document,
+    bed: [f64; 2],
+    options: Option<edit::review::ReviewOptions>,
+}
+
+#[derive(Deserialize)]
+struct NoArgs {}
+
+// ---------------------------------------------------------------------------
+// Despacho
+// ---------------------------------------------------------------------------
+
+/// Ejecuta `cmd` si está en la lista blanca; si no, `forbidden` sin tocar los argumentos.
+pub async fn dispatch(cmd: &str, args: Value) -> Result<Value, CmdError> {
+    if !is_allowed(cmd) {
+        return Err(CmdError::forbidden(cmd));
+    }
+    match cmd {
+        "freehand_fit" => {
+            call(cmd, args, |a: FreehandArgs| {
+                edit::freehand::freehand_fit(a.points, a.neighbors, a.options)
+            })
+            .await
+        }
+        "geometry_op" => {
+            call(cmd, args, |a: GeometryArgs| {
+                edit::geometry::geometry_op(a.op, a.objects, a.distance, a.join, a.tolerance)
+            })
+            .await
+        }
+        "shape_op" => {
+            call(cmd, args, |a: ShapeArgs| {
+                edit::shape_ops::shape_op(a.op, a.objects, a.params)
+            })
+            .await
+        }
+        "warp_objects" => {
+            call(cmd, args, |a: WarpArgs| {
+                edit::design::warp_objects(a.objects, a.bounds, a.envelope, a.tolerance)
+            })
+            .await
+        }
+        "hull_outline" => {
+            call(cmd, args, |a: HullArgs| {
+                edit::design::hull_outline(a.objects, a.max_edge, a.layer)
+            })
+            .await
+        }
+        "tangent_circles" => {
+            call(cmd, args, |a: TangentArgs| {
+                edit::design::tangent_circles(a.objects, a.radius)
+            })
+            .await
+        }
+        "text_outline" => {
+            call(cmd, args, |a: TextOutlineArgs| {
+                edit::text::text_outline(a.text, a.path)
+            })
+            .await
+        }
+        "font_capabilities" => {
+            call(cmd, args, |a: CapabilitiesArgs| {
+                edit::text::font_capabilities(a.text)
+            })
+            .await
+        }
+        "list_fonts" => call(cmd, args, |_: NoArgs| edit::text::list_fonts()).await,
+        "generate_code" => call(cmd, args, |a: CodeArgs| edit::codes::generate_code(a.spec)).await,
+        "list_generators" => {
+            call(cmd, args, |_: NoArgs| async {
+                Ok::<_, String>(edit::parts::list_generators())
+            })
+            .await
+        }
+        "generate_part" => {
+            call(cmd, args, |a: PartArgs| async move {
+                edit::parts::generate_part(a.generator, a.params, a.max_width_mm, a.gap_mm)
+            })
+            .await
+        }
+        "review_design" => {
+            call(cmd, args, |a: ReviewArgs| {
+                edit::review::review_design(a.doc, a.bed, a.options)
+            })
+            .await
+        }
+        // Inalcanzable mientras `ALLOWED` y este `match` estén de acuerdo; la prueba
+        // `every_allowed_command_has_an_arm` lo vigila.
+        _ => Err(CmdError::forbidden(cmd)),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Nombres de los comandos registrados en `generate_handler!` (el último segmento de cada
+    /// ruta). Se leen del código fuente, así un comando nuevo entra solo a la prueba.
+    pub(crate) fn registered_commands() -> Vec<String> {
+        let lib = include_str!("../lib.rs");
+        let start = lib
+            .find("generate_handler![")
+            .expect("lib.rs debe registrar los comandos");
+        let body = &lib[start + "generate_handler![".len()..];
+        let end = body.find("])").expect("generate_handler! cierra con ])");
+        body[..end]
+            .lines()
+            .map(|l| l.split("//").next().unwrap_or("").trim())
+            .filter(|l| !l.is_empty())
+            .flat_map(|l| l.split(','))
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && !n.starts_with("#["))
+            .map(|n| n.rsplit("::").next().unwrap_or(n).to_string())
+            .collect()
+    }
+
+    fn block_on<T>(f: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    #[test]
+    fn the_registry_is_read_correctly() {
+        let all = registered_commands();
+        assert!(
+            all.len() > 150,
+            "se esperaban muchos comandos: {}",
+            all.len()
+        );
+        for known in ["connect", "start_job", "freehand_fit", "save_preferences"] {
+            assert!(all.iter().any(|n| n == known), "falta {known}");
+        }
+    }
+
+    #[test]
+    fn the_list_is_exactly_this() {
+        // Lista fija a propósito: ampliarla exige cambiar esto y que lo vea la revisión.
+        assert_eq!(
+            ALLOWED,
+            [
+                "freehand_fit",
+                "geometry_op",
+                "shape_op",
+                "warp_objects",
+                "hull_outline",
+                "tangent_circles",
+                "text_outline",
+                "font_capabilities",
+                "list_fonts",
+                "generate_code",
+                "list_generators",
+                "generate_part",
+                "review_design",
+            ]
+        );
+    }
+
+    #[test]
+    fn only_registered_commands_are_allowed() {
+        let all = registered_commands();
+        for name in ALLOWED {
+            assert!(
+                all.iter().any(|n| n == name),
+                "{name} está en la lista blanca pero no es un comando registrado"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registered_command_outside_the_list_is_rejected() {
+        let all = registered_commands();
+        let mut rejected = 0;
+        for name in &all {
+            if ALLOWED.contains(&name.as_str()) {
+                assert!(is_allowed(name));
+                continue;
+            }
+            assert!(!is_allowed(name), "{name} no debía pasar");
+            let err = block_on(dispatch(name, json!({}))).expect_err(name);
+            assert_eq!(err.code, "forbidden", "{name}");
+            assert!(err.message.contains(name.as_str()), "{}", err.message);
+            rejected += 1;
+        }
+        assert_eq!(rejected, all.len() - ALLOWED.len());
+    }
+
+    #[test]
+    fn machine_files_and_global_commands_are_never_allowed() {
+        // Una lista de lo más delicado, por si alguien afloja `ALLOWED` sin darse cuenta.
+        let never = [
+            // máquina
+            "connect",
+            "disconnect",
+            "machine_command",
+            "machine_realtime",
+            "jog",
+            "jog_to",
+            "jog_axis",
+            "jog_axis_to",
+            "start_job",
+            "pause_job",
+            "resume_job",
+            "cancel_job",
+            "frame_job",
+            "frame_hull",
+            "fire_test",
+            "set_override",
+            "probe_touch",
+            "probe_port",
+            "list_ports",
+            "simulate_fault",
+            "continue_job",
+            "continue_frame",
+            "galvo_red_run",
+            "galvo_red_light",
+            "galvo_frame",
+            "ruida_file_run",
+            "ruida_settings_apply",
+            "lhy_home",
+            "rotary_test",
+            "material_test",
+            // calcular y exportar trabajos / escribir archivos
+            "compute_job",
+            "export_gcode",
+            "export_design_file",
+            "print_design",
+            "save_project",
+            "load_project",
+            "import_file",
+            "import_file_with",
+            "trace_image",
+            "save_processed_image",
+            "vectors_to_bitmap",
+            "import_shx_fonts",
+            "read_csv",
+            "probe_images",
+            "read_lbdev",
+            "art_import_svg",
+            "paths_exist",
+            // preferencias, respaldos, versiones, historial y plantillas
+            "load_preferences",
+            "save_preferences",
+            "import_preferences",
+            "export_preferences",
+            "import_user_bundle",
+            "export_user_bundle",
+            "backup_run",
+            "backup_config_set",
+            "autosave_write",
+            "autosave_read",
+            "versions_read",
+            "versions_delete",
+            "versions_clear",
+            "job_history_load",
+            "job_history_clear",
+            "save_template",
+            "load_template",
+            "save_material_library",
+            "set_engine_locale",
+            // control remoto, automatización y ventanas
+            "remote_configure",
+            "remote_regenerate",
+            "remote_kick",
+            "remote_start_result",
+            "automation_configure",
+            "new_window",
+            "live_window_open",
+            "mcp_launch_info",
+            "design_remote_configure",
+            "design_remote_status",
+            "design_remote_new_code",
+            "design_remote_kick",
+            // actualizador y cámara (red y dispositivos)
+            "fetch_camera_frame",
+            "save_camera_setup",
+            "community_catalog_refresh",
+        ];
+        for name in never {
+            assert!(
+                !is_allowed(name),
+                "{name} jamás debe estar en la lista blanca"
+            );
+        }
+        // Y ninguna entrada de la lista menciona máquina, archivos ni ajustes globales.
+        for name in ALLOWED {
+            for bad in [
+                "machine",
+                "job",
+                "jog",
+                "connect",
+                "port",
+                "save",
+                "load",
+                "import",
+                "export",
+                "read_",
+                "write",
+                "pref",
+                "autosave",
+                "backup",
+                "version",
+                "remote",
+                "update",
+                "automation",
+                "camera",
+                "ruida",
+                "galvo",
+                "lhy",
+                "file",
+                "path",
+                "locale",
+            ] {
+                assert!(!name.contains(bad), "{name} huele a «{bad}»");
+            }
+        }
+    }
+
+    #[test]
+    fn near_misses_and_case_tricks_are_rejected() {
+        for name in [
+            "",
+            " ",
+            "Freehand_Fit",
+            "freehand_fit ",
+            " freehand_fit",
+            "freehand_fit\0",
+            "geometry_op/../connect",
+            "invoke",
+            "plugin:dialog|open",
+            "get_document",
+            "ping",
+        ] {
+            let err = block_on(dispatch(name, json!({}))).unwrap_err();
+            assert_eq!(err.code, "forbidden", "{name:?}");
+        }
+    }
+
+    #[test]
+    fn every_allowed_command_has_an_arm() {
+        // Con `{}` ningún comando puede ser «forbidden»: o corre o se queja de sus argumentos.
+        for name in ALLOWED {
+            match block_on(dispatch(name, json!({}))) {
+                Ok(_) => {}
+                Err(e) => assert_eq!(e.code, "bad_args", "{name}: {e:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn allowed_commands_run_the_real_function() {
+        let out = block_on(dispatch("list_generators", Value::Null)).unwrap();
+        assert!(out.as_array().is_some_and(|a| !a.is_empty()));
+        let out = block_on(dispatch(
+            "freehand_fit",
+            json!({
+                "points": [[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]],
+                "options": { "tolerance": 0.1 }
+            }),
+        ))
+        .unwrap();
+        assert!(out.get("path").is_some(), "{out}");
+        let out = block_on(dispatch(
+            "generate_part",
+            json!({ "generator": "no_existe", "params": {} }),
+        ))
+        .unwrap_err();
+        assert_eq!(out.code, "failed");
+        let out = block_on(dispatch("generate_code", json!({ "spec": 7 }))).unwrap_err();
+        assert_eq!(out.code, "bad_args");
+    }
+}

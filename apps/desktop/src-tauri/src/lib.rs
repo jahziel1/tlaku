@@ -13,6 +13,7 @@ mod autosave;
 mod backup;
 mod commands;
 mod community_catalog;
+mod design_remote;
 mod edit;
 mod engine;
 pub mod hwtest;
@@ -164,6 +165,7 @@ fn build_app(context: tauri::Context) -> tauri::App {
         .manage(AppState::default())
         .manage(automation::AutomationState::default())
         .manage(remote::RemoteState::default())
+        .manage(design_remote::DesignRemoteState::default())
         .manage(live_window::LiveWindowState::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
@@ -191,6 +193,10 @@ fn build_app(context: tauri::Context) -> tauri::App {
             remote::remote_set_live,
             remote::remote_camera_frame,
             remote::remote_start_result,
+            design_remote::design_remote_status,
+            design_remote::design_remote_configure,
+            design_remote::design_remote_new_code,
+            design_remote::design_remote_kick,
             commands::connect,
             commands::disconnect,
             commands::machine_command,

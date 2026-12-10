@@ -57,7 +57,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # `axum` sirve la página y la API (solo HTTP/1.1, con SSE para los eventos en vivo); `tokio` es el
 # motor asíncrono que Tauri ya trae; `getrandom` da la clave aleatoria; `if-addrs` lista las IP de
 # la red local para elegir en cuál escuchar.
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+# `ws` (WebSocket, MIT) es para `src/design_remote/`: el transporte de la tablet de diseño.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
@@ -70,3 +71,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 # Abrir en el navegador los formularios de GitHub (MIT o Apache-2.0); alcance limitado en capabilities.
 tauri-plugin-opener = "2"
+
+[dev-dependencies]
+# Cliente WebSocket (MIT) para probar `src/design_remote/`; ya es una dependencia de tlaku-grbl.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
