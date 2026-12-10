@@ -4,6 +4,7 @@
 
 mod common;
 
+use common::fake_bridge::{FakeBridge, tab};
 use common::{Client, TempDir};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -148,7 +149,9 @@ async fn no_tool_controls_a_machine() {
 #[tokio::test]
 async fn every_reply_matches_its_output_schema() {
     let dir = TempDir::new("schema");
-    let mut c = Client::start(&[dir.path()]).await;
+    // Con un servidor falso del puente de la app, para recorrer también el modo en vivo.
+    let bridge = FakeBridge::start("schema", vec![tab("t1", "Pestaña")]).await;
+    let mut c = Client::start_live(&[dir.path()], &bridge.discovery, 5_000).await;
     let schemas: HashMap<String, Value> = c
         .list_tools()
         .await
@@ -289,6 +292,34 @@ async fn every_reply_matches_its_output_schema() {
     let r = c.call("tlaku_undo", json!({"doc_id": doc})).await;
     check("tlaku_undo", &r);
 
+    // Modo en vivo: estado de la app, un documento vinculado (con su `linked`) y abrir en la app.
+    let r = c.call("tlaku_app_status", json!({})).await;
+    check("tlaku_app_status", &r);
+    assert_eq!(r.structured()["live"], true);
+    let r = c.call("tlaku_open_document", json!({"app": true})).await;
+    check("tlaku_open_document", &r);
+    let live_doc = r.structured()["doc_id"].as_str().unwrap().to_string();
+    let r = c.call("tlaku_doc_info", json!({"doc_id": live_doc})).await;
+    check("tlaku_doc_info", &r);
+    assert_eq!(r.structured()["linked"]["tab_id"], "t1");
+    let r = c
+        .call(
+            "tlaku_apply_ops",
+            json!({"doc_id": live_doc, "ops": [
+                {"op": "add_shape", "id": "vivo", "shape": "circle", "d_mm": 10}
+            ]}),
+        )
+        .await;
+    check("tlaku_apply_ops", &r);
+    let r = c
+        .call("tlaku_open_in_app", json!({"doc_id": live_doc}))
+        .await;
+    check("tlaku_open_in_app", &r);
+    let r = c
+        .call("tlaku_open_in_app", json!({"path": "proyecto.tlaku"}))
+        .await;
+    check("tlaku_open_in_app", &r);
+
     let mut missing: Vec<&String> = schemas.keys().filter(|n| !covered.contains(n)).collect();
     missing.sort();
     assert!(
@@ -319,6 +350,9 @@ async fn server_instructions_describe_the_workflow_with_real_tools() {
         "tlaku_trace_image",
         "tlaku_check_design",
         "tlaku_render_view",
+        "tlaku_app_status",
+        "tlaku_open_in_app",
+        "app: true",
         "--allow-dir",
     ] {
         assert!(
