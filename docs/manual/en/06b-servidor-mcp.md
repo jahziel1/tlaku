@@ -135,7 +135,7 @@ By default the agent works in **file mode**: on in-memory copies and files in it
 
 ## The tools
 
-The agent sees these 19 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
+The agent sees these 22 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
 
 | Group | Tool | What it does |
 |---|---|---|

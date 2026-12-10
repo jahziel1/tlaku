@@ -135,7 +135,7 @@ Por omisión el agente trabaja en **modo archivo**: sobre copias en memoria y ar
 
 ## Las herramientas
 
-El agente ve estas 19 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
+El agente ve estas 22 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
 
 | Grupo | Herramienta | Qué hace |
 |---|---|---|
