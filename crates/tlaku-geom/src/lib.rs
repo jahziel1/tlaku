@@ -79,3 +79,16 @@ pub use freehand::{ANGLE_SNAP_DEG, FreehandOptions, FreehandResult, fit_freehand
 
 #[cfg(test)]
 mod tests_freehand;
+
+// Reconocer formas: del trazo a mano a recta, círculo, elipse, rectángulo o polígono.
+mod recognize;
+mod recognize_fit;
+
+pub use recognize::{
+    CIRCLE_RATIO, CLOSE_FRACTION, COMPLEXITY_GAIN, DEFAULT_MAX_REL_ERROR, MAX_POLYGON_VERTICES,
+    MIN_DIAGONAL_MM, MIN_POINTS, RECT_SNAP_DEG, RecognizeOptions, RecognizedShape, ShapeKind,
+    recognize_shape,
+};
+
+#[cfg(test)]
+mod tests_recognize;

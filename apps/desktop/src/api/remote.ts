@@ -25,6 +25,7 @@ export const REMOTE_PROTOCOL = 1;
 /** Comandos de Tauri que una tablet puede llamar. Debe coincidir con `ALLOWED` de `dispatch.rs`. */
 export const REMOTE_COMMANDS: readonly string[] = [
   'freehand_fit',
+  'recognize_shape',
   'geometry_op',
   'shape_op',
   'warp_objects',

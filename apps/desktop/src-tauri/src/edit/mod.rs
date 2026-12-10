@@ -15,6 +15,7 @@ pub mod materials;
 pub mod nest;
 pub mod parts;
 pub mod printcut;
+pub mod recognize;
 pub mod remnants;
 pub mod review;
 pub mod shape_ops;

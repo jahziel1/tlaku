@@ -94,8 +94,8 @@ Cliente a servidor: `{"id": n, "cmd": "<comando>", "args": {…}}`. Servidor a c
 `__TLAKU_BUILD__` de la interfaz), `unauthorized` (cierre 4401), `busy` (cierre 4409) y `closed`. Tabla completa en la sección 3
 del diseño.
 
-Comandos permitidos (lista cerrada; el resto responde `forbidden`): `freehand_fit`, `geometry_op`,
-`shape_op`, `warp_objects`, `hull_outline`, `tangent_circles`, `text_outline`, `font_capabilities`,
+Comandos permitidos (lista cerrada; el resto responde `forbidden`): `freehand_fit`, `recognize_shape`,
+`geometry_op`, `shape_op`, `warp_objects`, `hull_outline`, `tangent_circles`, `text_outline`, `font_capabilities`,
 `list_fonts`, `generate_code`, `list_generators`, `generate_part`, `review_design`,
 `trace_image_bytes` y `design_cut_preview`. Sus argumentos y resultados son los de [edicion.md](edicion.md).
 

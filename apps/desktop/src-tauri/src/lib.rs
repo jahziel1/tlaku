@@ -317,6 +317,7 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             edit::design::warp_objects,
             edit::design::hull_outline,
             edit::freehand::freehand_fit,
+            edit::recognize::recognize_shape,
             edit::design::tangent_circles,
             edit::trace::trace_image,
             edit::trace::trace_image_bytes,

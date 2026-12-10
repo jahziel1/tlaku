@@ -1,4 +1,4 @@
-import { Boxes, Camera, Ellipsis, Layers, QrCode, Redo2, Shapes, Undo2 } from 'lucide-react';
+import { Boxes, Camera, Ellipsis, Layers, QrCode, Redo2, Settings, Shapes, Undo2 } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useCommand } from '@/commands/useCommand';
@@ -9,6 +9,8 @@ import type { ToolId } from '@/store/selection';
 import { CodeSheet } from './CodeSheet';
 import { LayersSheet } from './LayersSheet';
 import { PartsSheet } from './PartsSheet';
+import { SettingsSheet } from './SettingsSheet';
+import { useTabletSettings } from './tabletSettings';
 
 /** Herramientas básicas de la barra inferior: lo que se hace con el lápiz o el dedo sobre el lienzo. */
 export const MAIN_TOOLS = ['select', 'freehand', 'text', 'pan'] as const satisfies readonly ToolId[];
@@ -40,18 +42,20 @@ function ToolButton({ tool, onPicked }: { tool: ToolId; onPicked?: () => void })
   );
 }
 
-type MoreSheet = 'layers' | 'parts' | 'code';
+type MoreSheet = 'layers' | 'parts' | 'code' | 'settings';
 
-/** Las hojas del botón «Más»: capas, piezas de los generadores y códigos QR. */
+/** Las hojas del botón «Más»: capas, piezas de los generadores, códigos QR y ajustes. */
 const MORE_SHEETS: { id: MoreSheet; Icon: typeof Layers }[] = [
   { id: 'layers', Icon: Layers },
   { id: 'parts', Icon: Boxes },
   { id: 'code', Icon: QrCode },
+  { id: 'settings', Icon: Settings },
 ];
 
 function SheetFor({ which, onClose }: { which: MoreSheet; onClose: () => void }) {
   if (which === 'layers') return <LayersSheet onClose={onClose} />;
   if (which === 'parts') return <PartsSheet onClose={onClose} />;
+  if (which === 'settings') return <SettingsSheet onClose={onClose} />;
   return <CodeSheet onClose={onClose} />;
 }
 
@@ -80,11 +84,12 @@ export function TabletToolbar({ canUndo, canRedo, onUndo, onRedo, onTrace }: Tab
   const [moreOpen, setMoreOpen] = useState(false);
   const [sheet, setSheet] = useState<MoreSheet | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const leftHanded = useTabletSettings((s) => s.leftHanded);
   const tool = useStore((s) => s.activeTool);
   const shapeActive = (SHAPE_TOOLS as readonly string[]).includes(tool);
   const ShapeIcon = (shapeActive ? COMMAND_ICONS[`tool.${tool}`] : null) ?? Shapes;
   return (
-    <nav ref={navRef} className="tablet-bar" aria-label={t('tablet.bar.label')}>
+    <nav ref={navRef} className={leftHanded ? 'tablet-bar tablet-bar--left' : 'tablet-bar'} aria-label={t('tablet.bar.label')}>
       <div className="tablet-bar__group" role="group" aria-label={t('tablet.bar.history')}>
         <button type="button" className="tablet-btn" aria-label={t('tablet.editor.undo')} disabled={!canUndo} onClick={onUndo}>
           <Undo2 size={22} aria-hidden="true" />
@@ -148,6 +153,7 @@ export function TabletToolbar({ canUndo, canRedo, onUndo, onRedo, onTrace }: Tab
         </button>
         {moreOpen && (
           <div className="tablet-bar__pop tablet-bar__pop--end" role="group" aria-label={t('tablet.bar.moreGroup')}>
+            <ToolButton tool="measure" onPicked={() => setMoreOpen(false)} />
             {MORE_SHEETS.map(({ id, Icon }) => (
               <button
                 key={id}

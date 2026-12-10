@@ -3,11 +3,12 @@ import { useStore } from '@/store';
 import { type FreehandSettings, useFreehandTool } from './freehandTool';
 import './tool-bars.css';
 
-const OPTIONS: readonly (keyof FreehandSettings)[] = ['autoClose', 'joinNear', 'snapAngles', 'fingerDraws'];
+const OPTIONS: readonly (keyof FreehandSettings)[] = ['autoClose', 'joinNear', 'snapAngles', 'fingerDraws', 'recognizeShapes'];
 
 /**
  * Opciones de la herramienta Dibujo a mano: cerrar el trazo si termina cerca del inicio, unirlo a
- * extremos cercanos, enderezar a 0/45/90° y dejar que el dedo también dibuje. Cada una es un botón
+ * extremos cercanos, enderezar a 0/45/90°, dejar que el dedo también dibuje y reconocer la forma al
+ * sostener el lápiz quieto. Cada una es un botón
  * de dos estados (`aria-pressed`); los botones miden al menos 44 px de alto en pantallas táctiles.
  */
 export function FreehandBar() {

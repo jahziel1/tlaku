@@ -629,3 +629,59 @@ html.tablet-ui body {
   flex-direction: column;
   gap: var(--s-4);
 }
+
+/* T4-B: hoja de ajustes, barra para zurdos y «Escalar a…» con el dedo. */
+.tablet-sheet--settings {
+  bottom: var(--s-4);
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.tablet-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.tablet-switch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+.tablet-switch__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 48px;
+}
+.tablet-switch__box {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+}
+.tablet-switch__label {
+  font-size: 15px;
+}
+.tablet-switch > .tablet-sheet__text {
+  margin-left: calc(28px + var(--s-4));
+}
+/* Zurdos: deshacer y rehacer pasan al otro extremo; el menú «Más» se abre hacia el lado contrario. */
+.tablet-bar--left {
+  flex-direction: row-reverse;
+}
+.tablet-bar--left .tablet-bar__pop--end {
+  left: 0;
+  right: auto;
+}
+/* El panel de medida en la tablet: «Escalar a…» es un botón grande y el campo, un teclado numérico. */
+.tablet-editor .measure-readout__scale,
+.tablet-editor .measure-readout__scale-form .btn {
+  min-height: 48px;
+  padding: 0 var(--s-6);
+}
+.tablet-editor .measure-readout__scale-input {
+  min-height: 48px;
+  font-size: 18px;
+}
+.tablet-editor .measure-readout {
+  max-width: min(94%, 520px);
+}

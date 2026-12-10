@@ -198,6 +198,26 @@
   text-align: right;
   color: var(--text);
 }
+/* «Escalar a…»: los botones sí reciben toques aunque el resto del panel no. */
+.measure-readout__actions {
+  grid-column: 1 / -1;
+  margin-top: var(--s-3);
+  pointer-events: auto;
+}
+.measure-readout__scale-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+}
+.measure-readout__scale-input {
+  width: 7em;
+}
+.measure-readout__scale-error {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
 .measure-readout__title {
   grid-column: 1 / -1;
   margin: 0 0 var(--s-2);
