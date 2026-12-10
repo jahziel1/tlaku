@@ -252,6 +252,14 @@ async fn every_reply_matches_its_output_schema() {
     check("tlaku_import_image", &r);
     let r = c
         .call(
+            "tlaku_inspect_image",
+            json!({"path": "c.png", "thumbnail": true}),
+        )
+        .await;
+    check("tlaku_inspect_image", &r);
+    assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
+    let r = c
+        .call(
             "tlaku_trace_image",
             json!({"doc_id": doc, "path": "c.png", "width_mm": 20, "at": [230, 100], "layer": "Corte"}),
         )
@@ -265,6 +273,14 @@ async fn every_reply_matches_its_output_schema() {
         )
         .await;
     check("tlaku_check_design", &r);
+    let r = c
+        .call(
+            "tlaku_compare_with_reference",
+            json!({"doc_id": doc, "path": "c.png", "diff_image": true}),
+        )
+        .await;
+    check("tlaku_compare_with_reference", &r);
+    assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
     let r = c
         .call(
             "tlaku_measure",
@@ -372,6 +388,8 @@ async fn server_instructions_describe_the_workflow_with_real_tools() {
         "millimeters",
         "tlaku_trace_image",
         "tlaku_check_design",
+        "tlaku_inspect_image",
+        "tlaku_compare_with_reference",
         "tlaku_render_view",
         "tlaku_app_status",
         "tlaku_open_in_app",

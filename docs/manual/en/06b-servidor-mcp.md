@@ -152,7 +152,9 @@ The agent sees these 19 tools (all prefixed `tlaku_`). Those that return data gi
 | | `list_fonts` | The fonts available to `add_text`. |
 | Image | `trace_image` | Traces a bitmap into vectors at a real size in mm, as a single undo step (see below). |
 | | `import_image` | Places an image as a raster object to engrave, with its size and position. |
+| | `inspect_image` | What is this image and how to use it: threshold, colors, silhouette / line art / photo (see below). |
 | Quality | `check_design` | Can it be cut? (see below). |
+| | `compare_with_reference` | IoU and differences by region against the reference image (see below). |
 | | `measure` | Boxes, areas, perimeters, distances and estimated time. |
 | Live | `app_status`, `open_in_app` | Only with the app open and the live connection on: see [The live agent](#the-live-agent-working-on-the-open-tab). `open_document` also takes `app: true`. |
 
@@ -171,10 +173,18 @@ It reads the document (changes nothing) and returns a report with `ok` (true whe
 - **Islands**: a piece inside a hole (the center of an "O") that falls out when cut.
 - **Outside the bed** (with the size the agent gave when opening the document).
 - **Pieces and holes smaller than the material allows**, if the agent passes `material_thickness_mm` (pieces at least 1x the thickness, holes at least 1.5x) and `kerf_mm` (the cut removes material: pieces come out smaller and holes bigger).
+- **Narrow necks and thin strips**, measured on the real shape and not on its box (`narrow_neck`): the part of a piece narrower than `min_width_mm` (by default the material thickness, or twice the kerf if only the kerf is given), with where it is. A bone shape with a thin neck is reported; a wide rectangle is not.
 - **Tiny segments** and contours that **cross themselves**.
 - **Layers with output switched off** that hold objects.
 
 It is not the same as the app's [Check design](07b-revisar-diseno.md): the thresholds differ (for example, here an open contour counts as closable by `close` when the gap is 0.1 mm or less, or up to 10 mm if the agent asks for it). Use it as a first pass and leave the app's check for the end.
+
+### `inspect_image` and `compare_with_reference`: from image to part, with numbers
+
+Two tools close the loop of turning an image into a part (the agent does not have to judge only by eye):
+
+- **`inspect_image`** looks at an image (an allowed file, or an image object of the document) and changes nothing. It returns its size in pixels, a brightness histogram, the **suggested threshold** (Otsu) and whether to invert it, the approximate number of colors, whether it has transparency, and a **guess of what it is** with the reason: *silhouette* (solid shape: trace it to cut), *line art* (thin strokes: trace it to engrave), *photo* (engrave it as a raster, do not trace it), *mixed* or *blank*. A 256 px thumbnail comes only if the agent asks for it. If the real size is unknown it says so: the agent should ask you for it.
+- **`compare_with_reference`** draws the design (or some ids) and the reference image binarized on the same grid and returns the **IoU** (1 = identical), the mm2 of design that sticks out and of reference that is missing, and a **3x3 or 4x4 breakdown** that says in which region they differ. It aligns by the box of the shape (default), by the placement of an image object, or into a box the agent gives. With `diff_image` (or `save_to`, in an allowed folder) it also draws a picture: red where the design sticks out, blue where it is missing. The agent iterates: it fixes the worst region and compares again. As a rule of thumb, above 0.9 is a close match.
 
 ### `measure`: sizes and time
 
@@ -203,7 +213,7 @@ The numbers in the example are illustrative; what matters is the order: **inspec
 - **File mode by default.** Without the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open), the agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku, or turn the live connection on.
 - **Planned tools that do not exist yet:** `inspect_image` (histogram and suggested threshold), `compare_with_reference` (compare the design with the reference image), `arrange` (lay parts out on the sheet) and a proposal you approve inside the chat. There are no predefined prompts or workflow shortcuts either.
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
-- **`check_design` does not measure the true width of a piece:** it uses each contour's bounding box, so it misses thin diagonal strips and narrow necks. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
+- **`check_design` finds narrow necks down to about 0.1 mm**, and counts sharp tips (under about 50 degrees) as narrow; it needs `min_width_mm`, `material_thickness_mm` or `kerf_mm` to run. Holes and small pieces are still checked by their box. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
 - **Estimated time:** a generic profile, not your machine's, and without raster images.
 - **Caps:** 200 operations per batch, 20,000 objects per document, 32 open documents, 50 undo steps per document, SVG text up to 4 MB and files up to 64 MB.
 - **Pictures** returned by the server (previews and traces) reach the client, and how it shows them is up to it; some clients fold them or do not paint them. Each one is also saved as a PNG in a temporary folder (the path is in the reply).

@@ -29,7 +29,7 @@ use tlaku_trace::{TraceMode, TraceSettings};
 /// Formatos que lee el calcador.
 const TRACE_EXTS: &[&str] = &["png", "jpg", "jpeg", "bmp"];
 /// Formatos que acepta el importador de imágenes raster.
-const IMPORT_EXTS: &[&str] = &[
+pub(super) const IMPORT_EXTS: &[&str] = &[
     "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "gif", "tga",
 ];
 /// Formas (objetos) que un calco puede crear de una vez.
@@ -203,35 +203,50 @@ impl TlakuServer {
         path: Option<&str>,
         object_id: Option<&str>,
     ) -> ToolResult<(Vec<u8>, String)> {
+        self.image_source(Some(d), path, object_id, TRACE_EXTS)
+    }
+
+    /// Como `trace_source`, con los formatos que se pidan y sin documento si solo se da una ruta
+    /// (`tlaku_inspect_image` no necesita abrir ninguno).
+    pub(super) fn image_source(
+        &self,
+        d: Option<&OpenDoc>,
+        path: Option<&str>,
+        object_id: Option<&str>,
+        exts: &[&str],
+    ) -> ToolResult<(Vec<u8>, String)> {
         let raw = match (path, object_id) {
             (Some(p), None) => p.to_string(),
-            (None, Some(id)) => match d.doc.object(id) {
-                Some(o) => match &o.kind {
-                    ObjectKind::Image(img) => img.source_path.clone(),
-                    _ => fail!(
-                        "Object '{id}' is not an image. Give an image object id, or a path to an image file."
-                    ),
-                },
-                None => fail!("No object with id '{id}'. Use tlaku_list_objects to see the ids."),
-            },
+            (None, Some(id)) => {
+                let Some(d) = d else {
+                    fail!("object_id needs doc_id: the id belongs to an open document.");
+                };
+                match d.doc.object(id) {
+                    Some(o) => match &o.kind {
+                        ObjectKind::Image(img) => img.source_path.clone(),
+                        _ => fail!(
+                            "Object '{id}' is not an image. Give an image object id, or a path to an image file."
+                        ),
+                    },
+                    None => {
+                        fail!("No object with id '{id}'. Use tlaku_list_objects to see the ids.")
+                    }
+                }
+            }
             _ => fail!("Give exactly one of path (an image file) or object_id (an image object)."),
         };
-        let file = self
-            .shared
-            .allowed
-            .resolve_read(&raw, TRACE_EXTS)
-            .map_err(|e| {
-                if object_id.is_some() {
-                    ToolError::new(format!(
-                        "The image file of object '{}' cannot be read: {} \
+        let file = self.shared.allowed.resolve_read(&raw, exts).map_err(|e| {
+            if object_id.is_some() {
+                ToolError::new(format!(
+                    "The image file of object '{}' cannot be read: {} \
                      Copy the image into an allowed folder and pass it with path.",
-                        object_id.unwrap_or_default(),
-                        e.message()
-                    ))
-                } else {
-                    e
-                }
-            })?;
+                    object_id.unwrap_or_default(),
+                    e.message()
+                ))
+            } else {
+                e
+            }
+        })?;
         let bytes =
             std::fs::read(&file).map_err(|e| ToolError::new(format!("{}: {e}", file.display())))?;
         let name = file
@@ -249,10 +264,10 @@ impl TlakuServer {
 undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the \
 document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place \
 it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and \
-region_px to trace only part of the image. Best for organic shapes and logos; rebuild geometric parts (circles, \
+region_px to trace only part of the image. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, \
 rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours \
 and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with \
-tlaku_check_design.",
+tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
         input_schema = schema_of::<TraceInput>(),
         output_schema = schema_of::<TraceOutput>(),
         annotations(

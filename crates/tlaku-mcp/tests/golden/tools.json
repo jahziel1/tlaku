@@ -951,7 +951,7 @@
       "readOnlyHint": true,
       "title": "Check that the design can be cut"
     },
-    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), tiny segments, and contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean. Minimum width uses bounding boxes, not the true narrowest part; see `limitations` in the reply.",
+    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), narrow necks and thin strips measured on the real shape (narrow_neck; the limit is min_width_mm, by default the material thickness) with where they are, tiny segments, and contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean; the step after building or tracing a part, before tlaku_render_view and tlaku_compare_with_reference. See `limitations` in the reply for what it did not check.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -971,6 +971,10 @@
         },
         "material_thickness_mm": {
           "description": "Thickness of the material in mm. With it, pieces narrower than 1x the thickness and holes\nnarrower than 1.5x are reported.",
+          "type": "number"
+        },
+        "min_width_mm": {
+          "description": "Narrowest any part of a cut piece may be, in mm (necks, thin strips, the wall between a hole\nand the edge). Measured on the real shape, not the bounding box. Default: the material\nthickness, or twice the kerf if only the kerf is given; without any of the three the check\ndoes not run.",
           "type": "number"
         }
       },
@@ -998,7 +1002,7 @@
           "items": {
             "properties": {
               "code": {
-                "description": "Stable code: `open_contour`, `duplicate`, `shared_edge`, `island`, `outside_bed`, `too_small`,\n`tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.",
+                "description": "Stable code: `open_contour`, `duplicate`, `shared_edge`, `island`, `outside_bed`, `too_small`,\n`narrow_neck`, `tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.",
                 "type": "string"
               },
               "fix": {
@@ -1136,6 +1140,313 @@
         "issues",
         "issues_truncated",
         "limitations"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Compare the design with a reference image"
+    },
+    "description": "How close is the design to the reference image? Draws the design (all visible vector and text objects, or the ids you give; cut layers are filled with holes respected, engrave layers filled) and the reference image binarized (threshold and invert as tlaku_inspect_image suggests, or yours) on one grid, aligned by the box of the shape (default), by the placement of an image object, or into a reference_box_mm you give. Returns the IoU (1 = identical, 0 = disjoint) with a verdict, the area of design that sticks out (extra_mm2) and of reference that is missing (missing_mm2), and a 3x3 or 4x4 breakdown by region saying where it differs, in mm. diff_image: true (or save_to) also draws a difference picture (red: extra, blue: missing). Reads only: nothing in the document changes. Use it after tlaku_render_view and iterate with the numbers: fix the worst cell, check again. Open contours are ignored; close them first (tlaku_check_design).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "description": "How to place the reference over the design: `bbox` (default) or `placement`. Ignored when\nreference_box_mm is given.",
+          "oneOf": [
+            {
+              "const": "bbox",
+              "description": "Scale the reference (keeping its proportions) so the box of its ink fits the box of the\ndesign, centered (default).",
+              "type": "string"
+            },
+            {
+              "const": "placement",
+              "description": "Use the position, size and rotation of the image object in the document (needs object_id).",
+              "type": "string"
+            }
+          ]
+        },
+        "diff_image": {
+          "description": "Also draw a difference image (red: the design has what the reference lacks; blue: the\nreference has what the design lacks; dark gray: both) and return it. Default false.",
+          "type": "boolean"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "grid": {
+          "description": "Split the compared area into a grid of 3 x 3 (default) or 4 x 4 cells.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ids": {
+          "description": "Compare only these object or group ids. Default: every visible vector or text object.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "invert": {
+          "description": "Treat the light pixels as the shape (dark background). Default: as suggested by\ntlaku_inspect_image.",
+          "type": "boolean"
+        },
+        "layers": {
+          "description": "Which layers count as the design. Default `all`.",
+          "oneOf": [
+            {
+              "const": "cut",
+              "description": "Cut layers only.",
+              "type": "string"
+            },
+            {
+              "const": "engrave",
+              "description": "Engrave (fill) layers only.",
+              "type": "string"
+            },
+            {
+              "const": "all",
+              "description": "Both (default).",
+              "type": "string"
+            }
+          ]
+        },
+        "max_px": {
+          "description": "Longest side of the comparison grid in pixels (64 up to the server's maximum; default 640).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "object_id": {
+          "description": "Id of an image object of the document to use as the reference. Give this or path.",
+          "type": "string"
+        },
+        "overwrite": {
+          "description": "Replace save_to if it exists. Default false.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Reference image file inside an allowed folder. Give this or object_id.",
+          "type": "string"
+        },
+        "reference_box_mm": {
+          "description": "Place the whole reference image in this box `[x, y, width, height]` mm (bottom-left corner\nand size) instead of aligning by boxes. Use it to test a given placement or to measure a\nshift.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "save_to": {
+          "description": "Save the difference PNG to this path inside an allowed folder (implies diff_image).",
+          "type": "string"
+        },
+        "threshold": {
+          "description": "Brightness threshold 0 to 1: darker pixels are the shape. Default: the suggested one of\ntlaku_inspect_image.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_compare_with_reference",
+    "outputSchema": {
+      "properties": {
+        "alignment": {
+          "properties": {
+            "design_box_mm": {
+              "description": "Box of the design, same format.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "mm_per_reference_px": {
+              "description": "Size in mm of one pixel of the reference.",
+              "type": "number"
+            },
+            "mode": {
+              "description": "`bbox`, `placement` or `box`.",
+              "type": "string"
+            },
+            "reference_box_mm": {
+              "description": "Where the shape of the reference ended up, `[x_min, y_min, x_max, y_max]` in mm.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            }
+          },
+          "required": [
+            "mode",
+            "reference_box_mm",
+            "design_box_mm",
+            "mm_per_reference_px"
+          ],
+          "type": "object"
+        },
+        "cells": {
+          "description": "Cells of the N x N split of the compared area, row by row from the top-left.",
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "col": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "design_mm2": {
+                "description": "Design material in this cell, mm2, and reference material.",
+                "type": "number"
+              },
+              "extra_mm2": {
+                "description": "Design material the reference does not have here, mm2.",
+                "type": "number"
+              },
+              "iou": {
+                "description": "Overlap of the two in this cell; absent when both are empty here.",
+                "type": "number"
+              },
+              "missing_mm2": {
+                "description": "Reference material the design does not cover here, mm2.",
+                "type": "number"
+              },
+              "position": {
+                "description": "For example `top-left`.",
+                "type": "string"
+              },
+              "reference_mm2": {
+                "type": "number"
+              },
+              "row": {
+                "description": "Row from the top (0 = top) and column from the left (0 = left).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "verdict": {
+                "description": "`ok`, `extra material`, `missing material` or `shifted or reshaped`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "col",
+              "position",
+              "bbox_mm",
+              "design_mm2",
+              "reference_mm2",
+              "extra_mm2",
+              "missing_mm2",
+              "verdict"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "design_mm2": {
+          "type": "number"
+        },
+        "diff_png_path": {
+          "description": "Where the difference PNG was saved, when drawn.",
+          "type": "string"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "extra_mm2": {
+          "description": "Design material outside the reference.",
+          "type": "number"
+        },
+        "grid_px": {
+          "description": "Size of the comparison grid in pixels and its resolution.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "intersection_mm2": {
+          "type": "number"
+        },
+        "invert": {
+          "type": "boolean"
+        },
+        "iou": {
+          "description": "Intersection over union of the design and the reference, 0 to 1 (1 = identical).",
+          "type": "number"
+        },
+        "missing_mm2": {
+          "description": "Reference material outside the design.",
+          "type": "number"
+        },
+        "px_per_mm": {
+          "type": "number"
+        },
+        "reference_mm2": {
+          "type": "number"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threshold": {
+          "description": "Threshold and inversion used to binarize the reference.",
+          "type": "number"
+        },
+        "verdict": {
+          "description": "`excellent` (0.95+), `good` (0.85+), `fair` (0.7+) or `poor`.",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "worst": {
+          "description": "The three worst cells, as sentences.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "iou",
+        "verdict",
+        "design_mm2",
+        "reference_mm2",
+        "intersection_mm2",
+        "extra_mm2",
+        "missing_mm2",
+        "alignment",
+        "threshold",
+        "invert",
+        "grid_px",
+        "px_per_mm",
+        "cells",
+        "worst",
+        "warnings"
       ],
       "type": "object"
     }
@@ -1893,6 +2204,206 @@
         "size_mm",
         "bbox_mm",
         "image_px",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Inspect an image"
+    },
+    "description": "Look at an image before using it (changes nothing): size in pixels, a brightness histogram (8 bins), the suggested threshold (Otsu) and whether to invert it, approximate number of colors, transparency, and a guess of what it is: silhouette (solid shape, trace it to cut), line_art (thin strokes, trace it to engrave), photo (engrave as a raster, do not trace), mixed or blank, with the reason in numbers and the next step. Source: an image file in an allowed folder (path) or an image object of a document (doc_id + object_id). A 256 px thumbnail comes only with thumbnail: true. Step 1 of turning an image into a part: if the user gave no real size in mm, ask for it before tracing. Then rebuild geometric parts with primitives, trace the organic parts (tlaku_trace_image with the suggested settings), run tlaku_check_design and compare with tlaku_compare_with_reference.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "description": "Document that holds object_id. Not needed with path.",
+          "type": "string"
+        },
+        "object_id": {
+          "description": "Id of an image object in the document doc_id (its file must be inside an allowed folder).\nGive this or path.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Image file inside an allowed folder (png, jpg, jpeg, bmp, webp, tif, tiff, gif, tga). Give\nthis or object_id.",
+          "type": "string"
+        },
+        "thumbnail": {
+          "description": "Also save a small thumbnail (256 px) and return it as an image. Default false: the numbers\nare usually enough.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tlaku_inspect_image",
+    "outputSchema": {
+      "properties": {
+        "approx_colors": {
+          "description": "Rough number of distinct colors (4 bits per channel, groups above 0.1% of the visible pixels).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "classification": {
+          "properties": {
+            "confidence": {
+              "description": "`high`, `medium` or `low`.",
+              "type": "string"
+            },
+            "kind": {
+              "description": "`silhouette` (solid shape: trace it to cut), `line_art` (thin strokes: trace it to engrave),\n`photo` (continuous tones: engrave as a raster, do not trace), `mixed` or `blank`.",
+              "type": "string"
+            },
+            "next_step": {
+              "description": "What to do next with the tools of this server.",
+              "type": "string"
+            },
+            "reason": {
+              "description": "Why, in numbers.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "confidence",
+            "reason",
+            "next_step"
+          ],
+          "type": "object"
+        },
+        "dominant_colors": {
+          "items": {
+            "properties": {
+              "color": {
+                "type": "string"
+              },
+              "share": {
+                "description": "Share of the visible pixels, 0 to 1.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "color",
+              "share"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "dpi": {
+          "description": "Pixels per inch at the object size (for an engraving, 254 to 340 is plenty).",
+          "type": "number"
+        },
+        "has_alpha": {
+          "type": "boolean"
+        },
+        "height_px": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "histogram": {
+          "description": "Share of pixels in each eighth of brightness, from dark (index 0) to light (index 7).",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "ink_fraction": {
+          "description": "Share of the picture that is ink with the suggested threshold and inversion, 0 to 1.",
+          "type": "number"
+        },
+        "mean_brightness": {
+          "type": "number"
+        },
+        "midtone_fraction": {
+          "description": "Share of pixels that are mid-tones (brightness 0.15 to 0.85).",
+          "type": "number"
+        },
+        "object_size_mm": {
+          "description": "Size of the image object in the document, mm. Absent when the image came from a path: ask\nthe user for the real size.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "shapes": {
+          "description": "Separate ink shapes (specks excluded) at that threshold.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "description": "File name of the image.",
+          "type": "string"
+        },
+        "stroke_ratio": {
+          "description": "Typical ink thickness as a share of the long side, 0 to 1.",
+          "type": "number"
+        },
+        "suggested_trace": {
+          "properties": {
+            "invert": {
+              "description": "Pass it as invert: true when the background is dark and the shape is the light part.",
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "Pass it as threshold to tlaku_trace_image (darker pixels are ink).",
+              "type": "number"
+            }
+          },
+          "required": [
+            "threshold",
+            "invert"
+          ],
+          "type": "object"
+        },
+        "thumbnail_png_path": {
+          "description": "Where the thumbnail PNG was saved, when requested.",
+          "type": "string"
+        },
+        "transparent_fraction": {
+          "description": "Share of the pixels that are transparent, 0 to 1.",
+          "type": "number"
+        },
+        "two_tone_score": {
+          "description": "How cleanly the pixels split into two tone groups, 0 to 1 (1 = pure black and white).",
+          "type": "number"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "width_px": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "source",
+        "width_px",
+        "height_px",
+        "has_alpha",
+        "transparent_fraction",
+        "histogram",
+        "mean_brightness",
+        "midtone_fraction",
+        "two_tone_score",
+        "approx_colors",
+        "dominant_colors",
+        "ink_fraction",
+        "shapes",
+        "stroke_ratio",
+        "suggested_trace",
+        "classification",
         "warnings"
       ],
       "type": "object"
@@ -2827,7 +3338,7 @@
       "readOnlyHint": false,
       "title": "Render a view"
     },
-    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result.",
+    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3208,7 +3719,7 @@
       "readOnlyHint": false,
       "title": "Trace an image into vector shapes"
     },
-    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design.",
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

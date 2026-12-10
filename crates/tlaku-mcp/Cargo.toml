@@ -29,6 +29,7 @@ tlaku-geom = { version = "0.1.0", path = "../tlaku-geom" }
 tlaku-i18n = { version = "0.1.0", path = "../tlaku-i18n" }
 tlaku-parts = { version = "0.1.0", path = "../tlaku-parts" }
 tlaku-pipeline = { version = "0.1.0", path = "../tlaku-pipeline" }
+tlaku-raster = { version = "0.1.0", path = "../tlaku-raster" }
 tlaku-text = { version = "0.1.0", path = "../tlaku-text" }
 tlaku-trace = { version = "0.1.0", path = "../tlaku-trace" }
 
