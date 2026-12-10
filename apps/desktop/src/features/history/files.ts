@@ -102,6 +102,24 @@ export async function openRecent(path: string): Promise<boolean> {
 }
 
 /**
+ * Abre un archivo que llegó de fuera (un agente de IA, doble clic, un segundo Tlaku) sin diálogos y en una
+ * pestaña: un `.tlaku` se abre como proyecto (si ya está abierto, se activa su pestaña); un diseño importable
+ * va a una pestaña nueva (o a la activa si está vacía). Devuelve `false` si no se pudo (el motivo sale en un aviso).
+ */
+export async function openPathInTab(path: string): Promise<boolean> {
+  if (/\.tlaku$/i.test(path)) return loadInto(path, false);
+  if (!isImportable(path)) {
+    state().notify('error', t('history.notice.unsupported', { file: baseName(path) }));
+    return false;
+  }
+  // Una pestaña propia para lo importado, salvo que la activa esté vacía; si no entra nada, no queda una pestaña vacía de más.
+  const created = isPristine(state()) ? null : state().newTab();
+  const n = await importPaths([path]);
+  if (n === 0 && created) state().removeTab(created);
+  return n > 0;
+}
+
+/**
  * Guarda la pestaña activa en su ruta, o pregunta una si no tiene o se pidió «Guardar como». `true` si quedó guardado.
  * La pestaña se identifica al empezar: si el usuario cambia de pestaña mientras se elige el archivo o se escribe,
  * el guardado sigue siendo el de la pestaña que lo pidió.

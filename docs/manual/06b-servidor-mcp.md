@@ -4,7 +4,7 @@ Tlaku incluye un **servidor MCP**: un programa pequeño que deja a un agente de 
 
 > **Qué es y qué no es.** Es un servidor que tú conectas a **tu propio** cliente de IA. Tlaku no trae un asistente de IA dentro de la app y no se conecta por su cuenta a ningún servicio de IA. Lo que el agente lee de tu diseño (medidas, imágenes de vista previa) lo recibe el modelo del cliente que elegiste, así que tiene las mismas reglas de privacidad que ese cliente.
 
-> **Estado:** primera versión (modo archivo). El agente trabaja sobre **copias en memoria** de los documentos y guarda en las carpetas que tú autorices; **todavía no edita en vivo el proyecto que tienes abierto en la app**. Lo que falta está en [Límites conocidos](#límites-conocidos).
+> **Estado:** primera versión (modo archivo). El agente trabaja sobre **copias en memoria** de los documentos y guarda en las carpetas que tú autorices; **para que edite en vivo el proyecto que tienes abierto en la app, enciende la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto)** (apagada de fábrica). Lo que falta está en [Límites conocidos](#límites-conocidos).
 
 ## Seguridad: lo que el servidor nunca hace
 
@@ -110,6 +110,29 @@ Las herramientas MCP solo las usa el chat de Copilot en modo **Agent**.
 
 Antigravity (el editor de Google) acepta servidores MCP por stdio, pero **no pudimos comprobar el formato exacto ni la ruta de su archivo de configuración**. Lo esperable es el mismo bloque `mcpServers` de Claude Desktop y Cursor, y que se edite desde el panel del agente (**Manage MCP Servers**, y ahí **View raw config**). Si la pantalla que ves pide otra forma, usa la de tu versión con estos mismos datos: `command` = la ruta al programa de Tlaku, `args` = `mcp`, `--allow-dir`, tu carpeta. Si lo pruebas, cuéntanos qué formato pidió.
 
+## Conexión en vivo: que el agente trabaje en el diseño que tienes abierto
+
+Por omisión el agente trabaja en **modo archivo**: sobre copias en memoria y archivos de su carpeta. Con la **conexión en vivo** puede además **ver y editar el diseño que tienes abierto en la ventana de Tlaku**, sin pasar por archivos sueltos.
+
+**Cómo encenderla.** Ayuda > **Conectar un agente de IA (MCP)…** y marca **Dejar que un agente de IA edite el diseño que tengo abierto**. Está apagada de fábrica; mientras esté apagada, Tlaku no abre ninguna conexión local. Un paquete de preferencias (`.tlakuprefs`) ajeno nunca la enciende. Al apagarla, el agente pierde la conexión al instante.
+
+**Qué puede hacer el agente.**
+
+- Ver las pestañas abiertas y leer el diseño de cualquiera de ellas.
+- **Reemplazar el diseño de una pestaña** con una versión nueva. Cada lote de cambios aparece en el historial como **un solo paso** («Agente: …») y Tlaku te avisa con un mensaje discreto.
+- Abrir un archivo (`.tlaku` o un diseño importable) en una pestaña nueva, con el flujo normal de la app y sin diálogos.
+- Traer la ventana de Tlaku al frente.
+
+**Qué no puede hacer, nunca.** Conectar, mover ni enviar nada a la máquina, ni iniciar, pausar o detener trabajos, ni tocar tus preferencias: esas operaciones **no existen** en la conexión en vivo y el servidor las rechaza aunque el agente las pidiera. Tampoco cambia la pestaña desde la que corre un trabajo en curso: si lo intenta, recibe un error y el diseño no se toca.
+
+**Deshacer.** Si algo no te gusta, **Deshacer** (Cmd/Ctrl+Z) quita el lote completo del agente de una vez, y **Rehacer** lo vuelve a poner. En el panel Historial se ven con la etiqueta «Agente: …».
+
+**Si tú cambias algo mientras el agente trabaja.** Cada pestaña lleva un contador de cambios. Si editas, deshaces o abres otro documento mientras el agente prepara su propuesta, su cambio se rechaza como **conflicto** en vez de pisar el tuyo: el agente vuelve a leer el diseño y rehace su propuesta.
+
+**Límites de la conexión en vivo.** Un solo agente a la vez, solo desde este mismo equipo (la conexión es un socket local, no la red) y solo con la ventana principal (las ventanas extra no la tienen). Tlaku debe estar abierto. Si ya hay otra copia de Tlaku usando la conexión, esta no arranca y el diálogo lo dice. Lo que el agente ve del diseño se lo envías, de hecho, al modelo del cliente que elegiste: aplica la misma regla de privacidad de arriba.
+
+**Abrir archivos `.tlaku` con Tlaku.** Desde esta versión, hacer doble clic en un `.tlaku` (o «Abrir con» Tlaku) lo abre en una pestaña nueva de la ventana que ya tienes abierta, en lugar de abrir una segunda copia de la app.
+
 ## Las herramientas
 
 El agente ve estas 17 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
@@ -176,7 +199,7 @@ Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspecc
 
 ## Límites conocidos
 
-- **Solo modo archivo.** El agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku.
+- **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
 - **Faltan herramientas previstas:** `inspect_image` (histograma y umbral sugerido), `compare_with_reference` (comparar el diseño con la imagen de referencia), `arrange` (acomodar en la hoja) y la propuesta que apruebas dentro del chat. Tampoco hay prompts ni atajos de flujo predefinidos.
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
 - **`check_design` no mide el ancho real de las piezas:** usa la caja de cada contorno, así que no detecta tiras diagonales delgadas ni cuellos angostos. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.

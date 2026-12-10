@@ -226,6 +226,28 @@ export interface McpLaunchInfo {
   note: 'flatpak_folders' | 'dev_build' | null;
 }
 
+/** Estado del puente del MCP en vivo (`mcp_bridge_configure`, `src-tauri/src/mcp_bridge/`). */
+export interface McpBridgeStatus {
+  running: boolean;
+  /** Por qué no pudo arrancar (otra instancia lo tiene abierto, sin carpeta de datos...). */
+  error: string | null;
+}
+
+/** Petición del cliente MCP que el puente reenvía a la ventana (evento `mcp://request`). */
+export interface McpBridgeRequest {
+  /** Número que se devuelve en `mcpBridgeReply`. */
+  req: number;
+  method: 'status' | 'get_document' | 'apply_document' | 'open_path';
+  /** Parámetros ya validados por el puente (ver `docs/app-api/mcp-puente.md`). */
+  params: Record<string, unknown>;
+}
+
+/** Respuesta de la interfaz a una `McpBridgeRequest`: un resultado o un error del protocolo. */
+export interface McpBridgeReply {
+  result?: unknown;
+  error?: { code: string; message: string; data?: unknown };
+}
+
 /** Resultado de un toque de sonda (M48). Las posiciones son donde quedó el cabezal al tocar. */
 export interface ProbeTouch {
   /** El pin de la sonda cambió dentro del recorrido; `false` = no tocó nada. */
@@ -449,6 +471,10 @@ export interface EventMap {
   'remote://start': { id: number; client: string };
   /** Se pausó, reanudó o detuvo el trabajo desde un celular. */
   'remote://action': { action: 'pause' | 'resume' | 'stop'; client: string };
+  /** Un cliente MCP conectado en vivo pide algo a la ventana principal; se contesta con `mcpBridgeReply`. */
+  'mcp://request': McpBridgeRequest;
+  /** Se pidió abrir archivos desde fuera (doble clic, «Abrir con», o un segundo Tlaku): las rutas por abrir. */
+  'app://open-files': { paths: string[] };
   /** macOS: se eligió «Settings…» (Cmd+,) en el menú de la app. Llega solo a la ventana con el foco. */
   'menu://preferences': null;
   /** Ventana aparte de la vista en vivo: la ruta del trabajo (texto JSON, ver `features/live/wire.ts`). Llega solo a la ventana `live`. */

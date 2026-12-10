@@ -62,6 +62,9 @@ tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 if-addrs = "0.15"
+# Puente local con el servidor MCP (`src/mcp_bridge/`): socket Unix / tubería con nombre de Windows
+# (0BSD o Apache-2.0). Sin la función `tokio`: el puente usa hilos y es sincrónico.
+interprocess = "2"
 
 # Actualizaciones automáticas (ver docs/publicar.md). Sin `pubkey` ni endpoints en tauri.conf.json el
 # actualizador no se registra y la interfaz avisa que no está configurado. Ambos son MIT o Apache-2.0.
@@ -70,3 +73,6 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 # Abrir en el navegador los formularios de GitHub (MIT o Apache-2.0); alcance limitado en capabilities.
 tauri-plugin-opener = "2"
+# Una sola instancia de la app: abrir un archivo `.tlaku` con Tlaku ya abierto lo abre en esa ventana
+# (Apache-2.0 o MIT). Se registra en `run()`, no en las pruebas de humo.
+tauri-plugin-single-instance = "2"

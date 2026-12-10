@@ -7,6 +7,13 @@ import { restoreSession, startSessionSaving } from './session';
 
 /** Evita repetir el arranque si React monta dos veces en desarrollo. */
 let started = false;
+/** Termina cuando acabó el arranque de las pestañas (sesión anterior reabierta, o nada que reabrir). */
+let startup: Promise<void> = Promise.resolve();
+
+/** Espera a que el arranque de las pestañas termine: lo que se abre «desde fuera» al lanzar la app va después de la sesión. */
+export function whenTabsReady(): Promise<void> {
+  return startup;
+}
 
 /** ¿Es la ventana principal? Solo ella guarda y restaura la sesión de pestañas. */
 export async function isMainWindow(): Promise<boolean> {
@@ -44,13 +51,13 @@ export function TabsHost() {
     if (!started) {
       started = true;
       // El arranque no depende de que el componente siga montado (en desarrollo React monta dos veces).
-      void (async () => {
+      startup = (async () => {
         const handed = await receiveHandoff();
         if (handed || !(await isMainWindow())) return;
         await prefsReady(3000);
         await restoreSession({ api: getApi(), store: useStore });
         stopSaving = startSessionSaving(useStore);
-      })();
+      })().catch((e: unknown) => console.error(e));
     }
     return useStore.subscribe((s, prev) => {
       // Un arrastre a medias no debe seguir en otro documento.
@@ -67,4 +74,5 @@ export function resetTabsHostForTests(): void {
   stopSaving();
   stopSaving = () => {};
   started = false;
+  startup = Promise.resolve();
 }

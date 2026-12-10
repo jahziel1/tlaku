@@ -4,7 +4,7 @@ Tlaku ships an **MCP server**: a small program that lets an AI agent (Claude, Cu
 
 > **What it is and what it is not.** It is a server that you connect to **your own** AI client. Tlaku has no AI assistant inside the app and never contacts an AI service on its own. What the agent reads from your design (measurements, preview pictures) goes to the model behind the client you chose, so the same privacy rules as that client apply.
 
-> **Status:** first version (file mode). The agent works on **in-memory copies** of documents and saves into the folders you allow; it **does not edit live the project you have open in the app yet**. What is missing is listed in [Known limits](#known-limits).
+> **Status:** first version (file mode). The agent works on **in-memory copies** of documents and saves into the folders you allow; **to let it edit live the project you have open in the app, turn on the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open)** (off by default). What is missing is listed in [Known limits](#known-limits).
 
 ## Safety: what the server never does
 
@@ -110,6 +110,29 @@ Copilot Chat only uses MCP tools in **Agent** mode.
 
 Antigravity (Google's editor) accepts stdio MCP servers, but **we could not verify its exact format or where its configuration file lives**. The expected shape is the same `mcpServers` block as Claude Desktop and Cursor, edited from the agent panel (**Manage MCP Servers**, then **View raw config**). If your version asks for something different, give it the same facts: `command` = the path to Tlaku's program, `args` = `mcp`, `--allow-dir`, your folder. If you try it, tell us which format it wanted.
 
+## Live connection: let the agent work on the design you have open
+
+By default the agent works in **file mode**: on in-memory copies and files in its own folder. With the **live connection** it can also **see and edit the design you have open in the Tlaku window**, without going through loose files.
+
+**How to turn it on.** Help > **Connect an AI agent (MCP)…** and check **Let an AI agent edit the design I have open**. It is off by default; while it is off, Tlaku opens no local connection at all. A preferences package (`.tlakuprefs`) from someone else never turns it on. Turning it off cuts the agent's connection immediately.
+
+**What the agent can do.**
+
+- See the open tabs and read the design in any of them.
+- **Replace the design of a tab** with a new version. Each batch of changes shows up in the history as **a single step** ("Agent: …") and Tlaku tells you with a discreet message.
+- Open a file (a `.tlaku` or an importable design) in a new tab, through the app's normal flow and without dialogs.
+- Bring the Tlaku window to the front.
+
+**What it can never do.** Connect to, move or send anything to the machine, start, pause or stop jobs, or touch your preferences: those operations **do not exist** in the live connection and the server rejects them even if the agent asked. It also cannot change the tab a running job was launched from: if it tries, it gets an error and the design is left alone.
+
+**Undo.** If you do not like something, **Undo** (Cmd/Ctrl+Z) removes the agent's whole batch at once, and **Redo** puts it back. In the History panel they appear labelled "Agent: …".
+
+**If you change something while the agent is working.** Each tab keeps a change counter. If you edit, undo or open another document while the agent is preparing its proposal, its change is rejected as a **conflict** instead of overwriting yours: the agent reads the design again and redoes its proposal.
+
+**Limits of the live connection.** One agent at a time, only from this same computer (the connection is a local socket, not the network) and only with the main window (extra windows do not have it). Tlaku must be open. If another copy of Tlaku is already using the connection, this one does not start and the dialog says so. What the agent sees of the design is, in effect, sent to the model of the client you chose: the same privacy rule as above applies.
+
+**Opening `.tlaku` files with Tlaku.** From this version on, double-clicking a `.tlaku` (or "Open with" Tlaku) opens it in a new tab of the window you already have open, instead of starting a second copy of the app.
+
 ## The tools
 
 The agent sees these 17 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
@@ -176,7 +199,7 @@ The numbers in the example are illustrative; what matters is the order: **inspec
 
 ## Known limits
 
-- **File mode only.** The agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku.
+- **File mode by default.** Without the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open), the agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku, or turn the live connection on.
 - **Planned tools that do not exist yet:** `inspect_image` (histogram and suggested threshold), `compare_with_reference` (compare the design with the reference image), `arrange` (lay parts out on the sheet) and a proposal you approve inside the chat. There are no predefined prompts or workflow shortcuts either.
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
 - **`check_design` does not measure the true width of a piece:** it uses each contour's bounding box, so it misses thin diagonal strips and narrow necks. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.

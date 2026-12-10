@@ -17,6 +17,7 @@ import { mockVersions } from './versions';
 import { mockJobHistory } from './jobHistory';
 import { mockSettingsBackup } from './settingsBackup';
 import { mockAutomation } from './automation';
+import { mockMcpBridge, type MockMcpBridge } from './mcpBridge';
 import { mockRemote, type MockRemote } from './remote';
 import { mockRuida } from './ruida';
 import { mockResume } from './resume';
@@ -48,6 +49,8 @@ export interface MockApi extends LaserApi {
   readonly galvo: MockGalvo;
   /** Para pruebas: lo que el control remoto simulado recibió de la ventana. */
   readonly remote: MockRemote;
+  /** Para pruebas: lo que el puente del MCP en vivo simulado recibió de la ventana. */
+  readonly mcpBridge: MockMcpBridge;
   /** Para pruebas y capturas: la carpeta de respaldo simulada (unidad ausente, respaldo de otra computadora). */
   readonly backupSim: MockBackupSim;
   dispose(): void;
@@ -79,6 +82,7 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
   const clone = <T>(v: T): T => structuredClone(v);
   const { onLive, ...liveWindowApi } = mockLiveWindow(lag);
   const remoteApi = mockRemote(lag);
+  const bridgeApi = mockMcpBridge(lag);
   const ruidaApi = mockRuida(lag, machine);
   const resumeApi = mockResume(lag, machine);
   const bundleFiles = new Map<string, UserBundle>();
@@ -287,6 +291,7 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
     ...mockProbe(lag),
     ...mockAutomation(lag),
     ...remoteApi,
+    ...bridgeApi,
     ...mockDevices(lag),
     ...mockFileio(lag),
     ...mockPrefs(lag),

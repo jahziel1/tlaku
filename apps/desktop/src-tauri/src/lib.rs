@@ -21,8 +21,10 @@ mod job_history;
 mod job_resume;
 mod live_window;
 mod machine;
+mod mcp_bridge;
 mod mcp_launch;
 mod netlink;
+mod open_files;
 mod prefs;
 mod probe;
 mod remote;
@@ -43,12 +45,24 @@ fn app_context() -> tauri::Context {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = build_app(app_context());
-    app.run(|app, event| {
-        // Al salir se cancela un trabajo en curso (pausa y reinicio) antes de soltar el puerto.
-        if let RunEvent::Exit = event {
+    let app = build_app_with(app_context(), true);
+    // Archivos con los que se lanzó la app (Windows y Linux: en los argumentos; macOS los manda como
+    // evento `Opened`). La interfaz los recoge al arrancar (`open_requests_take`).
+    app.state::<open_files::OpenFilesState>()
+        .push_initial(open_files::launch_paths(std::env::args().skip(1), |p| {
+            p.is_file()
+        }));
+    app.run(|app, event| match event {
+        // Al salir se cancela un trabajo en curso (pausa y reinicio) antes de soltar el puerto, y se
+        // cierra el puente del MCP (borra su socket y su archivo de descubrimiento).
+        RunEvent::Exit => {
             app.state::<AppState>().shutdown();
+            app.state::<mcp_bridge::BridgeState>().shutdown();
         }
+        // macOS: doble clic en un `.tlaku` (o «Abrir con»), con la app abierta o recién lanzada.
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => open_files::on_opened(app, &urls),
+        _ => {}
     });
 }
 
@@ -120,7 +134,26 @@ fn open_preferences<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// La aplicación con todos sus comandos registrados. La comparten `run` y la prueba de humo
 /// (`smoke`), que le pasa un contexto sin ventanas.
 fn build_app(context: tauri::Context) -> tauri::App {
+    build_app_with(context, false)
+}
+
+/// Igual que `build_app`; con `single_instance` registra el plugin de instancia única (solo `run`:
+/// las pruebas de humo y de hardware abren varias apps a la vez y no deben chocar entre sí).
+fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App {
     let builder = tauri::Builder::default();
+    // Debe ser el primer plugin. Un segundo Tlaku (p. ej. al abrir un `.tlaku` con la app ya abierta)
+    // entrega sus argumentos a este y se cierra; los archivos se abren en una pestaña nueva de la
+    // ventana que ya existe.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = if single_instance {
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            open_files::on_second_instance(app, &argv);
+        }))
+    } else {
+        builder
+    };
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = single_instance;
     // En Flatpak la interfaz se entera de que las actualizaciones las da Flathub (`updater.rs`).
     let builder = match updater::sandbox_init_script() {
         Some(script) => builder.append_invoke_initialization_script(script),
@@ -165,10 +198,15 @@ fn build_app(context: tauri::Context) -> tauri::App {
         .manage(automation::AutomationState::default())
         .manage(remote::RemoteState::default())
         .manage(live_window::LiveWindowState::default())
+        .manage(mcp_bridge::BridgeState::default())
+        .manage(open_files::OpenFilesState::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
             commands::set_engine_locale,
             mcp_launch::mcp_launch_info,
+            mcp_bridge::mcp_bridge_configure,
+            mcp_bridge::mcp_bridge_reply,
+            open_files::open_requests_take,
             commands::import_file,
             commands::save_project,
             commands::load_project,

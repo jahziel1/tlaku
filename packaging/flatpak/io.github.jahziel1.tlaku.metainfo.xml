@@ -6,6 +6,9 @@
 <component type="desktop-application">
   <id>io.github.jahziel1.tlaku</id>
   <launchable type="desktop-id">io.github.jahziel1.tlaku.desktop</launchable>
+  <provides>
+    <mediatype>application/x-tlaku</mediatype>
+  </provides>
 
   <name>Tlaku</name>
   <summary>Laser cutter and engraver software</summary>

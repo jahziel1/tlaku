@@ -5,6 +5,8 @@ export interface TimelineRow {
   /** Punto del historial al que lleva esta fila (ver `jumpTo`): 0 = estado inicial. */
   position: number;
   label: I18nKey;
+  /** Valores de los marcadores `{x}` de `label` (ver `HistoryEntry.params`). */
+  params?: HistoryEntry['params'];
   /** Hora de la acción; null en el estado inicial. */
   at: number | null;
   /** `applied` = ya hecho, `current` = estado actual, `undone` = deshecho (se puede rehacer). */
@@ -19,6 +21,7 @@ export function buildTimeline(past: readonly HistoryEntry[], future: readonly Hi
     rows.push({
       position,
       label: e.label,
+      ...(e.params ? { params: e.params } : {}),
       at: e.at,
       status: position < past.length ? 'applied' : position === past.length ? 'current' : 'undone',
     });

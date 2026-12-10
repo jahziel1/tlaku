@@ -1,0 +1,161 @@
+import { getApi } from '@/api';
+import type { Document, McpBridgeReply, McpBridgeRequest } from '@/api/types';
+import { openPathInTab } from '@/features/history/files';
+import { baseName } from '@/features/history/paths';
+import { t } from '@/i18n';
+import { errorMessage } from '@/lib/errors';
+import { getPref, isJobBusy, tabDoc, tabLabel, tabViews, useStore, type AppState } from '@/store';
+
+/**
+ * Lado de la interfaz del modo en vivo del MCP: responde a lo que el puente de `src-tauri` reenvía
+ * (evento `mcp://request`). Aquí vive todo lo que depende del documento; el lado Rust solo valida el
+ * formato y mueve mensajes. Protocolo: `docs/app-api/mcp-puente.md`.
+ *
+ * Reglas:
+ * - Solo se atiende con el interruptor `mcpLive` encendido (si no, `live_disabled`).
+ * - Cada pestaña lleva su `revision` (ver `DocumentSlice.revision`). Un `apply_document` con otra
+ *   `base_revision` es un `conflict`: el usuario cambió algo mientras tanto.
+ * - Un lote aplicado es UNA entrada de historial («Agente: …»): un Deshacer lo quita entero.
+ * - Nunca se cambia la pestaña desde la que corre un trabajo (`job_running`).
+ * - Nada de esto toca la máquina.
+ */
+
+/** Error del protocolo (lo que el cliente ve como `error`). */
+export class BridgeFault extends Error {
+  constructor(
+    readonly code: 'bad_request' | 'conflict' | 'internal' | 'invalid' | 'job_running' | 'live_disabled' | 'not_found',
+    message: string,
+    readonly data?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+const state = (): AppState => useStore.getState();
+
+/** Revisión de una pestaña (la activa lee los slices vivos). `null` si no existe. */
+export function tabRevision(s: Pick<AppState, 'tabs' | 'activeTabId' | 'revision'>, id: string): number | null {
+  if (id === s.activeTabId) return s.revision;
+  const data = s.tabs.find((e) => e.id === id)?.data;
+  return data ? data.revision : null;
+}
+
+/** ¿El trabajo en curso salió de esta pestaña? (Entonces el agente no puede cambiarla.) */
+export function isJobOrigin(s: Pick<AppState, 'jobState' | 'jobOrigin'>, id: string): boolean {
+  return isJobBusy(s) && s.jobOrigin?.tabId === id;
+}
+
+/** `status`: las pestañas abiertas con su revisión. */
+export function statusResult(s: AppState): unknown {
+  const numbered = s.tabs.length > 1;
+  return {
+    live_enabled: s.prefs.mcpLive,
+    tabs: tabViews(s).map((v) => ({
+      tab_id: v.id,
+      name: tabLabel(v, numbered),
+      path: v.filePath,
+      revision: tabRevision(s, v.id) ?? 0,
+      active: v.active,
+      job_running: isJobOrigin(s, v.id),
+    })),
+  };
+}
+
+/** `get_document`: el documento de una pestaña tal como lo guardaría «Guardar» (forma en memoria del `.tlaku`). */
+export function getDocumentResult(s: AppState, tabId: string | undefined): unknown {
+  const id = tabId ?? s.activeTabId;
+  const view = tabViews(s).find((v) => v.id === id);
+  const doc = view ? tabDoc(s, id) : null;
+  if (!view || !doc) throw new BridgeFault('not_found', `There is no tab "${id}".`);
+  return {
+    tab_id: id,
+    name: tabLabel(view, s.tabs.length > 1),
+    path: view.filePath,
+    revision: tabRevision(s, id) ?? 0,
+    document: doc,
+  };
+}
+
+interface ApplyParams {
+  tab_id: string;
+  base_revision: number;
+  label: string;
+  document: Document;
+}
+
+/** Lo mínimo que debe tener algo para ser un documento (el motor ya lo validó antes de llegar aquí). */
+function looksLikeDocument(d: unknown): d is Document {
+  const o = d as { objects?: unknown; layers?: unknown } | null;
+  return typeof o === 'object' && o !== null && Array.isArray(o.objects) && Array.isArray(o.layers);
+}
+
+/** `apply_document`: reemplaza el documento de la pestaña como una sola entrada de historial. */
+export function applyDocumentResult(params: ApplyParams): unknown {
+  const s = state();
+  const view = tabViews(s).find((v) => v.id === params.tab_id);
+  if (!view) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
+  if (isJobOrigin(s, params.tab_id)) {
+    throw new BridgeFault('job_running', 'A job is running from this tab. The design cannot be changed until it finishes.');
+  }
+  if (!looksLikeDocument(params.document)) throw new BridgeFault('invalid', 'The document is not a valid design.');
+  const current = tabRevision(s, params.tab_id) ?? 0;
+  if (current !== params.base_revision) {
+    throw new BridgeFault(
+      'conflict',
+      `The design changed (revision ${current}, you based your change on ${params.base_revision}). Read it again with get_document and redo the change.`,
+      { current_revision: current },
+    );
+  }
+  const label = params.label.trim() || t('help.mcp.live.defaultLabel');
+  const changed = s.runInTab(params.tab_id, () => state().applyAgentDocument(params.document, label));
+  if (changed === undefined) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
+  const after = state();
+  const revision = tabRevision(after, params.tab_id) ?? current;
+  if (changed) {
+    const name = tabLabel(tabViews(after).find((v) => v.id === params.tab_id) ?? view, after.tabs.length > 1);
+    after.notify('info', t('help.mcp.live.applied', { name, label }));
+  }
+  return { revision };
+}
+
+/** `open_path`: abre un archivo en una pestaña con el flujo normal, sin diálogos. */
+export async function openPathResult(path: string): Promise<unknown> {
+  const [exists] = await getApi().pathsExist({ paths: [path] });
+  if (!exists) throw new BridgeFault('not_found', `There is no file at "${path}".`);
+  const ok = await openPathInTab(path);
+  if (!ok) throw new BridgeFault('invalid', `"${baseName(path)}" could not be opened (unsupported format or damaged file).`);
+  const s = state();
+  return { tab_id: s.activeTabId };
+}
+
+function textParam(params: Record<string, unknown>, key: string): string | undefined {
+  const v = params[key];
+  return typeof v === 'string' ? v : undefined;
+}
+
+/** Atiende una petición del puente y devuelve la respuesta (nunca lanza: los errores van en `error`). */
+export async function handleRequest(req: McpBridgeRequest): Promise<McpBridgeReply> {
+  try {
+    if (!getPref('mcpLive')) throw new BridgeFault('live_disabled', 'Live connection is turned off in Tlaku (Help > Connect an AI agent).');
+    const p = req.params ?? {};
+    switch (req.method) {
+      case 'status':
+        return { result: statusResult(state()) };
+      case 'get_document':
+        return { result: getDocumentResult(state(), textParam(p, 'tab_id')) };
+      case 'apply_document':
+        return { result: applyDocumentResult(p as unknown as ApplyParams) };
+      case 'open_path': {
+        const path = textParam(p, 'path');
+        if (!path) throw new BridgeFault('bad_request', 'Missing "path".');
+        return { result: await openPathResult(path) };
+      }
+      default:
+        // El puente solo reenvía los cuatro de arriba; cualquier otra cosa no se atiende.
+        throw new BridgeFault('bad_request', `Unknown method "${String(req.method)}".`);
+    }
+  } catch (e) {
+    if (e instanceof BridgeFault) return { error: { code: e.code, message: e.message, ...(e.data !== undefined ? { data: e.data } : {}) } };
+    return { error: { code: 'internal', message: errorMessage(e) } };
+  }
+}

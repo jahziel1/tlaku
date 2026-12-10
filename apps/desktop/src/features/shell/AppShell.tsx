@@ -16,6 +16,8 @@ import { SettingsHost } from '@/features/settings';
 import { AutomationHost } from '@/features/automation';
 import { LiveHost } from '@/features/live';
 import { RemoteHost } from '@/features/remote';
+import { McpLiveHost } from '@/features/mcpLive';
+import { ExternalOpenHost } from '@/features/history/externalOpen';
 import { CostDialog } from '@/features/costs';
 import { VersionsHost } from '@/features/versions';
 import { PartsDialog } from '@/features/parts';
@@ -66,6 +68,8 @@ export function AppShell() {
       <SettingsHost />
       <AutomationHost />
       <RemoteHost />
+      <McpLiveHost />
+      <ExternalOpenHost />
       <LiveHost />
       <BundleHost />
     </>
