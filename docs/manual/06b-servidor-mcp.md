@@ -208,10 +208,29 @@ Tienes `~/Tlaku/gato.png` (una silueta negra sobre fondo blanco) y un material d
 
 Los números del ejemplo son ilustrativos; lo que importa es el orden: **inspeccionar, construir con formas, calcar solo lo orgánico, separar corte y grabado, revisar, mirar, repetir**. Ese mismo flujo se lo recomiendan al agente las instrucciones del servidor.
 
+## Atajos (prompts)
+
+El servidor ofrece tres atajos: textos de arranque que le dicen al agente en qué orden usar las herramientas. Son una comodidad, **nunca la única vía**: todo lo que hacen se puede pedir con tus propias palabras, y algunos clientes (VS Code, por ejemplo) no los muestran.
+
+| Atajo | Qué pide | Qué hace el agente |
+|---|---|---|
+| `image_to_part` | `image_path` (la imagen, en una carpeta permitida) y, si la sabes, `width_mm` | Inspecciona la imagen, construye con formas o calca a la medida real, revisa con `check_design`, compara con la imagen hasta un IoU de al menos 0,9 y mira el resultado. Si no le diste la medida, te la pide. |
+| `box_to_size` | `width_mm`, `height_mm`, `depth_mm`, `thickness_mm` y, opcional, `kerf_mm` | Genera una caja con dientes (`generate_part`) con esas medidas exteriores, la revisa con el grosor y el kerf, mide y te dice las piezas. |
+| `text_to_engrave` | `text` y, opcional, `font` | Agrega el texto como trazos (`apply_ops`), lo pone en una capa de grabado, lo revisa, lo mide y lo mira. |
+
+Cómo invocarlos depende del cliente:
+
+- **Claude Code:** escribe `/` y busca `tlaku`: cada atajo aparece como `/tlaku:image_to_part (MCP)`, y también se puede escribir como `/mcp__tlaku__image_to_part` (con el nombre que le diste al servidor en `claude mcp add`). Los valores van separados por espacios, en el orden de la tabla: `/mcp__tlaku__box_to_size 100 40 80 3 0.15` (ancho, alto, fondo, grosor y kerf, en mm). Si en tu versión se ve distinto, escribe `/` y busca el nombre.
+- **Otros clientes:** Cursor y varios más los muestran como comandos o plantillas del servidor; Claude Desktop y Antigravity no están confirmados, y VS Code no los expone. Si tu cliente no los muestra, pídele al agente lo mismo con palabras: «inspecciona `gato.png`, cálcalo a 120 mm de ancho, revísalo y compáralo con la imagen».
+
+### Preguntar la medida real
+
+Calcar o importar una imagen necesita su tamaño real en mm. Si el agente no lo da, la herramienta falla con un error claro y el agente debería preguntártelo. Si tu cliente además admite **preguntas del servidor al usuario** (elicitation), `trace_image` e `import_image` te muestran un formulario corto con un número («¿de qué ancho debe quedar, en mm?»). Si contestas, la herramienta sigue con ese ancho. Si cancelas, tu cliente no lo admite o no contestas en 2 minutos, todo sigue como siempre: el agente recibe el error y te lo pregunta en el chat. Si el agente ya dio `width_mm` o `height_mm`, no se te pregunta nada.
+
 ## Límites conocidos
 
 - **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
-- **Faltan herramientas previstas:** `arrange` (acomodar en la hoja) y aprobar la propuesta dentro del propio chat (hoy se aprueba en la ventana de Tlaku). Tampoco hay prompts ni atajos de flujo predefinidos.
+- **Faltan herramientas previstas:** `arrange` (acomodar en la hoja) y aprobar la propuesta dentro del propio chat (hoy se aprueba en la ventana de Tlaku).
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
 - **`check_design` halla cuellos angostos hasta unos 0,1 mm**, y cuenta las puntas muy agudas (menos de unos 50 grados) como angostas; necesita `min_width_mm`, `material_thickness_mm` o `kerf_mm` para correr. Los agujeros y las piezas pequeñas se siguen revisando por su caja. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
 - **Tiempo estimado:** perfil genérico, no el de tu máquina, y sin imágenes raster.

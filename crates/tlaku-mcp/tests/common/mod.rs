@@ -56,6 +56,21 @@ pub struct Client {
     reader: BufReader<ReadHalf<tokio::io::DuplexStream>>,
     writer: WriteHalf<tokio::io::DuplexStream>,
     next_id: u64,
+    /// Cómo contesta este cliente a las preguntas del servidor (`elicitation/create`).
+    elicit: Elicit,
+    /// Los `params` de cada pregunta que llegó, en orden.
+    pub elicit_seen: Vec<Value>,
+}
+
+/// Cómo contesta el cliente de prueba a una pregunta al usuario.
+#[derive(Clone)]
+pub enum Elicit {
+    /// Acepta con este contenido (por ejemplo `{"width_mm": 120}`).
+    Accept(Value),
+    /// El usuario cancela.
+    Cancel,
+    /// No contesta nunca (el servidor debe seguir por su cuenta al vencer su espera).
+    Silent,
 }
 
 /// Resultado de `tools/call`: lo que importa de él.
@@ -156,6 +171,48 @@ impl Client {
         .await
     }
 
+    /// Cliente que **declara** la capacidad de elicitation (`capabilities`, por ejemplo
+    /// `{"elicitation": {}}`) y contesta las preguntas como diga `elicit`. El servidor espera
+    /// `timeout_ms` una respuesta antes de seguir sin ella.
+    pub async fn start_elicit(
+        allow: &[&Path],
+        capabilities: Value,
+        elicit: Elicit,
+        timeout_ms: u64,
+    ) -> Self {
+        let nowhere = std::env::temp_dir().join("tlaku-mcp-test-no-bridge.json");
+        let server = TlakuServer::with_bridge(
+            Config {
+                allow_dirs: allow.iter().map(|p| p.to_path_buf()).collect(),
+                ..Config::default()
+            },
+            BridgeOptions {
+                file: Some(nowhere),
+                ..BridgeOptions::default()
+            },
+        )
+        .expect("el servidor arranca")
+        .with_elicit_timeout(std::time::Duration::from_millis(timeout_ms));
+        let mut c = Self::attach(server);
+        c.elicit = elicit;
+        let init = c
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": capabilities,
+                    "clientInfo": {"name": "pruebas", "version": "0"}
+                }),
+            )
+            .await;
+        assert!(
+            init["result"]["serverInfo"]["name"] == "tlaku-mcp",
+            "{init}"
+        );
+        c.notify("notifications/initialized", json!({})).await;
+        c
+    }
+
     async fn connect_with(allow: &[&Path], bridge: BridgeOptions) -> Self {
         let server = TlakuServer::with_bridge(
             Config {
@@ -165,6 +222,10 @@ impl Client {
             bridge,
         )
         .expect("el servidor arranca");
+        Self::attach(server)
+    }
+
+    fn attach(server: TlakuServer) -> Self {
         let (server_io, client_io) = tokio::io::duplex(8 * 1024 * 1024);
         tokio::spawn(async move {
             if let Ok(running) = server.serve(server_io).await {
@@ -176,6 +237,8 @@ impl Client {
             reader: BufReader::new(r),
             writer: w,
             next_id: 0,
+            elicit: Elicit::Silent,
+            elicit_seen: Vec::new(),
         }
     }
 
@@ -208,9 +271,37 @@ impl Client {
             .unwrap();
             assert!(n > 0, "el servidor cerró la conexión");
             let v: Value = serde_json::from_str(line.trim()).expect("cada línea es JSON");
+            // Una petición del servidor al cliente (tiene `method`): su `id` es del servidor y puede
+            // coincidir con el nuestro, así que se atiende antes de buscar la respuesta propia.
+            if v.get("method").is_some() {
+                self.answer_server_request(&v).await;
+                continue;
+            }
             if v["id"] == json!(id) {
                 return v;
             }
+        }
+    }
+
+    async fn answer_server_request(&mut self, req: &Value) {
+        let Some(server_id) = req.get("id").cloned() else {
+            return; // una notificación
+        };
+        if req["method"] == "elicitation/create" {
+            self.elicit_seen.push(req["params"].clone());
+            let result = match self.elicit.clone() {
+                Elicit::Accept(content) => json!({"action": "accept", "content": content}),
+                Elicit::Cancel => json!({"action": "cancel"}),
+                Elicit::Silent => return,
+            };
+            self.send(&json!({"jsonrpc": "2.0", "id": server_id, "result": result}))
+                .await;
+        } else {
+            self.send(&json!({
+                "jsonrpc": "2.0", "id": server_id,
+                "error": {"code": -32601, "message": "method not found"}
+            }))
+            .await;
         }
     }
 

@@ -15,6 +15,7 @@
 //! - `args.rs`: argumentos de la línea de comandos y `main_from_args` (sin dependencias).
 //! - `server.rs`: estado compartido y enrutador; ahí se explica cómo agregar una herramienta.
 //! - `tools/`: las herramientas, agrupadas por tema.
+//! - `prompts.rs`: los atajos (`image_to_part`, `box_to_size`, `text_to_engrave`).
 //! - `ops/`: el lenguaje de `tlaku_apply_ops` (una operación = un struct documentado).
 //! - `state.rs`: documentos abiertos, `revision` y deshacer.
 //! - `paths.rs`: carpetas permitidas. `project.rs`: leer y escribir `.tlaku`.
@@ -42,6 +43,7 @@ mod measure;
 mod ops;
 mod paths;
 mod project;
+mod prompts;
 mod quality;
 mod render;
 mod schema;

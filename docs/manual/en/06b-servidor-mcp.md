@@ -208,10 +208,29 @@ You have `~/Tlaku/cat.png` (a black silhouette on white) and 3 mm material. What
 
 The numbers in the example are illustrative; what matters is the order: **inspect, build with shapes, trace only what is organic, separate cut from engraving, check, look, repeat**. The server's own instructions recommend the same flow to the agent.
 
+## Shortcuts (prompts)
+
+The server offers three shortcuts: starter texts that tell the agent in which order to use the tools. They are a convenience, **never the only way**: everything they do can be asked in your own words, and some clients (VS Code, for one) do not show them.
+
+| Shortcut | What it asks | What the agent does |
+|---|---|---|
+| `image_to_part` | `image_path` (the image, in an allowed folder) and, if you know it, `width_mm` | Inspects the image, builds with shapes or traces at the real size, checks with `check_design`, compares with the image until the IoU is at least 0.9, and looks at the result. If you did not give the size, it asks you. |
+| `box_to_size` | `width_mm`, `height_mm`, `depth_mm`, `thickness_mm` and, optionally, `kerf_mm` | Generates a finger-jointed box (`generate_part`) with those outer sizes, checks it with the thickness and kerf, measures it and tells you the parts. |
+| `text_to_engrave` | `text` and, optionally, `font` | Adds the text as outlines (`apply_ops`), puts it on an engrave layer, checks it, measures it and looks at it. |
+
+How to invoke them depends on the client:
+
+- **Claude Code:** type `/` and search for `tlaku`: each shortcut is listed as `/tlaku:image_to_part (MCP)`, and it can also be typed as `/mcp__tlaku__image_to_part` (with the name you gave the server in `claude mcp add`). Values go separated by spaces, in the order of the table: `/mcp__tlaku__box_to_size 100 40 80 3 0.15` (width, height, depth, thickness and kerf, in mm). If your version shows something different, type `/` and search for the name.
+- **Other clients:** Cursor and several others show them as commands or templates of the server; Claude Desktop and Antigravity are not confirmed, and VS Code does not expose them. If your client does not show them, ask the agent for the same thing in words: "inspect `cat.png`, trace it at 120 mm wide, check it and compare it with the image".
+
+### Asking for the real size
+
+Tracing or importing an image needs its real size in mm. If the agent does not give it, the tool fails with a clear error and the agent should ask you. If your client also supports **questions from the server to the user** (elicitation), `trace_image` and `import_image` show you a short form with one number ("how wide should it be, in mm?"). If you answer, the tool goes on with that width. If you cancel, your client does not support it, or you do not answer within 2 minutes, everything goes on as usual: the agent gets the error and asks you in the chat. If the agent already gave `width_mm` or `height_mm`, you are not asked anything.
+
 ## Known limits
 
 - **File mode by default.** Without the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open), the agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku, or turn the live connection on.
-- **Planned tools that do not exist yet:** `arrange` (lay parts out on the sheet) and approving a proposal inside the chat itself (today you approve it in the Tlaku window). There are no predefined prompts or workflow shortcuts either.
+- **Planned tools that do not exist yet:** `arrange` (lay parts out on the sheet) and approving a proposal inside the chat itself (today you approve it in the Tlaku window).
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
 - **`check_design` finds narrow necks down to about 0.1 mm**, and counts sharp tips (under about 50 degrees) as narrow; it needs `min_width_mm`, `material_thickness_mm` or `kerf_mm` to run. Holes and small pieces are still checked by their box. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
 - **Estimated time:** a generic profile, not your machine's, and without raster images.
