@@ -1251,6 +1251,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "proposal_mode": {
+              "description": "Proposal mode: your edits stay local until tlaku_propose_in_app (the user approves them).",
+              "type": "boolean"
+            },
             "tab_id": {
               "description": "Tab id in the Tlaku app.",
               "type": "string"
@@ -1263,7 +1267,8 @@
           "required": [
             "tab_id",
             "tab_name",
-            "app_revision"
+            "app_revision",
+            "proposal_mode"
           ],
           "type": "object"
         },
@@ -2509,7 +2514,7 @@
       "readOnlyHint": false,
       "title": "Open or create a document"
     },
-    "description": "Open a design document and get its doc_id, or create an empty one. Opens a .tlaku project or imports an .svg, .dxf, .pdf, .ai or .lbrn file from an allowed folder; with no path it creates an empty document with a cut layer and an engrave layer. With app: true it loads the design of a tab of the running Tlaku app (live mode; see tlaku_app_status) and links the document to that tab: the edits you make are applied there too. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
+    "description": "Open a design document and get its doc_id, or create an empty one. Opens a .tlaku project or imports an .svg, .dxf, .pdf, .ai or .lbrn file from an allowed folder; with no path it creates an empty document with a cut layer and an engrave layer. With app: true it loads the design of a tab of the running Tlaku app (live mode; see tlaku_app_status) and links the document to that tab: the edits you make are applied there too, or, with propose: true, kept local until you send them with tlaku_propose_in_app for the user to approve. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -2529,6 +2534,10 @@
         "path": {
           "description": "File to open, inside an allowed folder: `.tlaku` project, or an `.svg`, `.dxf`, `.pdf`,\n`.ai` or `.lbrn`/`.lbrn2` drawing to import. Omit it to create an empty document with\ntwo layers (cut and engrave).",
           "type": "string"
+        },
+        "propose": {
+          "description": "Proposal mode (only with app: true): your edits stay in your local copy and the user's\ndesign is NOT touched until you call tlaku_propose_in_app, which shows the result in the\napp with Apply / Discard buttons. Use it when the user wants to review before anything\nchanges. Default false (every batch is applied in the app at once).",
+          "type": "boolean"
         },
         "tab_id": {
           "description": "With app: id of the tab to open (from tlaku_app_status). Default: the active tab.",
@@ -2628,6 +2637,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "proposal_mode": {
+              "description": "Proposal mode: your edits stay local until tlaku_propose_in_app (the user approves them).",
+              "type": "boolean"
+            },
             "tab_id": {
               "description": "Tab id in the Tlaku app.",
               "type": "string"
@@ -2640,7 +2653,8 @@
           "required": [
             "tab_id",
             "tab_name",
-            "app_revision"
+            "app_revision",
+            "proposal_mode"
           ],
           "type": "object"
         },
@@ -2735,6 +2749,72 @@
         "tab_id",
         "saved",
         "focused"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Propose the design to the user in the Tlaku app"
+    },
+    "description": "Proposal mode: send your local design to the Tlaku app for the user to approve. Use it on a document opened with tlaku_open_document (app: true, propose: true): your edits stay in your copy until now. The app comes to the front and shows the current design next to yours (new or changed shapes highlighted) with Apply and Discard buttons, and this call WAITS for the decision (up to wait_s seconds, default 120, max 600; it blocks the connection with the app meanwhile, so do not call other app tools at the same time). Returns decision: applied (the app has your design as one undoable step), discarded (the user said no: your copy is reset to the app's design; ask what they want) or expired (no answer in time, or the user changed the design meanwhile: copy reset too). A discarded or expired proposal changes nothing in the app. Nothing here touches the machine. Fails if the app is closed, the live connection is off, the tab is busy with a running job, or there is nothing to propose.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "description": "Document opened with tlaku_open_document (app: true, propose: true).",
+          "type": "string"
+        },
+        "label": {
+          "description": "Short description of the change, shown to the user and in the app's history (\"Agent: ...\").\nDefault: the label of your last batch.",
+          "type": "string"
+        },
+        "wait_s": {
+          "description": "Seconds to wait for the user's decision, 5 to 600 (default 120). After that the proposal\nexpires and nothing changes.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_propose_in_app",
+    "outputSchema": {
+      "properties": {
+        "app_revision": {
+          "description": "Revision of the tab in the app after this.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decision": {
+          "description": "`applied` (the app now has this design), `discarded` (the user said no) or `expired`\n(no decision in time, or the user changed the design meanwhile). In the last two cases\nthe local copy was reset to the app's current design.",
+          "type": "string"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "note": {
+          "description": "What happened and what to do next.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "Revision of the local document after this.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "decision",
+        "revision",
+        "app_revision",
+        "note"
       ],
       "type": "object"
     }
@@ -3365,7 +3445,7 @@
       "readOnlyHint": false,
       "title": "Undo last batch"
     },
-    "description": "Undo the last batch of changes made through tlaku_apply_ops, tlaku_generate_part or tlaku_set_layer on this document. Call it repeatedly to go further back (up to 50 batches). The revision still goes up. On a live document (linked to an app tab) the previous state is sent to the app as a new undoable step; if the user changed the design in the meantime it reports a conflict instead of overwriting.",
+    "description": "Undo the last batch of changes made through tlaku_apply_ops, tlaku_generate_part or tlaku_set_layer on this document. Call it repeatedly to go further back (up to 50 batches). The revision still goes up. On a live document (linked to an app tab) the previous state is sent to the app as a new undoable step (in proposal mode it stays local); if the user changed the design in the meantime it reports a conflict instead of overwriting.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

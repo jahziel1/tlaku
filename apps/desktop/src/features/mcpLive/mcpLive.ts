@@ -3,7 +3,8 @@ import type { McpBridgeReply, McpBridgeRequest } from '@/api/types';
 import { errorMessage } from '@/lib/errors';
 import { useStore } from '@/store';
 import { create } from 'zustand';
-import { handleRequest } from './handlers';
+import { closeProposals, expireStaleProposals, handleRequest } from './handlers';
+import { useProposals } from './proposalStore';
 
 /**
  * Modo en vivo del servidor MCP, lado de la ventana. Mantiene el puente de `src-tauri` al día con la
@@ -33,7 +34,8 @@ export async function answerRequest(req: McpBridgeRequest, reply: (args: { req: 
 /**
  * Arranque (lo monta el shell una vez, solo en la ventana principal): sigue la preferencia `mcpLive` y
  * atiende `mcp://request` de una en una (el cliente es secuencial, pero `open_path` es asíncrono y no
- * debe cruzarse con un `apply_document`). Devuelve cómo deshacerlo y apaga el puente.
+ * debe cruzarse con un `apply_document`), salvo `propose_document`, que espera al usuario y no frena
+ * la cola. Devuelve cómo deshacerlo y apaga el puente.
  */
 export function startMcpLive(): () => void {
   const api = getApi();
@@ -42,7 +44,9 @@ export function startMcpLive(): () => void {
   let queue: Promise<void> = Promise.resolve();
   void api
     .on('mcp://request', (req) => {
-      queue = queue.then(() => answerRequest(req));
+      // Una propuesta espera al usuario (minutos): no puede frenar la cola de las demás peticiones.
+      if (req.method === 'propose_document') void answerRequest(req);
+      else queue = queue.then(() => answerRequest(req));
     })
     .then((u) => (stopped ? u() : (off = u)));
 
@@ -56,10 +60,14 @@ export function startMcpLive(): () => void {
   sync();
   const unsubscribe = useStore.subscribe((s, prev) => {
     if (s.prefs.mcpLive !== prev.prefs.mcpLive) sync();
+    // Con el interruptor apagado no queda nada esperando; si cambió el diseño, las propuestas caducan.
+    if (!s.prefs.mcpLive) closeProposals();
+    else if (useProposals.getState().open.length > 0) expireStaleProposals();
   });
   return () => {
     stopped = true;
     unsubscribe();
+    closeProposals();
     off?.();
     // Al cerrar la ventana el motor apaga el puente solo; aquí se apaga también si solo se desmonta la interfaz.
     if (applied) void applyMcpLive(false);

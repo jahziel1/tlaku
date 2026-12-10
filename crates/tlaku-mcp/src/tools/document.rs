@@ -41,6 +41,11 @@ pub struct OpenInput {
     /// sent to the app as one undoable step, and a conflict (the user changed the design) is
     /// reported instead of overwriting. Check tlaku_app_status first. Default false.
     pub app: Option<bool>,
+    /// Proposal mode (only with app: true): your edits stay in your local copy and the user's
+    /// design is NOT touched until you call tlaku_propose_in_app, which shows the result in the
+    /// app with Apply / Discard buttons. Use it when the user wants to review before anything
+    /// changes. Default false (every batch is applied in the app at once).
+    pub propose: Option<bool>,
     /// With app: id of the tab to open (from tlaku_app_status). Default: the active tab.
     pub tab_id: Option<String>,
 }
@@ -263,6 +268,9 @@ impl TlakuServer {
             if input.tab_id.is_some() {
                 fail!("tab_id only applies with app: true.");
             }
+            if input.propose.is_some() {
+                fail!("propose only applies with app: true.");
+            }
             return Ok(None);
         }
         if input.path.is_some() {
@@ -285,7 +293,7 @@ impl TlakuServer {
 project or imports an .svg, .dxf, .pdf, .ai or .lbrn file from an allowed folder; with no path it creates an \
 empty document with a cut layer and an engrave layer. With app: true it loads the design of a tab of the running \
 Tlaku app (live mode; see tlaku_app_status) and links the document to that tab: the edits you make are applied there \
-too. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
+too, or, with propose: true, kept local until you send them with tlaku_propose_in_app for the user to approve. Documents live in memory: use tlaku_save_as to write them. Units are mm, origin bottom-left, Y up.",
         input_schema = schema_of::<OpenInput>(),
         output_schema = schema_of::<OpenOutput>(),
         annotations(
@@ -316,6 +324,8 @@ too. Documents live in memory: use tlaku_save_as to write them. Units are mm, or
                         tab_id: app.tab_id.clone(),
                         tab_name: app.name.clone(),
                         app_revision: app.revision,
+                        propose: input.propose.unwrap_or(false),
+                        synced_revision: 0,
                     });
                     (doc, path, "app")
                 }
@@ -355,6 +365,10 @@ too. Documents live in memory: use tlaku_save_as to write them. Units are mm, or
                 .unwrap_or_else(|e| e.into_inner());
             let open = ws.insert(doc, path, bed)?;
             open.linked = linked;
+            let revision = open.revision;
+            if let Some(l) = open.linked.as_mut() {
+                l.synced_revision = revision;
+            }
             let out = OpenOutput {
                 doc_id: open.id.clone(),
                 revision: open.revision,
@@ -377,8 +391,15 @@ too. Documents live in memory: use tlaku_save_as to write them. Units are mm, or
                 out.bed_mm[1],
                 layers_text(&out.layers),
                 out.linked.as_ref().map_or(String::new(), |l| format!(
-                    " Live: linked to app tab {} '{}' (app revision {}): every batch you apply is also applied there as one undoable step.",
-                    l.tab_id, l.tab_name, l.app_revision
+                    " Live: linked to app tab {} '{}' (app revision {}): {}",
+                    l.tab_id,
+                    l.tab_name,
+                    l.app_revision,
+                    if l.proposal_mode {
+                        "proposal mode: your edits stay local until you call tlaku_propose_in_app, which asks the user to Apply or Discard."
+                    } else {
+                        "every batch you apply is also applied there as one undoable step."
+                    }
                 )),
                 if out.warnings.is_empty() {
                     String::new()
@@ -441,8 +462,15 @@ object count, overall bounding box in mm and whether it has unsaved changes.",
                 layers_text(&out.layers)
             ) + &out.linked.as_ref().map_or(String::new(), |l| {
                 format!(
-                    " Live: follows app tab {} '{}' (app revision {}).",
-                    l.tab_id, l.tab_name, l.app_revision
+                    " Live: follows app tab {} '{}' (app revision {}){}.",
+                    l.tab_id,
+                    l.tab_name,
+                    l.app_revision,
+                    if l.proposal_mode {
+                        ", proposal mode (edits stay local until tlaku_propose_in_app)"
+                    } else {
+                        ""
+                    }
                 )
             });
             reply(summary, &out)
@@ -615,7 +643,8 @@ This writes a design file; it never sends anything to a machine.",
         name = "tlaku_undo",
         description = "Undo the last batch of changes made through tlaku_apply_ops, tlaku_generate_part or \
 tlaku_set_layer on this document. Call it repeatedly to go further back (up to 50 batches). The revision still \
-goes up. On a live document (linked to an app tab) the previous state is sent to the app as a new undoable step; \
+goes up. On a live document (linked to an app tab) the previous state is sent to the app as a new undoable step \
+(in proposal mode it stays local); \
 if the user changed the design in the meantime it reports a conflict instead of overwriting.",
         input_schema = schema_of::<DocIdInput>(),
         output_schema = schema_of::<UndoOutput>(),

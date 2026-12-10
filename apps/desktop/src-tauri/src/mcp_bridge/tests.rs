@@ -462,6 +462,9 @@ fn backend(auto: Option<Value>, timeout_ms: u64) -> (AppBackend<Arc<FakeUi>>, Ar
         pending,
         timeout: Duration::from_millis(timeout_ms),
         open_timeout: Duration::from_millis(timeout_ms),
+        // En las pruebas un «segundo» de propuesta dura 10 ms.
+        propose_second: Duration::from_millis(10),
+        propose_grace: Duration::from_millis(timeout_ms),
     };
     (b, ui)
 }
@@ -525,6 +528,208 @@ fn focus_se_resuelve_en_rust() {
         ui.sent.lock().unwrap().is_empty(),
         "focus no pasa por la interfaz"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Modo propuesta (`propose_document`)
+// ---------------------------------------------------------------------------
+
+fn doc_ok() -> Value {
+    json!({"version": 2, "objects": [], "layers": [], "device_id": null})
+}
+
+fn propose_params(extra: Value) -> Value {
+    let mut p = json!({"tab_id": "t", "base_revision": 1, "label": "  un   corazón ", "document": doc_ok()});
+    for (k, v) in extra.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    p
+}
+
+#[test]
+fn propose_document_valida_sus_parametros_y_acota_la_espera() {
+    let v = validate_params(Method::ProposeDocument, propose_params(json!({}))).unwrap();
+    assert_eq!(v["label"], "un corazón");
+    assert_eq!(v["timeout_s"], 120, "120 s por omisión");
+    let tope = |n: Value| {
+        validate_params(
+            Method::ProposeDocument,
+            propose_params(json!({"timeout_s": n})),
+        )
+        .unwrap()["timeout_s"]
+            .clone()
+    };
+    assert_eq!(tope(json!(30)), 30);
+    assert_eq!(tope(json!(100_000)), 600, "tope de 600 s");
+    assert_eq!(tope(json!(0)), 5, "mínimo de 5 s");
+    assert!(
+        validate_params(
+            Method::ProposeDocument,
+            propose_params(json!({"timeout_s": "x"}))
+        )
+        .is_err()
+    );
+    assert!(
+        validate_params(
+            Method::ProposeDocument,
+            propose_params(json!({"timeout_s": -3}))
+        )
+        .is_err()
+    );
+    for missing in ["tab_id", "base_revision", "label", "document"] {
+        let mut p = propose_params(json!({}));
+        p.as_object_mut().unwrap().remove(missing);
+        let e = validate_params(Method::ProposeDocument, p).unwrap_err();
+        assert_eq!(e.code, Code::BadRequest, "{missing}");
+    }
+    // apply_document no lleva `timeout_s`.
+    let v = validate_params(
+        Method::ApplyDocument,
+        propose_params(json!({"timeout_s": 9})),
+    )
+    .unwrap();
+    assert!(v.get("timeout_s").is_none());
+}
+
+#[test]
+fn propuesta_aplicada_o_descartada_llega_tal_cual_de_la_interfaz() {
+    for decision in [
+        json!({"decision": "applied", "revision": 4}),
+        json!({"decision": "discarded"}),
+        json!({"decision": "expired"}),
+    ] {
+        let (b, ui) = backend(Some(json!({"result": decision.clone()})), 2000);
+        let params = validate_params(Method::ProposeDocument, propose_params(json!({}))).unwrap();
+        assert_eq!(b.call(Method::ProposeDocument, params).unwrap(), decision);
+        let sent = ui.sent.lock().unwrap();
+        assert_eq!(sent[0].1, "propose_document");
+        assert_eq!(sent[0].2["timeout_s"], 120);
+        assert_eq!(
+            sent[0].2["document"]["version"], 2,
+            "el documento llega normalizado"
+        );
+    }
+}
+
+#[test]
+fn propuesta_con_conflicto_trabajo_en_curso_o_documento_malo() {
+    let (b, _ui) = backend(
+        Some(
+            json!({"error": {"code": "conflict", "message": "x", "data": {"current_revision": 8}}}),
+        ),
+        2000,
+    );
+    let params = validate_params(Method::ProposeDocument, propose_params(json!({}))).unwrap();
+    let e = b.call(Method::ProposeDocument, params).unwrap_err();
+    assert_eq!(e.code, Code::Conflict);
+    assert_eq!(e.data.unwrap()["current_revision"], 8);
+
+    let (b, _ui) = backend(
+        Some(json!({"error": {"code": "job_running", "message": "j"}})),
+        2000,
+    );
+    let params = validate_params(Method::ProposeDocument, propose_params(json!({}))).unwrap();
+    assert_eq!(
+        b.call(Method::ProposeDocument, params).unwrap_err().code,
+        Code::JobRunning
+    );
+
+    // Un documento que no carga se rechaza sin mostrar nada al usuario.
+    let (b, ui) = backend(Some(json!({"result": {"decision": "applied"}})), 2000);
+    let params = validate_params(
+        Method::ProposeDocument,
+        propose_params(json!({"document": {"version": 99}})),
+    )
+    .unwrap();
+    assert_eq!(
+        b.call(Method::ProposeDocument, params).unwrap_err().code,
+        Code::Invalid
+    );
+    assert!(ui.sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn propuesta_sin_respuesta_de_la_interfaz_vence_con_su_plazo_largo() {
+    // 5 s mínimos de propuesta = 50 ms de prueba + margen: mucho más que los 60 ms de una petición normal.
+    let (b, ui) = backend(None, 60);
+    let params = validate_params(
+        Method::ProposeDocument,
+        propose_params(json!({"timeout_s": 5})),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let e = b.call(Method::ProposeDocument, params).unwrap_err();
+    assert_eq!(e.code, Code::Internal);
+    assert!(
+        started.elapsed() >= Duration::from_millis(100),
+        "esperó el plazo de la propuesta"
+    );
+    // Una decisión que llega tarde ya no tiene a quién entregarse.
+    let req = ui.sent.lock().unwrap()[0].0;
+    let late: UiReply = serde_json::from_value(json!({"result": {"decision": "applied"}})).unwrap();
+    assert!(!ui.pending.fulfil(req, late));
+}
+
+#[test]
+fn una_propuesta_abierta_no_bloquea_otras_peticiones_ni_al_resto_del_puente() {
+    let (b, ui) = backend(None, 2000);
+    let b = Arc::new(b);
+    let params = validate_params(
+        Method::ProposeDocument,
+        propose_params(json!({"timeout_s": 600})),
+    )
+    .unwrap();
+    let b2 = Arc::clone(&b);
+    let waiting = std::thread::spawn(move || b2.call(Method::ProposeDocument, params));
+    // Se espera a que la propuesta esté en la interfaz.
+    while ui.sent.lock().unwrap().is_empty() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Mientras el usuario decide, otra llamada (otra conexión, otro hilo) se atiende normal.
+    let b3 = Arc::clone(&b);
+    let status = std::thread::spawn(move || b3.call(Method::Status, json!({})));
+    let status_req = loop {
+        let sent = ui.sent.lock().unwrap();
+        if let Some(r) = sent.iter().find(|r| r.1 == "status") {
+            break r.0;
+        }
+        drop(sent);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let ok: UiReply = serde_json::from_value(json!({"result": {"tabs": []}})).unwrap();
+    assert!(ui.pending.fulfil(status_req, ok));
+    assert_eq!(status.join().unwrap().unwrap(), json!({"tabs": []}));
+    assert!(
+        !waiting.is_finished(),
+        "la propuesta sigue esperando al usuario"
+    );
+    // El usuario decide.
+    let prop_req = ui.sent.lock().unwrap()[0].0;
+    let decided: UiReply =
+        serde_json::from_value(json!({"result": {"decision": "discarded"}})).unwrap();
+    assert!(ui.pending.fulfil(prop_req, decided));
+    assert_eq!(
+        waiting.join().unwrap().unwrap(),
+        json!({"decision": "discarded"})
+    );
+}
+
+#[test]
+fn propose_document_es_un_metodo_conocido_y_pasa_por_la_sesion() {
+    let (mut s, echo) = authed();
+    let v = reply(s.handle_line(
+        &req(
+            2,
+            "propose_document",
+            propose_params(json!({"timeout_s": 9999})),
+        ),
+        &echo,
+    ));
+    assert_eq!(v["result"]["method"], "propose_document");
+    assert_eq!(v["result"]["echo"]["timeout_s"], 600);
+    let v = reply(s.handle_line(&req(3, "propose_document", json!({"tab_id": "t"})), &echo));
+    assert_eq!(v["error"]["code"], "bad_request");
+    assert_eq!(echo.calls.lock().unwrap().len(), 1);
 }
 
 // ---------------------------------------------------------------------------

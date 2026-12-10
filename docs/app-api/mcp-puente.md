@@ -11,7 +11,7 @@ interfaz). Manual de usuario: `docs/manual/06b-servidor-mcp.md`.
   (preferencia `mcpLive`, que un `.tlakuprefs` ajeno nunca enciende: está en `NEVER_IMPORTED`). Sin
   ella **no hay socket ni archivo de descubrimiento**.
 - **Ningún método toca la máquina.** La lista de métodos es cerrada: `hello`, `status`,
-  `get_document`, `apply_document`, `open_path` y `focus`. Cualquier otro nombre (`connect`, `jog`,
+  `get_document`, `apply_document`, `propose_document`, `open_path` y `focus`. Cualquier otro nombre (`connect`, `jog`,
   `start_job`…) se rechaza **en el servidor** con `bad_request` y no llega a la interfaz (pruebas en
   `mcp_bridge/tests.rs`).
 - Una sola ventana: el puente habla con la ventana `main`. Las ventanas extra («Nueva ventana») no
@@ -63,6 +63,7 @@ Socket local (crate `interprocess`), **líneas JSON** (una por mensaje, máximo 
 | `status` | `{}` | `{ live_enabled, tabs: [{ tab_id, name, path \| null, revision, active, job_running }] }` |
 | `get_document` | `{ tab_id? }` (sin `tab_id` = la pestaña activa) | `{ tab_id, name, path \| null, revision, document }` |
 | `apply_document` | `{ tab_id, base_revision, document, label }` | `{ revision }` |
+| `propose_document` | `{ tab_id, base_revision, document, label, timeout_s? }` | `{ decision: "applied" \| "discarded" \| "expired", revision? }` (`revision` solo con `applied`) |
 | `open_path` | `{ path }` | `{ tab_id }` |
 | `focus` | `{}` | `{}` |
 
@@ -80,6 +81,13 @@ Socket local (crate `interprocess`), **líneas JSON** (una por mensaje, máximo 
   `label` se limpia de espacios repetidos y se corta a 120 caracteres): un Deshacer quita el lote
   entero. La interfaz avisa con un aviso discreto («El agente cambió …»). Si el documento nuevo es
   igual al actual no hay entrada ni sube la revisión.
+- `propose_document` (**modo propuesta**, extensión compatible de la versión 1: sigue siendo `protocol: 1`; una app anterior responde `bad_request` «unknown method» y el cliente debe decir que la app no lo soporta). Mismos parámetros y validación que `apply_document` (más `timeout_s`) y las mismas comprobaciones de arranque (`not_found`, `job_running`, `invalid`, `conflict` si `base_revision` no es la actual). **No cambia el documento**: la interfaz muestra el diseño propuesto junto al actual con **Aplicar** y **Descartar**, y la respuesta llega cuando el usuario decide:
+  - `applied`: se aplicó como **una sola entrada de historial** `history.agent`, igual que `apply_document`; `revision` es la nueva.
+  - `discarded`: el usuario descartó (botón, Esc); no se tocó nada.
+  - `expired`: no se tocó nada porque pasaron `timeout_s` segundos sin decisión, **el documento de la pestaña cambió mientras se decidía** (edición, deshacer, abrir otro…), se cerró la pestaña o, al aplicar, la revisión ya no era la base.
+  - `timeout_s`: espera del usuario en segundos, 120 por omisión, ajustada al rango 5 a 600 (un valor fuera de rango se ajusta; uno que no es entero sin signo es `bad_request`). Es la interfaz la que caduca; el lado Rust solo añade 15 s de margen por si la interfaz no responde (entonces `internal`).
+  - Mientras hay una propuesta abierta en una pestaña, `apply_document` y otra `propose_document` sobre ella dan `conflict` (con `data.proposal_open: true`). Si se apaga `mcpLive` o se desmonta la interfaz con una propuesta abierta, el cliente recibe `live_disabled` y no se cambió nada. Aplicar con un trabajo en curso desde la pestaña da `job_running`.
+  - **No bloquea la app**: la espera ocurre en el hilo de la conexión (la interfaz y el hilo del motor siguen libres, y la interfaz atiende otras peticiones al mismo tiempo, como lo prueba `una_propuesta_abierta_no_bloquea_otras_peticiones_ni_al_resto_del_puente`). Límite conocido: el puente solo admite **un cliente** y atiende **una petición a la vez por conexión**, así que otra petición que el mismo cliente mande mientras espera su propuesta se contesta después de la decisión. `tlaku mcp` lo avisa en la descripción de la herramienta y guarda su conexión mientras espera.
 - `open_path` abre un `.tlaku` como proyecto (si ya está abierto, activa su pestaña) o importa un
   diseño en una pestaña nueva (o en la activa si está vacía), con el flujo normal y **sin
   diálogos**. `tab_id` es la pestaña que queda activa.
@@ -92,23 +100,23 @@ Socket local (crate `interprocess`), **líneas JSON** (una por mensaje, máximo 
 | `bad_request` | Método desconocido, parámetros ausentes o mal tipados, mensaje demasiado grande, `hello` repetido |
 | `busy` | Ya hay otro cliente conectado (respuesta a su `hello`) |
 | `live_disabled` | El interruptor `mcpLive` se apagó entre tanto |
-| `conflict` | `base_revision` no es la actual; `data: { current_revision }` |
+| `conflict` | `base_revision` no es la actual, o hay una propuesta abierta en esa pestaña; `data: { current_revision }` (y `proposal_open: true` en el segundo caso) |
 | `job_running` | La pestaña es el origen de un trabajo en curso (corriendo o en pausa) |
 | `not_found` | Pestaña inexistente, o `open_path` de un archivo que no existe |
 | `invalid` | Documento que no carga; archivo que no se pudo abrir o formato no soportado |
-| `internal` | La interfaz no respondió a tiempo (10 s; 60 s en `open_path`) u otro fallo |
+| `internal` | La interfaz no respondió a tiempo (10 s; 60 s en `open_path`; `timeout_s` + 15 s en `propose_document`) u otro fallo |
 | `unauthorized` | Reservado: la app no lo manda (un token malo cierra la conexión sin responder) |
 
 ## Reenvío a la interfaz
 
 El lado Rust no conoce el documento. Valida la forma de los parámetros y reenvía `status`,
-`get_document`, `apply_document` y `open_path` a la ventana `main` con el evento `mcp://request`; la
+`get_document`, `apply_document`, `propose_document` y `open_path` a la ventana `main` con el evento `mcp://request`; la
 interfaz contesta con `mcp_bridge_reply`. Una petición sin respuesta a tiempo da `internal` y una
 respuesta tardía se descarta.
 
 | Evento | Carga |
 |---|---|
-| `mcp://request` | `{ req, method: 'status' \| 'get_document' \| 'apply_document' \| 'open_path', params }` (`params` ya validados) |
+| `mcp://request` | `{ req, method: 'status' \| 'get_document' \| 'apply_document' \| 'propose_document' \| 'open_path', params }` (`params` ya validados) |
 
 ## Comandos de Tauri
 

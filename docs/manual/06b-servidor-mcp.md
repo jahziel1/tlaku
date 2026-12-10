@@ -249,6 +249,19 @@ Con Tlaku abierto y la **conexión en vivo** encendida (**Ayuda > Conectar un ag
 
 Si Tlaku no está abierto, el agente puede igual diseñar en modo archivo, guardar el `.tlaku` y, cuando abras la app, usar `open_in_app` para mostrártelo; si no puede, te dirá cómo abrirla y encender la conexión.
 
+### Modo propuesta: tú decides antes de que cambie nada
+
+Si prefieres revisar antes de que el agente toque tu diseño, pídele que trabaje **en modo propuesta** (abre la pestaña con `open_document` y `{"app": true, "propose": true}`). En ese modo:
+
+- Sus cambios se quedan en **su copia**: tu pestaña no se mueve.
+- Cuando termina, `propose_in_app` te muestra una ventana con el diseño **actual y el propuesto lado a lado** (lo nuevo o modificado va resaltado), con la etiqueta del agente, un resumen («2 objetos nuevos…») y dos botones grandes: **Aplicar** y **Descartar**. Tlaku se trae al frente para que lo veas.
+- **Aplicar** lo deja como **una sola entrada de historial** («Agente: …»); un Deshacer lo quita entero. **Descartar** (o Esc) no cambia nada; el agente recibe el aviso, su copia vuelve a ser la tuya y te preguntará qué prefieres.
+- Si **cambias el diseño mientras la ventana está abierta**, o pasa el tiempo (2 minutos por omisión), o cierras la pestaña, la propuesta **caduca** sola y no se aplica nada; el agente lo sabe.
+- Mientras hay una propuesta abierta en esa pestaña, el agente no puede cambiarla por otra vía. Si hay un trabajo en curso desde la pestaña, **Aplicar** queda desactivado.
+- Nunca se envía nada a la máquina: ni aplicar ni descartar la conectan, la mueven ni inician trabajos.
+
+Si tu Tlaku es de una versión anterior a este modo, el agente recibe un mensaje claro que pide actualizar la app.
+
 ---
 
 Siguiente: [Vista previa y orden de corte](07-vista-previa.md)

@@ -2,7 +2,8 @@
 //!
 //! Escucha en un socket local real de `interprocess` (socket Unix o named pipe de Windows), escribe
 //! el archivo de descubrimiento y responde como lo haría la app: `hello`, `status`, `get_document`,
-//! `apply_document` (con revisiones y conflictos), `open_path` y `focus`. Las pruebas cambian su
+//! `apply_document` (con revisiones y conflictos), `propose_document` (modo propuesta: aplica, descarta,
+//! caduca o espera la decisión que dé la prueba), `open_path` y `focus`. Las pruebas cambian su
 //! estado para simular al usuario (`user_edit`), un trabajo en curso, el interruptor apagado...
 
 #![allow(dead_code)]
@@ -37,6 +38,31 @@ pub struct Applied {
     pub label: String,
 }
 
+/// Qué hace la app falsa con una propuesta (`propose_document`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProposeMode {
+    /// El usuario pulsa «Aplicar» al instante.
+    #[default]
+    Apply,
+    /// El usuario pulsa «Descartar» al instante.
+    Discard,
+    /// La propuesta caduca al instante.
+    Expire,
+    /// La propuesta queda abierta hasta que la prueba llame a `decide`; si el usuario edita la
+    /// pestaña mientras tanto, caduca.
+    Wait,
+}
+
+/// Una propuesta recibida.
+#[derive(Debug, Clone)]
+pub struct Proposal {
+    pub tab_id: Value,
+    pub base_revision: u64,
+    pub label: String,
+    pub timeout_s: u64,
+    pub document: Value,
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     pub tabs: Vec<FakeTab>,
@@ -45,7 +71,16 @@ pub struct State {
     pub hello_error: Option<String>,
     /// Si es `true`, la app lee las peticiones y no contesta (para probar el tiempo de espera).
     pub stall: bool,
+    /// Una app anterior a las propuestas: `propose_document` es un método desconocido.
+    pub no_propose: bool,
     pub applied: Vec<Applied>,
+    pub propose_mode: ProposeMode,
+    /// Propuestas recibidas, en orden.
+    pub proposals: Vec<Proposal>,
+    /// Hay una propuesta esperando (`ProposeMode::Wait`).
+    pub proposal_open: bool,
+    /// Decisión que da la prueba a la propuesta abierta (`applied` o `discarded`).
+    pub decision: Option<String>,
     pub opened: Vec<String>,
     pub focused: usize,
     pub hellos: usize,
@@ -139,6 +174,22 @@ impl FakeBridge {
         self.kick.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// El usuario decide sobre la propuesta abierta (`applied` o `discarded`).
+    pub fn decide(&self, decision: &str) {
+        self.state.lock().unwrap().decision = Some(decision.to_string());
+    }
+
+    /// Espera (hasta 5 s) a que haya una propuesta abierta.
+    pub async fn wait_for_proposal(&self) {
+        for _ in 0..1000 {
+            if self.state.lock().unwrap().proposal_open {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        panic!("la propuesta no llegó a la app falsa");
+    }
+
     /// El usuario cambia el diseño de una pestaña desde la app: sube su revisión.
     pub fn user_edit(&self, tab_id: &str, doc: Value) {
         let mut s = self.state.lock().unwrap();
@@ -228,7 +279,15 @@ async fn serve(conn: Stream, state: Arc<Mutex<State>>, kick: Arc<AtomicU64>) {
         if state.lock().unwrap().stall {
             continue;
         }
-        let reply = handle(&state, &id, &method, &params);
+        let reply = if method == "propose_document" && !state.lock().unwrap().no_propose {
+            let r = propose(&state, &id, &params, &kick, generation).await;
+            if r.is_null() {
+                return; // la conexión se cayó mientras el usuario decidía
+            }
+            r
+        } else {
+            handle(&state, &id, &method, &params)
+        };
         if write(&mut io, &reply).await.is_err() {
             return;
         }
@@ -246,6 +305,82 @@ async fn write(io: &mut BufReader<Stream>, v: &Value) -> std::io::Result<()> {
     text.push('\n');
     io.write_all(text.as_bytes()).await?;
     io.flush().await
+}
+
+/// `propose_document`: las mismas comprobaciones que `apply_document`; la decisión la da `propose_mode`.
+async fn propose(
+    state: &Mutex<State>,
+    id: &Value,
+    params: &Value,
+    kick: &AtomicU64,
+    generation: u64,
+) -> Value {
+    let (tab_id, base, mode) = {
+        let mut s = state.lock().unwrap();
+        let want = &params["tab_id"];
+        let Some(i) = s.tabs.iter().position(|t| &t.id == want) else {
+            return err(id, "not_found", "There is no tab \"missing\".", None);
+        };
+        let base = params["base_revision"].as_u64().unwrap_or(u64::MAX);
+        if s.tabs[i].job_running {
+            return err(id, "job_running", "a job is running", None);
+        }
+        if s.tabs[i].revision != base {
+            let cur = s.tabs[i].revision;
+            return err(
+                id,
+                "conflict",
+                &format!("current_revision: {cur}"),
+                Some(json!({"current_revision": cur})),
+            );
+        }
+        let proposal = Proposal {
+            tab_id: s.tabs[i].id.clone(),
+            base_revision: base,
+            label: params["label"].as_str().unwrap_or("").to_string(),
+            timeout_s: params["timeout_s"].as_u64().unwrap_or(0),
+            document: params["document"].clone(),
+        };
+        s.proposals.push(proposal);
+        (s.tabs[i].id.clone(), base, s.propose_mode)
+    };
+    let decision = match mode {
+        ProposeMode::Apply => "applied".to_string(),
+        ProposeMode::Discard => "discarded".to_string(),
+        ProposeMode::Expire => "expired".to_string(),
+        ProposeMode::Wait => {
+            state.lock().unwrap().proposal_open = true;
+            let decision = loop {
+                {
+                    let mut s = state.lock().unwrap();
+                    if let Some(d) = s.decision.take() {
+                        break d;
+                    }
+                    let rev = s.tabs.iter().find(|t| t.id == tab_id).map(|t| t.revision);
+                    if rev != Some(base) {
+                        break "expired".to_string();
+                    }
+                }
+                if kick.load(Ordering::SeqCst) != generation {
+                    state.lock().unwrap().proposal_open = false;
+                    return Value::Null;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            };
+            state.lock().unwrap().proposal_open = false;
+            decision
+        }
+    };
+    let mut s = state.lock().unwrap();
+    if decision == "applied" {
+        let Some(i) = s.tabs.iter().position(|t| t.id == tab_id) else {
+            return json!({"id": id, "result": {"decision": "expired"}});
+        };
+        s.tabs[i].doc = params["document"].clone();
+        s.tabs[i].revision += 1;
+        return json!({"id": id, "result": {"decision": "applied", "revision": s.tabs[i].revision}});
+    }
+    json!({"id": id, "result": {"decision": decision}})
 }
 
 fn handle(state: &Mutex<State>, id: &Value, method: &str, params: &Value) -> Value {

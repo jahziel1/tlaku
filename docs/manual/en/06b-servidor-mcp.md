@@ -249,6 +249,19 @@ With Tlaku open and the **live connection** on (**Help > Connect an AI Agent (MC
 
 If Tlaku is not open, the agent can still design in file mode, save the `.tlaku` and, once you open the app, use `open_in_app` to show it to you; if it cannot, it will tell you how to open the app and turn the connection on.
 
+### Proposal mode: you decide before anything changes
+
+If you would rather review before the agent touches your design, ask it to work **in proposal mode** (it opens the tab with `open_document` and `{"app": true, "propose": true}`). In that mode:
+
+- Its changes stay in **its own copy**: your tab does not move.
+- When it is done, `propose_in_app` shows you a window with the **current and the proposed design side by side** (new or changed shapes highlighted), the agent's label, a summary ("2 new objects…") and two large buttons: **Apply** and **Discard**. Tlaku comes to the front so you see it.
+- **Apply** becomes **a single history entry** ("Agent: …"); one Undo removes it all. **Discard** (or Esc) changes nothing; the agent is told, its copy goes back to yours and it will ask what you prefer.
+- If you **change the design while the window is open**, or time runs out (2 minutes by default), or you close the tab, the proposal **expires** by itself and nothing is applied; the agent knows.
+- While a proposal is open in that tab, the agent cannot change it any other way. If a job is running from the tab, **Apply** is disabled.
+- Nothing is ever sent to the machine: neither applying nor discarding connects it, moves it or starts jobs.
+
+If your Tlaku is older than this mode, the agent gets a clear message asking you to update the app.
+
 ---
 
 Next: [Preview and cut order](07-vista-previa.md)

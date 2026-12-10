@@ -4,7 +4,7 @@
 //! conoce el estado del documento: valida la forma de lo que llega y lo reenvía a la interfaz.
 //!
 //! **Lista cerrada de métodos.** Solo existen `hello`, `status`, `get_document`, `apply_document`,
-//! `open_path` y `focus`. Ninguno toca la máquina (conectar, mover, enviar, arrancar): cualquier
+//! `propose_document`, `open_path` y `focus`. Ninguno toca la máquina (conectar, mover, enviar, arrancar): cualquier
 //! otro nombre se rechaza aquí con `bad_request` y nunca llega a la interfaz.
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,11 @@ pub const MAX_LABEL_CHARS: usize = 120;
 pub const MAX_PATH_CHARS: usize = 4096;
 /// Largo máximo de un identificador de pestaña.
 pub const MAX_TAB_ID: usize = 128;
+/// Espera por omisión de una propuesta (`propose_document`), en segundos.
+pub const PROPOSE_DEFAULT_S: u64 = 120;
+/// Espera mínima y máxima que se acepta en una propuesta, en segundos.
+pub const PROPOSE_MIN_S: u64 = 5;
+pub const PROPOSE_MAX_S: u64 = 600;
 
 /// Códigos de error del protocolo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +105,7 @@ pub enum Method {
     Status,
     GetDocument,
     ApplyDocument,
+    ProposeDocument,
     OpenPath,
     Focus,
 }
@@ -111,6 +117,7 @@ impl Method {
             "status" => Method::Status,
             "get_document" => Method::GetDocument,
             "apply_document" => Method::ApplyDocument,
+            "propose_document" => Method::ProposeDocument,
             "open_path" => Method::OpenPath,
             "focus" => Method::Focus,
             _ => return None,
@@ -123,6 +130,7 @@ impl Method {
             Method::Status => "status",
             Method::GetDocument => "get_document",
             Method::ApplyDocument => "apply_document",
+            Method::ProposeDocument => "propose_document",
             Method::OpenPath => "open_path",
             Method::Focus => "focus",
         }
@@ -242,7 +250,7 @@ pub fn validate_params(method: Method, params: Value) -> Result<Value, BridgeErr
                 _ => json!({}),
             })
         }
-        Method::ApplyDocument => {
+        Method::ApplyDocument | Method::ProposeDocument => {
             let tab = text_field(&m, "tab_id", MAX_TAB_ID)?
                 .filter(|t| !t.is_empty())
                 .ok_or_else(|| bad("missing `tab_id`"))?;
@@ -263,12 +271,24 @@ pub fn validate_params(method: Method, params: Value) -> Result<Value, BridgeErr
                 .get("document")
                 .filter(|d| d.is_object())
                 .ok_or_else(|| bad("missing `document` (object)"))?;
-            Ok(json!({
+            let mut out = json!({
                 "tab_id": tab,
                 "base_revision": base,
                 "label": label,
                 "document": document,
-            }))
+            });
+            if method == Method::ProposeDocument {
+                // Espera del usuario: se acota (un valor fuera de rango se ajusta, no se rechaza).
+                let wait = match m.get("timeout_s") {
+                    None | Some(Value::Null) => PROPOSE_DEFAULT_S,
+                    Some(v) => v
+                        .as_u64()
+                        .ok_or_else(|| bad("`timeout_s` must be an unsigned integer"))?
+                        .clamp(PROPOSE_MIN_S, PROPOSE_MAX_S),
+                };
+                out["timeout_s"] = json!(wait);
+            }
+            Ok(out)
         }
         Method::OpenPath => {
             let path = text_field(&m, "path", MAX_PATH_CHARS)?

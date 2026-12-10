@@ -319,6 +319,29 @@ async fn every_reply_matches_its_output_schema() {
         .call("tlaku_open_in_app", json!({"path": "proyecto.tlaku"}))
         .await;
     check("tlaku_open_in_app", &r);
+    // Modo propuesta: las ediciones quedan locales y `tlaku_propose_in_app` espera la decisión.
+    let r = c
+        .call("tlaku_open_document", json!({"app": true, "propose": true}))
+        .await;
+    check("tlaku_open_document", &r);
+    let prop_doc = r.structured()["doc_id"].as_str().unwrap().to_string();
+    let r = c
+        .call(
+            "tlaku_apply_ops",
+            json!({"doc_id": prop_doc, "ops": [
+                {"op": "add_shape", "id": "propuesto", "shape": "circle", "d_mm": 12}
+            ]}),
+        )
+        .await;
+    check("tlaku_apply_ops", &r);
+    let r = c
+        .call(
+            "tlaku_propose_in_app",
+            json!({"doc_id": prop_doc, "label": "un círculo", "wait_s": 30}),
+        )
+        .await;
+    check("tlaku_propose_in_app", &r);
+    assert_eq!(r.structured()["decision"], "applied");
 
     let mut missing: Vec<&String> = schemas.keys().filter(|n| !covered.contains(n)).collect();
     missing.sort();
@@ -352,6 +375,8 @@ async fn server_instructions_describe_the_workflow_with_real_tools() {
         "tlaku_render_view",
         "tlaku_app_status",
         "tlaku_open_in_app",
+        "tlaku_propose_in_app",
+        "propose: true",
         "app: true",
         "--allow-dir",
     ] {

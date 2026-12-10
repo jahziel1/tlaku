@@ -9,7 +9,8 @@ import { setLanguage, t } from '@/i18n';
 import { DEFAULT_PREFS, useStore } from '@/store';
 import { emptyDocument } from '@/store/document';
 import { applyMcpLive, answerRequest, startMcpLive, useMcpLive } from './mcpLive';
-import { handleRequest } from './handlers';
+import { decideProposal, handleRequest } from './handlers';
+import { useProposals } from './proposalStore';
 
 const s = () => useStore.getState();
 let api: MockApi;
@@ -40,6 +41,7 @@ beforeEach(() => {
   s().replaceDocument(doc(1), null);
   s().setPref('mcpLive', true);
   useStore.setState({ jobState: 'idle', jobOrigin: null, notices: [] });
+  useProposals.setState({ open: [] });
   useMcpLive.setState({ running: false, error: null, configured: false });
 });
 
@@ -311,5 +313,175 @@ describe('preferencia mcpLive', () => {
     expect(bundle.prefs.mcpLive).toBe(true);
     const change = applyBundle(bundle, { prefs: DEFAULT_PREFS, shortcuts: {} }, new Set());
     expect(change.prefs.mcpLive).toBe(false);
+  });
+});
+
+describe('propose_document (modo propuesta)', () => {
+  const propose = (extra: Record<string, unknown> = {}) =>
+    handleRequest(req('propose_document', { tab_id: s().activeTabId, base_revision: s().revision, label: 'un corazón', document: doc(3), timeout_s: 120, ...extra }));
+  const open = () => useProposals.getState().open;
+  /** Lanza una propuesta y espera a que quede abierta (la respuesta llega cuando el usuario decide). */
+  async function begin(extra: Record<string, unknown> = {}) {
+    const answer = propose(extra);
+    await vi.waitFor(() => expect(open()).toHaveLength(1));
+    return answer;
+  }
+
+  it('no toca el diseño ni el historial mientras espera, y no responde hasta que el usuario decide', async () => {
+    const before = s().doc;
+    const revision = s().revision;
+    let done = false;
+    const answer = begin().then((r) => ((done = true), r));
+    await vi.waitFor(() => expect(open()).toHaveLength(1));
+    await Promise.resolve();
+    expect(done).toBe(false);
+    expect(s().doc).toBe(before);
+    expect(s().revision).toBe(revision);
+    expect(s().past).toHaveLength(0);
+    expect(open()[0]).toMatchObject({ tabId: s().activeTabId, label: 'un corazón', baseRevision: revision });
+    decideProposal(open()[0]!.id, 'discarded');
+    await answer;
+  });
+
+  it('Aplicar = una sola entrada «Agente: …» como apply_document, y el agente recibe applied con la revisión', async () => {
+    const base = s().revision;
+    const answer = begin();
+    decideProposal(open()[0]!.id, 'applied');
+    const r = await answer;
+    expect(r.error).toBeUndefined();
+    expect(r.result).toEqual({ decision: 'applied', revision: base + 1 });
+    expect(s().doc.objects).toHaveLength(3);
+    expect(s().past).toHaveLength(1);
+    expect(s().past[0]).toMatchObject({ label: 'history.agent', params: { label: 'un corazón' } });
+    expect(open()).toHaveLength(0);
+    s().undo();
+    expect(s().doc.objects).toHaveLength(1);
+  });
+
+  it('Descartar no cambia nada y el agente recibe discarded', async () => {
+    const before = s().doc;
+    const answer = begin();
+    decideProposal(open()[0]!.id, 'discarded');
+    expect((await answer).result).toEqual({ decision: 'discarded' });
+    expect(s().doc).toBe(before);
+    expect(s().past).toHaveLength(0);
+    expect(open()).toHaveLength(0);
+  });
+
+  it('caduca por tiempo con el plazo pedido y el agente recibe expired', async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = propose({ timeout_s: 30 });
+      expect(open()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(open()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect((await answer).result).toEqual({ decision: 'expired' });
+      expect(open()).toHaveLength(0);
+      expect(s().notices.at(-1)!.text).toContain('sin respuesta');
+      expect(s().past).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('caduca si el usuario cambia el diseño mientras decide, y no se aplica', async () => {
+    const stop = startMcpLive();
+    try {
+      const answer = begin();
+      s().moveObjects([s().doc.objects[0]!.id], 5, 0);
+      expect((await answer).result).toEqual({ decision: 'expired' });
+      expect(open()).toHaveLength(0);
+      expect(s().notices.at(-1)!.text).toContain('el diseño cambió');
+      expect(s().doc.objects).toHaveLength(1);
+    } finally {
+      stop();
+    }
+  });
+
+  it('caduca si se cierra la pestaña de la propuesta', async () => {
+    const stop = startMcpLive();
+    try {
+      const first = s().activeTabId;
+      const other = s().openInTab(doc(2), '/p/otra.tlaku');
+      expect(other).not.toBe(first);
+      const rev = (await ok<{ tabs: { tab_id: string; revision: number }[] }>('status')).tabs.find((x) => x.tab_id === first)!.revision;
+      const answer = handleRequest(req('propose_document', { tab_id: first, base_revision: rev, label: 'x', document: doc(3) }));
+      await vi.waitFor(() => expect(open()).toHaveLength(1));
+      s().removeTab(first);
+      expect((await answer).result).toEqual({ decision: 'expired' });
+    } finally {
+      stop();
+    }
+  });
+
+  it('mientras hay una propuesta abierta en la pestaña, apply_document da conflict; después ya funciona', async () => {
+    const answer = begin();
+    const r = await handleRequest(req('apply_document', { tab_id: s().activeTabId, base_revision: s().revision, label: 'otro', document: doc(2) }));
+    expect(r.error).toMatchObject({ code: 'conflict', data: { proposal_open: true } });
+    expect(r.error!.message).toContain('proposal');
+    expect(s().doc.objects).toHaveLength(1);
+    decideProposal(open()[0]!.id, 'discarded');
+    await answer;
+    const ok2 = await handleRequest(req('apply_document', { tab_id: s().activeTabId, base_revision: s().revision, label: 'otro', document: doc(2) }));
+    expect(ok2.error).toBeUndefined();
+  });
+
+  it('conflicto por revisión vieja, trabajo en curso, pestaña inexistente, documento malo y propuesta repetida', async () => {
+    const stale = s().revision;
+    s().moveObjects([s().doc.objects[0]!.id], 5, 0);
+    expect((await propose({ base_revision: stale })).error).toMatchObject({ code: 'conflict', data: { current_revision: s().revision } });
+    expect((await propose({ tab_id: 'no-existe' })).error?.code).toBe('not_found');
+    expect((await propose({ document: { nope: true } })).error?.code).toBe('invalid');
+    useStore.setState({ jobState: 'running', jobOrigin: { tabId: s().activeTabId } as never });
+    expect((await propose()).error?.code).toBe('job_running');
+    useStore.setState({ jobState: 'idle', jobOrigin: null });
+    expect(open()).toHaveLength(0);
+    const answer = begin();
+    expect((await propose()).error).toMatchObject({ code: 'conflict' });
+    decideProposal(open()[0]!.id, 'discarded');
+    await answer;
+  });
+
+  it('si al aplicar hay un trabajo en curso, el agente recibe job_running y no se cambia nada', async () => {
+    const answer = begin();
+    useStore.setState({ jobState: 'running', jobOrigin: { tabId: s().activeTabId } as never });
+    decideProposal(open()[0]!.id, 'applied');
+    expect((await answer).error?.code).toBe('job_running');
+    expect(s().doc.objects).toHaveLength(1);
+    expect(open()).toHaveLength(0);
+  });
+
+  it('apagar la conexión en vivo cierra la propuesta con un error claro', async () => {
+    const stop = startMcpLive();
+    try {
+      const answer = begin();
+      s().setPref('mcpLive', false);
+      expect((await answer).error?.code).toBe('live_disabled');
+      expect(open()).toHaveLength(0);
+    } finally {
+      stop();
+    }
+  });
+
+  it('una propuesta abierta no frena a las demás peticiones del puente', async () => {
+    const handlers: ((r: McpBridgeRequest) => void)[] = [];
+    vi.spyOn(api, 'on').mockImplementation(async (event, h) => {
+      if (event === 'mcp://request') handlers.push(h as never);
+      return () => undefined;
+    });
+    const stop = startMcpLive();
+    try {
+      await vi.waitFor(() => expect(handlers).toHaveLength(1));
+      handlers[0]!({ req: 10, method: 'propose_document', params: { tab_id: s().activeTabId, base_revision: s().revision, label: 'x', document: doc(2), timeout_s: 120 } });
+      await vi.waitFor(() => expect(open()).toHaveLength(1));
+      handlers[0]!({ req: 11, method: 'status', params: {} });
+      await vi.waitFor(() => expect(api.mcpBridge.replies.map((r) => r.req)).toEqual([11]));
+      decideProposal(open()[0]!.id, 'discarded');
+      await vi.waitFor(() => expect(api.mcpBridge.replies.map((r) => r.req)).toEqual([11, 10]));
+      expect(api.mcpBridge.replies[1]!.reply).toEqual({ result: { decision: 'discarded' } });
+    } finally {
+      stop();
+    }
   });
 });

@@ -59,7 +59,10 @@ If it says live, open the design the user is looking at with tlaku_open_document
 document is then linked to that tab. Work in small batches with tlaku_apply_ops (each batch appears in the app as one undoable \
 step, \"Agent: <label>\"), run tlaku_check_design and look with tlaku_render_view after each one. If the user changes the design \
 meanwhile, your batch is refused with a conflict and the document is refreshed from the app: re-read it and adapt, never retry blindly. \
-tlaku_undo on a live document sends the previous state as a new step. To show a finished file design to the user (the app is \
+tlaku_undo on a live document sends the previous state as a new step. If the user wants to review before anything changes, open \
+the tab with {app: true, propose: true}: your edits stay local, and tlaku_propose_in_app shows them in the app with Apply / \
+Discard and returns the user's decision (applied, discarded or expired; after the last two your copy is reset to the app's \
+design: ask what they want instead of retrying). To show a finished file design to the user (the app is \
 open but you worked in file mode) use tlaku_open_in_app. If the app is closed or live mode is off, keep working in file mode and tell \
 the user to open Tlaku and turn it on if they want to watch.\n\
 Units: millimeters. Origin: bottom-left, Y points up. Rotation: counter-clockwise degrees.\n\

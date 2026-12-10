@@ -47,6 +47,12 @@ pub struct Linked {
     pub tab_name: String,
     /// Revisión de la pestaña tras el último intercambio con la app.
     pub app_revision: u64,
+    /// Modo propuesta: los cambios se quedan en la copia local y solo llegan a la app cuando el
+    /// agente los propone (`tlaku_propose_in_app`) y el usuario los aplica.
+    pub propose: bool,
+    /// Revisión local del documento cuando se sincronizó con la app por última vez (al abrirlo,
+    /// al releerlo o al aplicarse una propuesta): si no cambió, no hay nada que proponer.
+    pub synced_revision: u64,
 }
 
 #[derive(Debug)]
