@@ -1,0 +1,475 @@
+# Diseño de «Scripts en sandbox» (JavaScript que solo propone operaciones de diseño)
+
+Continúa la sección 6 de [plan-mejoras-usuarios.md](plan-mejoras-usuarios.md) (114, 79 y 40 votos pedidos en
+LightBurn) y se apoya en lo que ya hizo el MCP ([plan-mcp-y-tablet.md](plan-mcp-y-tablet.md),
+[manual/06b-servidor-mcp.md](manual/06b-servidor-mcp.md)): el lenguaje de operaciones `apply_ops` y el **modo
+propuesta**. Este documento es solo diseño; no hay código todavía.
+
+## 1. Idea y decisiones
+
+Un script en JavaScript corre dentro de un motor embebido y aislado, **no hace nada por sí mismo** y termina
+entregando un **lote de las mismas operaciones de `apply_ops`**. La app aplica ese lote sobre una copia del
+documento y lo muestra con el diálogo Antes/Propuesta (Aplicar / Descartar), en **un solo paso de deshacer**. La lista
+permitida y la vista previa se escriben **una sola vez** y sirven al MCP, a los scripts y, más adelante, a la IA.
+
+| # | Decisión | Resumen |
+|---|---|---|
+| 1 | Motor | **`rquickjs`** (MIT) detrás de un trait propio; `boa_engine` queda como alternativa si falla la compilación en algún objetivo (sección 2). |
+| 2 | Contrato | Un solo objeto global `tlaku` con `script`, `doc` (solo lectura), `ops`, `geo`, `measure` y `rng`. Las operaciones llevan **los mismos campos** que `apply_ops`. |
+| 3 | Validación | Cada operación pasa por `ops::parse_ops` (la misma que el MCP) al registrarse: la lista cerrada es el enum `Op`, no una copia. |
+| 4 | Límites | 2 s de reloj con interrupción, 32 MiB, pila de 256 KiB, 1000 operaciones por script, sin `eval`/`Function`/módulos/red/archivos/temporizadores. |
+| 5 | Dónde corre | Rust: comandos de Tauri `script_inspect` y `script_run`, un cálculo a la vez en un hilo aparte. **No** en el WebView. |
+| 6 | Tablet | No en S1 ni S2. En S3, y solo después de aislar el motor en un proceso aparte (sección 5). |
+| 7 | Compartir | Archivos `.tlakuscript` locales. Nunca se ejecuta un script al abrir un documento ni al abrir el archivo. |
+| 8 | Máquina | Imposible por diseño: no hay operación de máquina y el crate no depende de ningún crate de máquina; se prueba (sección 8). |
+
+Flujo completo:
+
+```
+Diálogo «Scripts»  --source, valores, documento, selección-->  script_run (Rust, hilo aparte)
+                                                                 |  motor JS aislado: devuelve Vec<Op>
+                                                                 |  parse_ops por operación, Batch::run sobre una copia
+                                                                 v
+Diálogo de propuesta (Antes/Propuesta) <--document propuesto, resumen, notas, ms--
+   Aplicar -> UNA entrada de historial «Script: <nombre>»        Descartar -> nada cambia
+```
+
+## 2. Motor: `rquickjs` frente a `boa_engine`
+
+Datos verificados el 2026-12-10 (fuentes al final):
+
+| Criterio | `rquickjs` 0.15.0 (QuickJS) | `boa_engine` 0.22.0 |
+|---|---|---|
+| Licencia | MIT (el envoltorio y QuickJS) | Unlicense OR MIT |
+| Última versión | 0.15.0, 2026-11-27 (0.14.0 el 2026-09-18) | 0.22.0, 2026-08-28 (0.21.1 el 2026-03-29) |
+| Lenguaje | C (QuickJS) + envoltorio Rust con `unsafe` | Rust puro |
+| **Límite de tiempo** | **Sí:** `Runtime::set_interrupt_handler(Box<dyn FnMut() -> bool + Send>)`; si devuelve `true` el intérprete lanza una excepción **no capturable** | **No hay gancho de interrupción ni reloj.** Solo `RuntimeLimits`: límite de iteraciones de bucle, de recursión y de pila |
+| **Límite de memoria** | **Sí:** `set_memory_limit(bytes)` | **No hay** |
+| Límite de pila | `set_max_stack_size` (256 KiB por omisión) | `RuntimeLimits::set_stack_size_limit` |
+| Subproceso / `Send` | El `Runtime` se crea y se usa en un hilo propio | `Context` es `!Send` y `!Sync` |
+| Velocidad | Rápida (QuickJS declara +42 % en su versión de 2026-06-04) | Más lenta (sin medir aquí; sobra para scripts de diseño) |
+| Conformidad | QuickJS declara casi el 100 % de test262 con ES2025 | «Más del 90 %» según su README |
+| Compilación cruzada | Compila C con `cc`. Enlaces ya generados para macOS aarch64/x86_64, Linux aarch64/x86_64, Windows GNU; **Windows MSVC figura como experimental** (x86_64 probado, aarch64 sin probar); `aarch64-apple-darwin` sin estado de prueba en su README | Cualquier objetivo de Rust, sin compilador de C |
+| Mantenimiento | Releases cada pocas semanas; el README la llama «casi completa y estable» | Activa (release 0.21 a 0.22 en 2026), se declara «experimental» |
+
+**Decisión: `rquickjs`.** Razón central: el plan exige *tiempo por reloj y memoria*, y solo QuickJS los trae. En Boa,
+un `while(true){}` se corta con el límite de iteraciones (que es una cifra difícil de elegir, ver la discusión
+#3238 de Boa), pero `"x".repeat(2**30)`, un arreglo gigante o una expresión regular patológica no tienen tope de
+tiempo ni de memoria, y el hilo no se puede matar con seguridad. Con QuickJS el límite lo impone el motor.
+
+Lo que se acepta a cambio:
+
+- **C con `unsafe` dentro del proceso.** Se mitiga con límites del motor (sección 4), un contexto con solo los
+  intrínsecos que se usan y, en S3, ejecutarlo en un **proceso hijo** que se puede matar y cuyo cuelgue no tumba la
+  app (la app ya se lanza a sí misma con `mcp` como primer argumento: `main.rs`).
+- **Compilar C en cada objetivo.** El repo ya compila C (el crate `cc` está en `Cargo.lock`), pero no se ha probado
+  con QuickJS en Windows MSVC, macOS universal, Linux ARM64 ni Flatpak.
+- **Se aísla el motor detrás de un trait** (`ScriptEngine::run(source, input, limits) -> Result<Output, ScriptError>`)
+  para poder cambiar a Boa sin tocar la API ni la interfaz. Con Boa los límites de tiempo y memoria pasarían a
+  depender del proceso hijo (matarlo), que de todos modos es la red de seguridad de S3.
+
+**Paso previo obligatorio (S1-0, medio día, antes de escribir la API):** compilar un «hola» con `rquickjs` en los
+cinco objetivos de `release.yml` (macOS universal, Windows x86_64 MSVC, Linux x86_64, Linux aarch64 nativo y el
+Flatpak), **medir el aumento del binario** (`cargo bloat` o diferencia del instalador; en este documento **no hay
+medida**: solo la cifra de QuickJS, 367 KiB de código x86 para un «hola» según su sitio, contra una estimación sin
+medir de varios MiB para Boa), correr `cargo deny check licenses sources` y confirmar qué QuickJS empaqueta el
+`rquickjs-sys` (el original o el fork `quickjs-ng`, ambos MIT). **Si algún objetivo no compila, se cambia a Boa y se
+sigue** (sección 9, riesgos).
+
+## 3. API para el script
+
+### 3.1 Formato y versión
+
+Un archivo `.tlakuscript` es **texto JavaScript UTF-8**, de hasta 64 KiB, que llama una sola vez a `tlaku.script`:
+
+```js
+tlaku.script({
+  api: 1,                      // versión del contrato; si es mayor que la de la app, no corre
+  name: 'Nombre visible',
+  description: 'Una línea.',
+  params: { /* ver 3.4; opcional */ },
+  run(p) { /* construye operaciones con tlaku.ops */ },
+});
+```
+
+Dos fases, cada una en un contexto nuevo (nada se conserva entre corridas):
+
+1. **Inspeccionar** (`script_inspect`): se evalúa el archivo con tope de 500 ms; `tlaku.script` solo **registra** el
+   nombre, la descripción y los parámetros, y `run` no se llama. La interfaz arma el formulario con eso.
+2. **Ejecutar** (`script_run`): se evalúa de nuevo y se llama `run(valores)` con los valores ya validados.
+
+Un archivo sin `tlaku.script`, o que lo llama dos veces, es un error con mensaje claro.
+
+### 3.2 `tlaku.doc` (solo lectura)
+
+Objeto **congelado** (`Object.freeze` profundo) armado en Rust con los mismos tipos que ya usa el MCP
+(`describe::object_info` y `describe::layer_infos`); en milímetros, Y hacia arriba:
+
+| Miembro | Contenido |
+|---|---|
+| `layers` | `[{ index, name, color, mode, speed_mm_min, power_pct, passes, output, visible, objects }]` |
+| `objects` | `[{ id, kind, layer, layer_color, bbox_mm: [x0,y0,x1,y1], closed, contours, nodes, group, hidden, locked, text }]` (tope 20 000, el mismo `MAX_OBJECTS`) |
+| `selection` | ids de la selección al pulsar «Ejecutar» (la interfaz los manda con el documento) |
+| `bounds_mm` | caja de todo el documento, o `null` |
+| `find(id)`, `byLayer(nombre)`, `selectionBounds()` | ayudas puras sobre lo anterior |
+
+**No incluye puntos ni trayectorias** en S1 ni S2 (solo cajas). Un `tlaku.doc.outline(id, tol_mm)` con puntos y tope
+llega en S3 si lo piden.
+
+### 3.3 `tlaku.ops.*` (las mismas operaciones de `apply_ops`)
+
+Una función por variante de `Op` (`crates/tlaku-mcp/src/ops/mod.rs`), con **los mismos nombres de campo** (snake_case)
+y objetos de parámetros idénticos al JSON de `apply_ops`; así el manual del MCP documenta las dos cosas. Los nombres de
+función van en camelCase, como en JavaScript:
+
+| Función | Operación | Notas |
+|---|---|---|
+| `addShape({...})` | `add_shape` | rect, rounded_rect, circle, ellipse, polygon y `path` (datos SVG `d`: cualquier forma) |
+| `addText({...})` | `add_text` | hasta 2000 caracteres; fuente por omisión «Hershey Roman Simplex» |
+| `transform({...})` | `transform` | mover, escalar, girar, espejo, ajustar a recuadro |
+| `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer` | las del mismo nombre | |
+| ~~`importSvg`~~ | `import_svg` | **fuera en S1 y S2**: pasa por un archivo temporal del proceso (`ops/svg.rs`, `temp_dir()`) y su campo `path` lee el disco. `addShape` con `path` cubre cualquier forma; en S3 se reconsidera con una versión que importe desde memoria |
+
+Reglas:
+
+- **Cada función devuelve el id** del objeto que crea (o la lista de ids). Si el script no da `id`, el constructor
+  asigna uno propio (`s_1`, `s_2`...) que no choca con los ids de `tlaku.doc` ni con los que el mismo script ya usó, porque
+  el script corre **antes** de aplicar el lote y no puede esperar los ids que inventaría Rust. Así
+  `const a = ops.addShape(...); ops.transform({ ids: a, rotate_deg: 15 })` funciona.
+- `duplicate` con `count` mayor que 1 devuelve `null` (los ids de las copias los fija Rust al aplicar); para encadenar,
+  usar `count: 1` (el constructor da `new_ids`) o crear en un bucle.
+- **Validación inmediata:** al llamar a la función, el constructor pasa esa operación por `parse_ops` (campos
+  desconocidos, tipos, `MAX_OPS` propio) y, si falla, **lanza el error en esa línea del script**. Los errores
+  semánticos (un id que no existe, una unión de contornos abiertos) aparecen al aplicar el lote sobre la copia
+  (`Batch::run`, todo o nada) y se asocian a la línea de la llamada que generó esa operación (se guarda al registrarla).
+- Para scripts se usa un tope de **1000 operaciones** (el MCP queda en `MAX_OPS` = 200). Hace falta que `parse_ops` reciba
+  el tope como parámetro; el valor se confirma midiendo en S1 (rejilla de 20×20 son 800 operaciones). El tope de objetos
+  del documento (`MAX_OBJECTS`, 20 000) se mantiene.
+
+### 3.4 `params`: el formulario
+
+Cada parámetro es un objeto con `type`, `label` (texto en el idioma del autor; opcional `label_en`), `default`, y los
+campos de su tipo:
+
+| `type` | Valor que recibe `run` | Campos extra |
+|---|---|---|
+| `number` | número finito | `min`, `max`, `step`, `unit` (solo etiqueta, p. ej. `'mm'`) |
+| `integer` | entero | `min`, `max` |
+| `text` | texto | `max_length` (por omisión 200) |
+| `list` | arreglo de textos (una línea por elemento, sin vacías) | `max_items` (por omisión 100), `max_length` |
+| `bool` | `true` o `false` | |
+| `choice` | uno de `options` | `options: [{ value, label }]` |
+| `layer` | nombre de capa | existente o por crear; `default` obligatorio |
+
+Rust **valida y acota** los valores contra la declaración (rango, longitud, opción conocida) antes de llamar a
+`run`; el script nunca ve un valor fuera de lo declarado. Si falta un parámetro, se usa su `default`. Hasta 24
+parámetros por script.
+
+### 3.5 Ayudas puras
+
+Sin estado y sin acceso a nada; se escriben una vez en un preludio de JavaScript que va dentro del binario:
+
+| Miembro | Para qué |
+|---|---|
+| `tlaku.geo.polar(cx, cy, r, grados)` | `[x, y]` del punto sobre un círculo (grados antihorarios desde +X) |
+| `tlaku.geo.grid(cols, filas, dx, dy)` | arreglo de `{ i, col, row, x, y }`, `row` crece hacia arriba |
+| `tlaku.geo.rotate([x,y], grados, [cx,cy])`, `lerp`, `range`, `round(n, dec)`, `bboxUnion`, `bboxCenter` | cuentas habituales |
+| `tlaku.measure.text(texto, { font, size_mm, bold, italic, letter_spacing_mm })` | `{ w_mm, h_mm }` con el **mismo motor de texto** que `add_text` (`tlaku-text`); es lectura pura; tope de 500 llamadas y 2000 caracteres |
+| `tlaku.rng(semilla)` | generador pseudoaleatorio determinista (el script no tiene `Math.random` ni `Date`, para que una vista previa se pueda repetir idéntica) |
+
+### 3.6 Tres scripts reales
+
+**Rejilla de N×M con numeración** (800 operaciones en el peor caso, 20×20):
+
+```js
+tlaku.script({
+  api: 1,
+  name: 'Rejilla numerada',
+  description: 'Rejilla de columnas x filas de cuadrados con su número grabado al centro.',
+  params: {
+    cols:   { type: 'integer', label: 'Columnas', default: 4, min: 1, max: 20 },
+    rows:   { type: 'integer', label: 'Filas', default: 3, min: 1, max: 20 },
+    size:   { type: 'number', label: 'Lado', unit: 'mm', default: 20, min: 2, max: 200 },
+    gap:    { type: 'number', label: 'Separación', unit: 'mm', default: 4, min: 0, max: 50 },
+    start:  { type: 'integer', label: 'Primer número', default: 1, min: 0, max: 9999 },
+    x:      { type: 'number', label: 'Origen X', unit: 'mm', default: 0 },
+    y:      { type: 'number', label: 'Origen Y', unit: 'mm', default: 0 },
+    cut:    { type: 'layer', label: 'Capa de corte', default: 'Corte' },
+    engrave:{ type: 'layer', label: 'Capa del número', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, geo } = tlaku;
+    for (const c of geo.grid(p.cols, p.rows, p.size + p.gap, p.size + p.gap)) {
+      const x = p.x + c.x, y = p.y + c.y;
+      const n = p.start + (p.rows - 1 - c.row) * p.cols + c.col;   // se numera de arriba hacia abajo
+      ops.addShape({ shape: 'rect', at: [x, y], w_mm: p.size, h_mm: p.size, layer: p.cut });
+      ops.addText({ text: String(n), size_mm: p.size * 0.4, at: [x + p.size / 2, y + p.size / 2],
+                    align: 'center', valign: 'middle', layer: p.engrave });
+    }
+  },
+});
+```
+
+**Texto en círculo** (una letra por posición, girada a la tangente):
+
+```js
+tlaku.script({
+  api: 1,
+  name: 'Texto en círculo',
+  description: 'Reparte las letras sobre un arco, de izquierda a derecha por la parte de arriba.',
+  params: {
+    text:   { type: 'text', label: 'Texto', default: 'GRACIAS POR VENIR', max_length: 100 },
+    radius: { type: 'number', label: 'Radio', unit: 'mm', default: 30, min: 5, max: 300 },
+    size:   { type: 'number', label: 'Altura de letra', unit: 'mm', default: 6, min: 1, max: 60 },
+    arc:    { type: 'number', label: 'Arco', unit: 'grados', default: 240, min: 20, max: 360 },
+    ring:   { type: 'bool', label: 'Dibujar el aro', default: true },
+    layer:  { type: 'layer', label: 'Capa', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, geo } = tlaku;
+    const chars = Array.from(p.text);
+    const step = chars.length > 1 ? p.arc / (chars.length - 1) : 0;
+    const first = 90 + p.arc / 2;                       // arranca a la izquierda de la cima
+    chars.forEach((ch, i) => {
+      if (ch.trim() === '') return;
+      const a = first - i * step;
+      const [x, y] = geo.polar(0, 0, p.radius, a);
+      const id = ops.addText({ text: ch, size_mm: p.size, at: [x, y], align: 'center',
+                               valign: 'bottom', layer: p.layer });
+      ops.transform({ ids: id, rotate_deg: a - 90, pivot_mm: [x, y] });
+    });
+    if (p.ring) ops.addShape({ shape: 'circle', at: [0, 0], d_mm: 2 * (p.radius - 3), layer: p.layer });
+  },
+});
+```
+
+**Placas con nombres desde una lista** (ancho de cada placa según su texto, con un agujero de colgar):
+
+```js
+tlaku.script({
+  api: 1,
+  name: 'Placas con nombres',
+  description: 'Una placa por nombre, tan ancha como lo pida el texto, con un agujero a la izquierda.',
+  params: {
+    names:  { type: 'list', label: 'Nombres (uno por línea)', default: ['Ana', 'Luis', 'Marta'], max_items: 40 },
+    height: { type: 'number', label: 'Alto de la placa', unit: 'mm', default: 18, min: 8, max: 80 },
+    text:   { type: 'number', label: 'Altura del texto', unit: 'mm', default: 7, min: 2, max: 40 },
+    margin: { type: 'number', label: 'Margen', unit: 'mm', default: 4, min: 1, max: 20 },
+    gap:    { type: 'number', label: 'Separación', unit: 'mm', default: 3, min: 0, max: 30 },
+    cut:    { type: 'layer', label: 'Capa de corte', default: 'Corte' },
+    engrave:{ type: 'layer', label: 'Capa del texto', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, measure } = tlaku;
+    const hole = 3.5;                                   // diámetro del agujero, mm
+    let y = 0;
+    for (const name of p.names) {
+      const tw = measure.text(name, { size_mm: p.text }).w_mm;
+      const w = tw + 3 * p.margin + hole;
+      ops.addShape({ shape: 'rounded_rect', at: [0, y], w_mm: w, h_mm: p.height,
+                     r_mm: Math.min(3, p.height / 3), layer: p.cut });
+      ops.addShape({ shape: 'circle', at: [p.margin + hole / 2, y + p.height / 2], d_mm: hole, layer: p.cut });
+      ops.addText({ text: name, size_mm: p.text, at: [2 * p.margin + hole, y + p.height / 2],
+                    valign: 'middle', layer: p.engrave });
+      y += p.height + p.gap;
+    }
+  },
+});
+```
+
+Estos tres son los ejemplos incluidos en la app (S2) **y** pruebas: cada uno corre con sus valores por omisión y se
+comprueba su conteo de operaciones y que el lote se aplica sin error.
+
+## 4. Aislamiento y límites
+
+**Principio: lista blanca, no lista negra.** El contexto se crea **solo con los intrínsecos que hacen falta**
+(objetos base, `Array`, `Map`/`Set`, `JSON`, `RegExp`, `Math` sin `random`, `String`, `Number`, `Symbol`, arreglos tipados).
+**No** se cargan `Eval` (sin él no existen `eval` ni el constructor `Function`), `Date`, `Proxy`, `Promise` ni
+`BigInt`, ni se registra cargador de módulos. Los nombres exactos de los intrínsecos de `rquickjs` se confirman en
+S1-0. Lo único que se agrega son las funciones de `tlaku`, que son «registrar» y «leer»; ninguna toca el
+sistema.
+
+| Límite | Valor por omisión | Cómo se impone | Qué ve el usuario |
+|---|---|---|---|
+| Tiempo de `run` | 2 s de reloj (500 ms en «inspeccionar») | `set_interrupt_handler` compara contra la hora límite y una bandera de cancelar | «El script tardó más de 2 s y se detuvo (línea N)». La excepción **no es capturable** con `try/catch` |
+| Memoria | 32 MiB | `set_memory_limit` | «El script usó demasiada memoria y se detuvo» |
+| Pila | 256 KiB | `set_max_stack_size` | Error de recursión con línea |
+| Operaciones | 1000 | contador en el constructor | «Más de 1000 operaciones: divide el trabajo» |
+| Texto de entrada | script 64 KiB; operaciones serializadas 4 MiB; `measure.text` 500 llamadas | Rust | mensaje con el tope |
+| Tiempo de aplicar el lote | 10 s, comprobado **entre** operaciones | `Batch::run` por pasos con bandera | «El lote tardó demasiado» |
+| Un cálculo a la vez | 1 | semáforo (igual que `design_cut_preview`) | «Hay otro script en curso» |
+
+**Bucle infinito:** `while (true) {}` cae en el gancho de interrupción a los pocos milisegundos de pasar los 2 s; la
+corrida se cancela, el documento **no cambia** (el lote nunca llegó a aplicarse), se muestra el error con la línea
+donde estaba y se pueden seguir usando la app y el diálogo. Las excepciones por memoria y pila también cancelan toda la
+corrida (no se permite al script «recuperarse» de un tope).
+
+**Lo que el gancho de tiempo no cubre** (hay que decirlo): una operación nativa larga dentro del motor (por ejemplo
+una expresión regular con retroceso catastrófico) y una operación de geometría de Rust muy pesada (una booleana
+enorme) no se interrumpen a mitad. Se mitigan con los topes de memoria, de puntos y de objetos, y se **prueban** en S1
+(sección 9, fase S1); si una de esas pruebas no corta a tiempo, el proceso hijo con muerte forzada de S3 pasa a ser requisito
+de S1.
+
+**Sin acceso:** no existen `fetch`, `XMLHttpRequest`, `WebSocket`, `setTimeout`, `setInterval`, `require`, `import()`,
+`process`, `window`, `document`, `localStorage`, `__TAURI__` ni `invoke`; una prueba compara los nombres propios de
+`globalThis` con una **lista exacta** y falla si aparece uno más. El script no recibe preferencias, perfil de la máquina,
+rutas del disco ni datos de conexión: el documento que se le pasa va sin las rutas del disco (la interfaz usa la
+misma limpieza que `docsync.rs`).
+
+## 5. Dónde corre
+
+| Pieza | Decisión |
+|---|---|
+| Crate | `crates/tlaku-script` (nuevo). Depende de `tlaku-mcp` para `ops::{Op, Batch, parse_ops}` y del documento (`tlaku-doc`), y de `tlaku-text` para `measure.text`. **No depende de ningún crate de máquina.** La app ya enlaza `tlaku-mcp`, así que no suma peso; si `rmcp`/`axum` estorban a las pruebas de `tlaku-script`, se extrae `ops/` a un `tlaku-ops` (pendiente a medir, no bloquea S1) |
+| Comando `script_inspect` | `{ source }` → `{ meta: { api, name, description, params[] } }` o `{ error: { message, line, column } }` |
+| Comando `script_run` | `{ source, values, document, selection }` → `{ ops[], document, summary, notes[], stats: { ms, ops } }` o `{ error }`. Devuelve el **documento ya aplicado** (para la vista previa) y el lote (para el resumen) |
+| Hilo | `std::thread` propio por cálculo con el semáforo de un cálculo a la vez; el comando de Tauri espera sin bloquear la ventana (`spawn_blocking`) |
+| Archivos de la app | `apps/desktop/src-tauri/src/script/{mod,inspect,run}.rs` (comandos finos sobre `tlaku-script`) |
+| Argumentos | Llegan en snake_case desde `api.ts`: los dos comandos llevan `#[tauri::command(rename_all = "snake_case")]` (regla del proyecto: el modo mock no detecta este error). El `mock` los simula con un intérprete mínimo o resultados fijos de los ejemplos |
+
+**Tablet.** La tablet no corre Rust local: usa la lista blanca `ALLOWED` de `design_remote/dispatch.rs`. `script_run`
+cumple los cuatro criterios de entrada (no recibe rutas, no toca estado global, no habla con la máquina ni la red, devuelve
+lo que calcula), así que **podría** entrar. Decisión:
+
+- **No en S1 ni S2.** Primero se prueba el motor en la PC.
+- **En S3, después de aislar el motor en un proceso hijo** (muerte forzada a los 2 s, memoria acotada por el sistema, un
+  cuelgue no tumba la app). Razón: el emparejamiento ya permite editar, pero **ejecutar código** en la PC desde un
+  dispositivo remoto agrega superficie; con el proceso hijo y sus topes el riesgo queda en un costo de CPU acotado.
+- Entonces cumple lo mismo que `design_cut_preview`: un cálculo a la vez, tope de tamaño, sin disco; y se agrega a
+  `ALLOWED`, a su brazo en `dispatch` y a la lista fija de la prueba `the_list_is_exactly_this` (tres sitios, a propósito).
+- La interfaz de la tablet reutiliza el diálogo con el editor en `textarea`; un teclado táctil para JavaScript es
+  incómodo, así que la tablet **abre y ejecuta** scripts guardados y solo edita los parámetros, no el código (S3).
+
+## 6. Interfaz
+
+Comando del registro `script.open` (como `help.mcp`) que abre el diálogo **«Scripts»** (`apps/desktop/src/features/scripts/`).
+
+| Zona | Contenido |
+|---|---|
+| Lista | Ejemplos incluidos (los tres de arriba) y, en S3, «Mis scripts» (carpeta propia de la app) |
+| Editor | `textarea` con números de línea y marca en la línea del error. Resaltado mínimo propio (palabras clave, cadenas, comentarios, números; menos de 100 líneas, S2). **Sin CodeMirror por ahora**: es una dependencia grande y nueva, se pierde la accesibilidad ya probada del `textarea` nativo (el repo corre `axe` y `jsx-a11y`); se reconsidera si hay demanda (sus paquetes son MIT, licencia y tamaño **sin verificar aquí**) |
+| Parámetros | Formulario armado con `script_inspect` (en S2; se vuelve a leer, con retardo, al editar el código) |
+| Acciones | **Abrir** y **Guardar** `.tlakuscript` (diálogo de archivos de Tauri), **Vista previa** |
+| Resultado | Resumen («Crea 24 objetos; 37 ms»), avisos y errores |
+
+**Vista previa = el diálogo de propuesta que ya existe.** `ProposalHost.tsx` muestra el diseño actual y el propuesto
+lado a lado; `proposalStore.ts` y `proposalHost` están hechos para el puente del MCP (llevan un `settle` de la respuesta
+del agente). Cambios previstos:
+
+- `Proposal` gana `source: 'agent' | 'script'`. Una propuesta de **script** se abre en local (sin puente, sin `timeout_s`
+  de reloj: la persona está en la pantalla) y su `settle` solo cierra el diálogo.
+- Aplicar sigue pasando por `resolveProposal` / `applyDocumentResult(..., true)`: **una sola entrada de historial**, con la
+  etiqueta nueva `history.script` = «Script: {nombre}» (el MCP usa «Agente: {label}»); un Deshacer la quita entera.
+- Siguen valiendo la caducidad por cambio de revisión o por cerrar la pestaña, y que **Aplicar** quede desactivado si la
+  pestaña tiene un trabajo en curso (`job_running`).
+- Un botón **«Ajustar»** en la propuesta de script descarta y vuelve al diálogo con los valores conservados (S2).
+- Textos nuevos siempre en `es` y `en` (no idénticos), en `src/i18n/{es,en}/scripts.ts`.
+
+**Errores con línea y columna.** El motor da el mensaje y la pila del error (la línea siempre; la columna cuando QuickJS
+la entrega: se verifica en S1 con un caso de sintaxis y otro en ejecución). Formato: «Línea 12, columna 5: ...».
+Los errores de `parse_ops` y de `Batch::run` llevan la línea de la llamada a `tlaku.ops.*` que generó esa operación
+(el constructor guarda `new Error().stack` al registrar cada operación). Si la columna no existe, solo la línea.
+
+## 7. Compartir scripts
+
+- **Solo archivos locales** (`.tlakuscript`, texto plano). Nada de tienda, biblioteca en línea ni descarga automática.
+- **Nunca se ejecuta un script al abrir un documento.** Los scripts **no** se guardan dentro del `.tlaku` (el plan
+  dejaba esa opción apagada de fábrica: queda **descartada** para no abrir la puerta a «abro un diseño y corre código»).
+  Tampoco viajan en `.tlakuprefs`.
+- Abrir un `.tlakuscript` desde el sistema (`app://open-files`, `externalOpen.tsx`) **solo carga el texto en el diálogo**, sin
+  inspeccionarlo ni ejecutarlo, con un aviso: «Revisa el código antes de ejecutarlo». Ejecutar siempre es una acción
+  explícita de la persona, y aun así el resultado pasa por la vista previa antes de tocar el diseño.
+- Un script ajeno es código ajeno: por eso el sandbox y la vista previa son la defensa, no la confianza en el autor.
+
+## 8. Seguridad de la máquina
+
+Un script **no puede** arrancar, mover ni conectar la máquina, por construcción y no por una verificación:
+
+1. Su única salida es un `Vec<Op>`, y `Op` no tiene ninguna variante de máquina (diseño de `tlaku-mcp`).
+2. `tlaku-script` no depende de `tlaku-grbl`, `tlaku-ruida`, `tlaku-lhymicro`, `tlaku-galvo`, `tlaku-emu` ni del módulo de
+   conexión de la app; el motor no tiene objetos `machine` ni acceso a `invoke`.
+3. Aplicar o descartar la propuesta nunca abre el diálogo de trabajo ni envía nada (igual que el modo propuesta del MCP).
+4. Las rutas de aplicar son las del documento; el preflight de la máquina sigue siendo la única puerta para enviar.
+
+**Cómo se prueba** (sin hardware):
+
+| Prueba | Qué garantiza |
+|---|---|
+| `deps_have_no_machine_crates` | lee `cargo metadata` de `tlaku-script` y falla si aparece un crate de máquina, de red o de `tauri` |
+| `ops_match_op_enum` | la lista de funciones de `tlaku.ops` (menos `importSvg`) es **igual** a las variantes de `Op`; agregar una variante al enum falla la prueba hasta decidir si se expone |
+| `globals_are_exactly_this` | los nombres propios de `globalThis` y de `tlaku` son una lista fija |
+| `no_dynamic_code` | `eval('1')`, `new Function('return 1')`, `(()=>{}).constructor('return 1')()`, el constructor de `async function` y `[].constructor.constructor(...)` fallan |
+| `no_io_names` | `fetch`, `require`, `import('x')`, `setTimeout`, `process`, `globalThis.process`, `Date`, `Math.random` no existen |
+| Frontend | aplicar una propuesta de script no llama a ningún comando de máquina (el mock cuenta las llamadas) |
+
+## 9. Fases
+
+| Fase | Alcance | Esfuerzo |
+|---|---|---|
+| **S1** | Motor, API mínima y diálogo | M a L |
+| **S2** | Parámetros, ayudas y ejemplos | M |
+| **S3** | Tablet, proceso aislado, «Mis scripts» y lo demás | M |
+
+### S1: motor, API mínima y diálogo
+
+- **S1-0:** el paso previo de la sección 2 (compilar en los cinco objetivos, medir tamaño, `cargo deny`, nombres de intrínsecos,
+  `cargo bloat`). Resultado escrito en este documento. Sin pasar esto no se escribe más.
+- Crate `tlaku-script`: trait `ScriptEngine`, implementación con `rquickjs`, límites, `tlaku.script` (sin `params`
+  todavía), `tlaku.doc` mínimo (`layers`, `objects`, `selection`), `tlaku.ops.*` con validación por `parse_ops` y la línea
+  del error.
+- `parse_ops` con tope de operaciones como parámetro; la ruta del MCP no cambia.
+- Comando `script_run` (y `script_inspect` solo devuelve nombre y descripción). Diálogo con `textarea`, abrir/guardar
+  `.tlakuscript`, vista previa con el diálogo de propuesta local y una sola entrada de historial.
+- **Pruebas de Rust:** bucle infinito se corta a los 2 s y el documento queda intacto; `"x".repeat(2**30)` y un arreglo de mil
+  millones se cortan por memoria; recursión sin fin se corta por pila; expresión regular patológica corta a tiempo (o se
+  documenta que no y se sube el proceso hijo a S1); todas las de la sección 8; 1000 operaciones pasan y 1001 fallan; un error
+  de `parse_ops` y uno de `Batch::run` traen la línea correcta; el lote produce el **mismo documento** que `apply_ops`
+  con las mismas operaciones; un script que no llama a `tlaku.script` o lo llama dos veces da error claro.
+- **Pruebas de interfaz (`vitest`):** abrir propuesta de script, Aplicar crea **una** entrada de historial y Deshacer la
+  quita; Descartar no cambia nada; cambiar el diseño la caduca; con trabajo en curso Aplicar está desactivado; errores con
+  línea marcados en el editor; abrir un `.tlakuscript` no ejecuta nada.
+- Documentar en `docs/app-api/` (archivo nuevo `scripts.md` y fila en el `README.md`), `docs/mapa.md` y un capítulo corto del manual.
+
+### S2: parámetros, ayudas y ejemplos
+
+- `params` completo (7 tipos, validación y acotado en Rust, formulario en la interfaz, valores recordados por script en la sesión).
+- `tlaku.geo`, `tlaku.measure.text`, `tlaku.rng`, `tlaku.doc.find/byLayer/selectionBounds`; el botón «Ajustar».
+- Los tres ejemplos incluidos, resaltado mínimo del editor, columna en los errores si el motor la da.
+- **Pruebas:** cada tipo de parámetro (rango, longitud, opción inválida, lista con vacías, default); rechazo de más de 24 parámetros;
+  los **tres ejemplos** como pruebas con sus valores por omisión (rejilla 4×3 = 24 operaciones, texto en círculo, placas) y con
+  valores máximos (rejilla 20×20 dentro del tope); `measure.text` coincide con el ancho real de `add_text` (misma fuente,
+  tolerancia de 0,01 mm); `rng` con la misma semilla da lo mismo; formulario accesible (`axe`).
+
+### S3: lo demás
+
+- **Proceso hijo** para ejecutar el motor (la propia app con un primer argumento nuevo, como `mcp`): muerte forzada, memoria
+  acotada por el sistema, cuelgue sin tumbar la app. Pruebas: un script que cuelga el motor se mata y la app sigue; el hijo
+  muerto no deja archivos.
+- **Tablet:** `script_run` y `script_inspect` en `ALLOWED` (tres sitios), la hoja de scripts en la tablet (abre, guarda en el
+  dispositivo y ejecuta; no edita código). Pruebas de `dispatch`: está en la lista y el resto sigue prohibido; un cálculo a la vez.
+- «Mis scripts» (carpeta propia de la app, con importar y exportar), `tlaku.doc.outline`, `importSvg` desde memoria, tamaño de la
+  cama como dato de lectura (`tlaku.doc.bed_mm`), manual completo con una galería de recetas.
+- Fuera de alcance incluso aquí: asincronía, módulos, persistencia entre corridas, red y archivos.
+
+## 10. Riesgos y qué se queda fuera
+
+| Riesgo | Mitigación |
+|---|---|
+| `rquickjs` no compila en un objetivo (Windows MSVC figura como experimental; macOS aarch64 sin estado de prueba en su README) | S1-0 lo averigua **antes** de escribir código; fallback a Boa detrás del mismo trait, con los límites de tiempo y memoria pasando al proceso hijo |
+| Un error de memoria en el C de QuickJS tumba la app | Contexto mínimo, límites, y proceso hijo en S3; si las pruebas de S1 muestran un corte que no responde, el proceso hijo sube a S1 |
+| Una operación de Rust (booleana enorme) no se interrumpe | Tope de objetos y puntos, comprobación entre operaciones, proceso hijo |
+| El contrato se vuelve público y se rompe | `api: 1` desde el principio; un script con una versión mayor no corre y avisa; los cambios solo suman |
+| `Batch` fuerza el tope de 200 del MCP | `parse_ops` recibe el tope; se mide el costo de 1000 operaciones en S1 |
+| Scripts de terceros con mala intención | Nunca se ejecutan solos, sandbox, vista previa obligatoria y un solo Deshacer |
+
+**Fuera de este diseño:** que el agente del MCP ejecute scripts (ya tiene `apply_ops`), una tienda de scripts, scripts dentro
+del documento, edición de código en la tablet, depurador paso a paso.
+
+## Fuentes
+
+- crates.io `boa_engine`: <https://crates.io/api/v1/crates/boa_engine> (0.22.0, 2026-08-28, Unlicense OR MIT).
+- crates.io `rquickjs`: <https://crates.io/api/v1/crates/rquickjs> (0.15.0, 2026-11-27, MIT).
+- `RuntimeLimits` de Boa (iteraciones, recursión, pila; sin tiempo ni memoria): <https://docs.rs/boa_engine/latest/boa_engine/vm/struct.RuntimeLimits.html>; `Context` de Boa 0.22 (`!Send`, sin gancho de interrupción): <https://docs.rs/boa_engine/0.22.0/boa_engine/context/struct.Context.html>; discusión de un tope por segundos: <https://github.com/boa-dev/boa/discussions/3238>; README: <https://github.com/boa-dev/boa>.
+- `Runtime` de rquickjs (`set_memory_limit`, `set_max_stack_size`, `set_interrupt_handler`): <https://docs.rs/rquickjs/latest/rquickjs/runtime/struct.Runtime.html>; README y objetivos: <https://github.com/DelSkayn/rquickjs>.
+- QuickJS (licencia MIT, versión 2026-06-04, 367 KiB de «hola», test262): <https://bellard.org/quickjs/>.
+- Sin verificar y a medir en S1-0: tamaño del binario con cada motor, compilación en cada objetivo de `release.yml`, entrega de columna en los errores de QuickJS, nombres exactos de los intrínsecos de `rquickjs`.
