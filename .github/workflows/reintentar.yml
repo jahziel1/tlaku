@@ -1,0 +1,60 @@
+name: Reintentar sin máquina
+
+# GitHub a veces no consigue una máquina macOS (arm64) y, tras ~15 minutos en cola, cancela el
+# trabajo sin correr ningún paso, con la anotación «The job was not acquired by Runner of type hosted
+# even after multiple attempts». No es un fallo del código: la CI se pone roja sin ninguna prueba
+# fallida. Este flujo relanza esa corrida **una sola vez** y **solo** si todos sus trabajos fallidos
+# son de ese tipo; si además hay un fallo de verdad, no hace nada (lo revisa una persona).
+#
+# No descarga ni ejecuta código del repositorio: solo lee la corrida con la API y pide relanzarla.
+on:
+  workflow_run:
+    workflows: [CI, Publicar]
+    types: [completed]
+
+permissions:
+  actions: write # relanzar la corrida
+  checks: read # leer las anotaciones de los trabajos
+
+jobs:
+  reintentar:
+    name: Relanzar trabajos sin máquina
+    # Solo el primer intento: si el relanzado vuelve a quedarse sin máquina, se deja para una persona.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar y relanzar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          # Trabajos del primer intento que no terminaron bien (fallidos o cancelados).
+          gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id)\t\(.name)"' \
+            > malos.tsv
+          if [ ! -s malos.tsv ]; then
+            echo "No hay trabajos fallidos ni cancelados."
+            exit 0
+          fi
+          sin_maquina=0
+          otros=0
+          while IFS=$'\t' read -r id nombre; do
+            if gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' \
+                | grep -q 'was not acquired by Runner'; then
+              echo "Sin máquina: $nombre"
+              sin_maquina=$((sin_maquina + 1))
+            else
+              echo "Fallo de verdad (no se relanza): $nombre"
+              otros=$((otros + 1))
+            fi
+          done < malos.tsv
+          if [ "$sin_maquina" -eq 0 ]; then
+            echo "Ningún trabajo se quedó sin máquina: nada que hacer."
+          elif [ "$otros" -gt 0 ]; then
+            echo "::warning::Hay $sin_maquina trabajo(s) sin máquina, pero también $otros fallo(s) de verdad: no se relanza."
+          else
+            echo "Relanzando los $sin_maquina trabajo(s) que se quedaron sin máquina."
+            gh run rerun "$RUN_ID" --failed --repo "$REPO"
+          fi

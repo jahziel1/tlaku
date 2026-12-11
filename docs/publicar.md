@@ -857,6 +857,14 @@ community`) y las de la interfaz comprueban que los formularios de `.github/ISSU
 ids que la app prellena. El flujo `.github/workflows/community.yml` comenta en los issues de ajustes de
 material (permiso mínimo `issues: write`; no escribe en el repositorio).
 
+**Trabajos sin máquina.** Desde noviembre de 2026 GitHub a veces no consigue una máquina macOS (arm64):
+tras ~15 minutos en cola cancela el trabajo sin correr ningún paso, con la anotación «The job was not
+acquired by Runner of type hosted even after multiple attempts», y la corrida queda roja sin ninguna
+prueba fallida. `.github/workflows/reintentar.yml` lo detecta al terminar `CI` o `Publicar` y relanza
+la corrida **una vez**, solo si todos sus trabajos fallidos son de ese tipo (si hay además un fallo de
+verdad, no hace nada). Permisos `actions: write` y `checks: read`; no descarga código del repositorio.
+Si el relanzado también se queda sin máquina, se relanza a mano («Re-run failed jobs»).
+
 Tauri exige que exista `apps/desktop/dist`; en los trabajos de Rust se crea una página vacía de
 relleno y en la prueba de humo se compila la interfaz real. Los flujos no se pueden ejecutar fuera de
 GitHub: se validaron con `actionlint` y ejecutando cada comando en local; la primera ejecución real
