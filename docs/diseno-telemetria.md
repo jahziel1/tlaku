@@ -237,7 +237,7 @@ consultas multiplican. Pasar al plan de pago de Workers (5 USD al mes) sube los 
    (`slice.connect`), trabajos (`jobLog.finish`), errores con código (`api/tauri.ts`, registro y máquina) y ganchos de
    cierre (`panic::set_hook` en `telemetry/crash.rs` y `error`/`unhandledrejection` en `lib/telemetry.ts`). Decisiones:
    `fw` solo en máquinas tipo GRBL/Marlin (Ruida, K40 y galvo lo traen con número de tarjeta o de USB: se manda vacío),
-   las máquinas virtuales no se anotan, y la tablet no anota nada. Pendiente: el resultado `interrupted` de un trabajo.
+   las máquinas virtuales no se anotan, y la tablet no anota nada. `interrupted` se anota al reabrir la app (el historial guarda el `kind` del trabajo).
 4. **T-4 Aviso y transparencia: hecho.** Tarjeta del primer arranque (`features/help/TelemetryNotice.tsx`; solo si
    `telemetryPreview().enabled`, no en la tablet ni en la ventana `live`; preferencia `telemetryNoticeSeen`, que no viaja
    en `.tlakuprefs`), Ayuda > «Qué datos manda Tlaku…» (`TelemetryDialog.tsx`: el lote de `telemetryPreview` tal cual, copiar,
