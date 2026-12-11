@@ -16,7 +16,7 @@ dentro del plan gratis, sin SDKs de terceros (código propio, licencia MIT).
 | Identificador | **Sin identificador fijo por instalación.** Un id de sesión al azar por arranque y un id **diario** al azar que se tira a medianoche. Cuenta instalaciones activas por día sin seguir a nadie de un día a otro |
 | Contenido | Lista cerrada de campos (sección 2). Nunca diseños, nombres de archivo, rutas, textos, IPs, puertos, números de serie ni nombres de perfil escritos por el usuario |
 | Quién envía | El proceso Rust de la app con `reqwest` (ya es dependencia), en segundo plano, en lotes. La interfaz solo anota eventos con un comando Tauri. No se toca la CSP |
-| Servidor | Un Worker `telemetria` en `https://telemetria.tlaku.workers.dev` (no hay dominio propio). **Analytics Engine** para conteos de uso y **D1** para errores agrupados. Sin guardar IPs |
+| Servidor | Un Worker `telemetria` en `https://tlaku-telemetria.xolotlworks.com` (no hay dominio propio). **Analytics Engine** para conteos de uso y **D1** para errores agrupados. Sin guardar IPs |
 | Dirección | La app **no la fija al compilar**: la lee de `site/telemetria.json` (publicado en GitHub Pages), así se puede mover el servidor sin sacar una versión (sección 4) |
 | Máquina | La telemetría nunca bloquea ni retrasa nada: si el envío falla, se descarta. No corre en el hilo de la máquina ni durante el envío de un trabajo |
 | Tablet y MCP | No mandan nada (la tablet usa el transporte remoto y no tiene el comando; el servidor MCP no lleva telemetría) |
@@ -102,9 +102,10 @@ El servidor no guarda la IP de quien manda.
 
 - Los eventos se acumulan en memoria y se **agregan** (un `feature` por id con su conteo).
 - Se manda un lote al cerrar la app, cada 4 horas de uso y al arrancar (lo que quedó pendiente).
-  Es un solo `POST https://telemetria.tlaku.workers.dev/v1/batch` (la dirección sale de `site/telemetria.json`,
+  Es un solo `POST https://tlaku-telemetria.xolotlworks.com/v1/batch` (la dirección sale de `site/telemetria.json`,
   sección 4) con JSON, de 64 KiB como máximo y 200 eventos.
-- **User-Agent obligatorio en la práctica:** `workers.dev` tiene Browser Integrity Check y no se puede apagar: una
+- **User-Agent obligatorio en la práctica:** el servidor vive en el dominio propio `xolotlworks.com` (también responde en
+  `workers.dev`, que tiene Browser Integrity Check y no se puede apagar). Una
   petición sin un User-Agent de cliente reconocible puede recibir el error 1010 antes de llegar al Worker. La app
   manda `User-Agent: Tlaku/<versión>` (con `reqwest`, `.user_agent(...)` en el cliente). El Worker no lo exige ni lo
   guarda.
@@ -121,7 +122,7 @@ El servidor no guarda la IP de quien manda.
   `https://jahziel1.github.io/tlaku/telemetria.json`:
 
   ```json
-  {"v":1,"endpoint":"https://telemetria.tlaku.workers.dev/v1/batch"}
+  {"v":1,"endpoint":"https://tlaku-telemetria.xolotlworks.com/v1/batch"}
   ```
 
   La app lo pide una vez por arranque (tiempo de espera de 5 s, sin reintentos; si falla o no cumple `v: 1` y
@@ -152,7 +153,7 @@ El servidor no guarda la IP de quien manda.
 ## 6. Servidor (Cloudflare, plan gratis)
 
 ```
-app ──POST /v1/batch──▶ Worker (telemetria.tlaku.workers.dev)
+app ──POST /v1/batch──▶ Worker (tlaku-telemetria.xolotlworks.com)
                           ├─ valida el esquema v1 (lista cerrada, tamaños, enumeraciones)
                           ├─ Analytics Engine: un punto por (tipo, id) del lote
                           └─ D1: errores y cierres agrupados por día (upsert con contador)
@@ -225,7 +226,7 @@ consultas multiplican. Pasar al plan de pago de Workers (5 USD al mes) sube los 
 
 1. **T-1 Servidor: hecho (sin desplegar).** `telemetry/` con Worker, esquema v1, Analytics Engine, D1, cron,
    pruebas y consultas, más `site/telemetria.json` y un trabajo de CI. Falta el despliegue en
-   `telemetria.tlaku.workers.dev` (pasos en `telemetry/README.md`).
+   `tlaku-telemetria.xolotlworks.com` (pasos en `telemetry/README.md`).
 2. **T-2 App, base:** módulo `telemetry` en `src-tauri` (cola, lotes, envío con `User-Agent: Tlaku/<versión>`,
    lectura de `site/telemetria.json`, `did`/`sid`, variable de compilación), comando `telemetry_record` (en `api/`, mock sin efecto y fuera de la lista blanca de la
    tablet), `session_start`, versión, sistema e instalador. Prueba con un servidor local.

@@ -1,6 +1,6 @@
 # Telemetría de Tlaku: el servidor
 
-Un Worker de Cloudflare (`telemetria`, en <https://telemetria.tlaku.workers.dev>) que recibe lotes de uso y errores de
+Un Worker de Cloudflare (`telemetria`, en <https://tlaku-telemetria.xolotlworks.com>) que recibe lotes de uso y errores de
 la app y los guarda sin datos personales. El diseño completo está en
 [`docs/diseno-telemetria.md`](../docs/diseno-telemetria.md); este archivo es solo para operarlo.
 
@@ -64,11 +64,11 @@ Para cada despliegue:
 # 3. Construir y comprobar sin subir nada
 npx cf deploy --dry-run
 
-# 4. Desplegar (queda en https://telemetria.tlaku.workers.dev; el cron se registra solo)
+# 4. Desplegar (queda en https://tlaku-telemetria.xolotlworks.com; el cron se registra solo)
 npx cf deploy
 
 # 5. Probar
-curl -i -X POST https://telemetria.tlaku.workers.dev/v1/batch -H 'content-type: application/json' \
+curl -i -X POST https://tlaku-telemetria.xolotlworks.com/v1/batch -H 'content-type: application/json' \
   -H 'user-agent: Tlaku/0.0.0' -d '{}'          # debe dar 400 {"error":"invalid", ...}
 ```
 
@@ -81,6 +81,8 @@ Notas:
 - Nuevas migraciones: `npx cf d1 migrations create <mensaje>`, se editan y se aplican con el paso 2 **antes** de
   desplegar el código que las usa.
 - Cambiar el muestreo: `SAMPLE_RATE` en `cloudflare.config.ts` y paso 4.
+- **Direcciones:** `https://tlaku-telemetria.xolotlworks.com` (dominio propio, `domains` en `cloudflare.config.ts`) y,
+  de respaldo, el `workers.dev` de la cuenta. La app usa la de `site/telemetria.json`.
 - **User-Agent:** `workers.dev` tiene Browser Integrity Check y no se puede apagar: una petición sin un User-Agent
   aceptable puede recibir el error 1010 antes de llegar al Worker. La app manda `User-Agent: Tlaku/<versión>`.
 
