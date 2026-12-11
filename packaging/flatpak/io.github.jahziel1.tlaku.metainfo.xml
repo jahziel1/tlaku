@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.6" date="2026-12-11">
+      <description>
+        <p>Sandboxed JavaScript design scripts with a preview you approve, a printable customer quote, nesting grouped by layer, resuming the job queue after a crash, CSV row ranges and per-layer power or speed from a column, faster canvas and startup, and anonymous usage and error data (see the privacy page).</p>
+        <p xml:lang="es">Scripts de diseño en JavaScript aislados con una vista previa que tú apruebas, cotización imprimible para el cliente, acomodo agrupado por capa, retomar la cola de trabajos tras un cierre, rango de filas del CSV y potencia o velocidad por capa desde una columna, lienzo y arranque más rápidos, y datos anónimos de uso y errores (ver la página de privacidad).</p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-10">
       <description>
         <p>Design with AI agents through the built-in MCP server (on files or live in the open design, with proposals you approve), and design from a tablet or phone over the local network with pen support, HTTPS and shape recognition.</p>

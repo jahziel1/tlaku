@@ -122,14 +122,15 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   de banda elástica, círculo tangente, asistente booleano con miniaturas, copiar a lo largo de un
   trazo, arreglo virtual (copias que no son objetos), acoplar y mover juntos, agrupar por
   contención y **nesting** para acomodar piezas en la cama, en un material irregular o en varias hojas
-  (con inventario de retazos y dirección de la veta). Guías desde
+  (con inventario de retazos, dirección de la veta y el corte agrupado por capa). Guías desde
   las reglas, puentes manuales, punto de inicio y sentido del corte, notas, plantillas, nueva
   ventana, pestañas reordenables y una biblioteca de arte con 41 dibujos.
 - **Texto y códigos:** texto con fuentes del sistema (sobre un trayecto, curvado o con las letras
   soldadas), 15 fuentes de una línea (Hershey) y lector de fuentes SHX, y códigos QR, Data Matrix y
   de barras (Code 128, Code 39, EAN-13, EAN-8, UPC-A, ITF y Codabar). **Texto variable:** números de
   serie, datos de uno o varios CSV (con imágenes y códigos QR por fila), fecha y hora, con avance tras
-  cada trabajo y una copia por fila. **Texto avanzado:** funciones OpenType y fuentes variables.
+  cada trabajo y una copia por fila; se puede elegir un rango de filas y tomar la potencia o la
+  velocidad de una capa de una columna del CSV. **Texto avanzado:** funciones OpenType y fuentes variables.
 - **Operaciones de geometría:** unión, diferencia, intersección, soldar, offset, unir trazos,
   cerrar trayectos y quitar duplicados.
 - **Importar:** proyectos de LightBurn (`.lbrn`, `.lbrn2`) con sus capas y ajustes, SVG (con
@@ -190,10 +191,14 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   real. La tablet **nunca controla la máquina**. Apagado de fábrica. Mira
   [Diseñar desde una tablet](docs/manual/06c-disenar-desde-tablet.md).
 - **Diseñar con agentes de IA (MCP):** Tlaku trae un servidor MCP para Claude, VS Code, Cursor y
-  otros clientes: el agente crea piezas, calca imágenes, revisa si se pueden cortar y mide. Trabaja
+  otros clientes: el agente crea piezas, calca imágenes, acomoda piezas en la hoja, revisa si se pueden cortar y mide. Trabaja
   sobre archivos o, si lo enciendes, **en vivo en el diseño abierto**, con **propuestas que tú
   apruebas** (en la ventana de Tlaku o en el propio chat). Ninguna herramienta toca la máquina. Mira
   [Servidor MCP](docs/manual/06b-servidor-mcp.md).
+- **Scripts de diseño:** pequeños programas en JavaScript que crean o cambian el diseño (por ejemplo,
+  una rejilla de piezas numeradas). Corren aislados, sin acceso a archivos, red ni máquina, y lo que
+  hacen llega como una **propuesta** que apruebas o descartas. Mira
+  [Scripts](docs/manual/06d-scripts.md).
 - **Pestañas y vista en vivo:** varios diseños abiertos en pestañas dentro de una misma ventana, y
   una **vista en vivo** del trabajo en curso (el cabezal y lo que ya se grabó) en una ventana
   flotante, en una ventana aparte o en el celular; se puede apagar.
@@ -202,9 +207,10 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   y de ranura y pestaña, caja redondeada y una pieza de prueba de encaje para calibrar el kerf de tu
   material.
 - **Costos y precio:** calculadora por pieza con el tiempo de máquina, el material, la electricidad,
-  la mano de obra, la comisión y los impuestos.
+  la mano de obra, la comisión y los impuestos, con una **cotización imprimible** para tu cliente.
 - **Trabajos:** **historial de trabajos** con los ajustes de cada uno, **cola guiada** que siempre se
-  detiene entre trabajos para que cambies el material, e **historial de versiones** del proyecto.
+  detiene entre trabajos para que cambies el material y se puede retomar si la app se cerró a
+  medias, e **historial de versiones** del proyecto.
 - **Catálogo de máquinas:** 46 máquinas, con detección del modelo al agregar la máquina, e
   importación de perfiles de máquina de LightBurn (`.lbdev`). Si la placa deja de contestar unos
   segundos (pasa con algunas placas ESP32), Tlaku avisa y espera en vez de cortar el trabajo.

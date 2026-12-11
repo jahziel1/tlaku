@@ -118,13 +118,13 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   thickness, warp (arc, bulge, perspective and more), rubber-band outline, tangent circle, boolean
   wizard with thumbnails, copy along a path, virtual array (copies that are not objects), dock and
   move together, group by containment and **nesting** to arrange pieces on the bed, on an irregular
-  material or across several sheets (with an offcut inventory and grain direction). Guides from the rulers, manual tabs, start point and cut direction, notes, templates, new
+  material or across several sheets (with an offcut inventory, grain direction and the cut grouped by layer). Guides from the rulers, manual tabs, start point and cut direction, notes, templates, new
   window, reorderable tabs and an art library with 41 drawings.
 - **Text and codes:** text with system fonts (on a path, curved or with welded letters), 15
   single-line fonts (Hershey) and an SHX font reader, and QR, Data Matrix and barcodes (Code 128, Code
   39, EAN-13, EAN-8, UPC-A, ITF and Codabar). **Variable text:** serial numbers, data from one or several
   CSV files (with per-row images and QR codes), date and time, advancing after each job and one copy
-  per row. **Advanced text:** OpenType features and variable fonts.
+  per row; you can pick a range of rows and take a layer's power or speed from a CSV column. **Advanced text:** OpenType features and variable fonts.
 - **Geometry operations:** union, difference, intersection, weld, offset, join paths, close paths and
   remove duplicates.
 - **Import:** LightBurn projects (`.lbrn`, `.lbrn2`) with their layers and settings, SVG (with real
@@ -181,10 +181,13 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   real size. The tablet **never controls the machine**. Off by default. See
   [Design from a tablet](docs/manual/en/06c-disenar-desde-tablet.md).
 - **Design with AI agents (MCP):** Tlaku ships an MCP server for Claude, VS Code, Cursor and other
-  clients: the agent builds parts, traces images, checks whether a design can be cut and measures it.
+  clients: the agent builds parts, traces images, arranges parts on the sheet, checks whether a design can be cut and measures it.
   It works on files or, if you turn it on, **live in the open design**, with **proposals you
   approve** (in the Tlaku window or right in the chat). No tool touches the machine. See
   [MCP server](docs/manual/en/06b-servidor-mcp.md).
+- **Design scripts:** small JavaScript programs that create or change the design (for example, a grid
+  of numbered parts). They run sandboxed, with no access to files, network or the machine, and their
+  result arrives as a **proposal** you approve or discard. See [Scripts](docs/manual/en/06d-scripts.md).
 - **Tabs and live view:** several designs open as tabs in one window, and a **live view** of the
   running job (the head and what has already been engraved) in a floating window, a separate window
   or on the phone; it can be turned off.
@@ -192,9 +195,9 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   hinges (straight, wave, zigzag, brick and diamond), gears, dovetail and slot-and-tab joints, a
   rounded box and a fit-test piece to calibrate the kerf of your material.
 - **Costs and price:** per-piece calculator with machine time, material, electricity, labor,
-  commission and taxes.
+  commission and taxes, with a **printable quote** for your customer.
 - **Jobs:** **job history** with the settings of each job, a **guided queue** that always stops
-  between jobs so you can change the material, and the project's **version history**.
+  between jobs so you can change the material and can be resumed if the app closed halfway, and the project's **version history**.
 - **Machine catalog:** 46 machines, with the model detected when you add the machine, and import of
   LightBurn machine profiles (`.lbdev`). If the board stops answering for a few seconds (some ESP32
   boards do), Tlaku warns you and waits instead of aborting the job.
