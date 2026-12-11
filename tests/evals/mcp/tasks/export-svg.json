@@ -1,0 +1,25 @@
+{
+  "id": "export-svg",
+  "split": "tune",
+  "prompt": "Open logo.svg, make it 100 mm wide keeping the proportions, and export it as big.svg.",
+  "fixture": [
+    "logo.svg"
+  ],
+  "max_turns": 12,
+  "expect": [
+    {
+      "type": "file",
+      "path": "big.svg"
+    },
+    {
+      "type": "doc",
+      "path": "big.svg",
+      "checks": {
+        "bbox": [
+          100,
+          100
+        ]
+      }
+    }
+  ]
+}

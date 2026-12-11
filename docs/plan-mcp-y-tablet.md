@@ -241,6 +241,14 @@ líneas compartidas.
   pieza cortable con IoU mayor de 0,9". Se miden aciertos, número de llamadas, tokens y errores, con
   un conjunto aparte para validar. Corren en Claude Code sin interfaz; en Desktop, VS Code, Cursor y
   Antigravity se usa una lista de revisión manual antes de cada versión.
+- **Resultado (2026-12, Haiku 5.5, `tests/evals/mcp/`):** 30 tareas (20 `tune`, 10 `holdout`), unos 0,15 USD
+  por pasada. Primera medición con 3 repeticiones: `tune` 58/60 y `holdout` 24/30 (3 de las 6 fallas eran una
+  aserción mal pensada de una tarea, corregida). Falló en 2 de 3 repeticiones de una tarea de ajuste: calcar una imagen con
+  márgenes a una medida (`width_mm` mide la imagen entera, no la forma; el agente creía que su pieza medía lo
+  pedido). Tras aclarar esa descripción, la respuesta y un aviso: `tune` 60/60 (dos corridas) y `holdout` 28/30; queda
+  `trace-no-size` (sin medida, el agente no pregunta: 1/3). Argumentos inválidos: 4 de 416 llamadas. Conectar el
+  servidor cuesta unos 21 500 tokens por sesión (21 800 antes de recortar un 1,4 %). Detalle y método:
+  `tests/evals/mcp/README.md`.
 
 ### 1.10 Fases y entregables
 

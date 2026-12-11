@@ -1,0 +1,35 @@
+{
+  "id": "keychain",
+  "split": "tune",
+  "prompt": "A keychain tag 60 x 25 mm (a plain rectangle is fine) with a 5 mm hole whose center is 6 mm from the left edge, and the text TLAKU engraved on it. Save it as keychain.tlaku.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "keychain.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "keychain.tlaku",
+      "checks": {
+        "bbox": [
+          60,
+          25
+        ],
+        "holes": {
+          "outer": [
+            60,
+            25
+          ],
+          "outer_area": 1500,
+          "d": 5,
+          "count": 1
+        },
+        "text": {
+          "value": "TLAKU"
+        }
+      }
+    }
+  ]
+}

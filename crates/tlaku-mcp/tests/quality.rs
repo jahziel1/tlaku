@@ -40,6 +40,13 @@ async fn trace_a_circle_gives_a_closed_contour_of_the_right_size() {
     assert_eq!(out["shapes"], 1);
     assert_eq!(out["created"], json!(["logo"]));
     assert_eq!(out["revision"], 1);
+    // width_mm mide la imagen entera: la forma (40 mm) es menor y el aviso lo explica.
+    let warnings = out["warnings"].to_string();
+    assert!(
+        warnings.contains("smaller than the 50 x 50 mm"),
+        "{warnings}"
+    );
+    assert!(r.text().contains("for the shape"), "{}", r.text());
     let b: Vec<f64> = out["bbox_mm"]
         .as_array()
         .unwrap()

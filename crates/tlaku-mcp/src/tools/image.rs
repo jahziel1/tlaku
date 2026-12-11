@@ -54,10 +54,13 @@ pub struct TraceInput {
     /// Id of an image object already in the document (its file must be inside an allowed
     /// folder). Give this or path.
     pub object_id: Option<String>,
-    /// Width of the traced result in mm; the height follows the image proportions. Give this or
-    /// height_mm. Ask the user for the real size if you do not know it.
+    /// Width in mm of the WHOLE image (or of region_px), white margins included, not of the
+    /// shape inside it; the height follows the proportions. Give this or height_mm. If the user
+    /// gave no size, ask instead of guessing. The reply's bbox_mm is the real box of the shape:
+    /// to make the shape itself N mm, scale it afterwards (tlaku_apply_ops transform).
     pub width_mm: Option<f64>,
-    /// Height of the traced result in mm; the width follows the image proportions.
+    /// Height in mm of the whole image (or of region_px), margins included; the width follows
+    /// the proportions.
     pub height_mm: Option<f64>,
     /// Bottom-left corner `[x, y]` in mm where the result is placed. Default `[0, 0]`.
     pub at: Option<[f64; 2]>,
@@ -111,6 +114,8 @@ pub struct TraceOutput {
     pub nodes: usize,
     /// Box of the result in mm.
     pub bbox_mm: BBox,
+    /// Size in mm of the whole traced image area, margins included (what width_mm/height_mm set);
+    /// the size of the shape is bbox_mm.
     pub size_mm: [f64; 2],
     /// Pixels of the part of the image that was traced `[x, y, w, h]`.
     pub region_px: [u32; 4],
@@ -263,7 +268,8 @@ impl TlakuServer {
         description = "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE \
 undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the \
 document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place \
-it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and \
+it (at). That size is of the whole image, margins included: the reply's bbox_mm is the shape's real box, so to make \
+the shape itself N mm scale it afterwards. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and \
 region_px to trace only part of the image. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, \
 rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours \
 and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with \
@@ -534,6 +540,15 @@ impl TlakuServer {
 
             // Vista previa: el calco en rojo sobre el original (si falla, el calco se aplica igual).
             let mut warnings = traced.warnings.clone();
+            let (shape_w, shape_h) = (bbox[2] - bbox[0], bbox[3] - bbox[1]);
+            if shape_w < size[0] * 0.97 && shape_h < size[1] * 0.97 {
+                warnings.push(format!(
+                    "The shape is {} x {} mm, smaller than the {} x {} mm you asked for: width_mm/height_mm size the whole image (or \
+                     region_px), white margins included. For a shape of N mm wide, scale it with tlaku_apply_ops transform scale \
+                     (N / {}), or trace a tighter region_px.",
+                    r3(shape_w), r3(shape_h), r3(size[0]), r3(size[1]), r3(shape_w)
+                ));
+            }
             let mut preview_path = None;
             let mut preview_png = None;
             if input.preview.unwrap_or(true) {
@@ -713,7 +728,7 @@ impl TlakuServer {
 
 fn trace_text(out: &TraceOutput, source: &str) -> String {
     let mut text = format!(
-        "Traced {source} into {} shape(s) ({} contours, {} nodes) in layer '{}', rev {}. Ids: {}{}. Box [{}, {}, {}, {}] mm = {} x {} mm ({} mm per pixel).",
+        "Traced {source} into {} shape(s) ({} contours, {} nodes) in layer '{}', rev {}. Ids: {}{}. Box [{}, {}, {}, {}] mm = {} x {} mm for the shape ({} mm per pixel; the whole image area is {} x {} mm).",
         out.shapes,
         out.contours,
         out.nodes,
@@ -735,9 +750,11 @@ fn trace_text(out: &TraceOutput, source: &str) -> String {
         out.bbox_mm[1],
         out.bbox_mm[2],
         out.bbox_mm[3],
+        r3(out.bbox_mm[2] - out.bbox_mm[0]),
+        r3(out.bbox_mm[3] - out.bbox_mm[1]),
+        out.mm_per_px,
         out.size_mm[0],
-        out.size_mm[1],
-        out.mm_per_px
+        out.size_mm[1]
     );
     for w in &out.warnings {
         text.push_str(&format!("\nWarning: {w}"));

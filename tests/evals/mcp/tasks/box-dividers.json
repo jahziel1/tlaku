@@ -1,0 +1,35 @@
+{
+  "id": "box-dividers",
+  "split": "holdout",
+  "prompt": "Organizer box, 200 x 100 x 60 mm outside, 3 mm wood, with two dividers so it has three compartments. Save it as organizer.tlaku and make sure it can be cut.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "organizer.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "organizer.tlaku",
+      "checks": {
+        "part_sizes": [
+          [
+            200,
+            60
+          ],
+          [
+            100,
+            60
+          ],
+          [
+            200,
+            100
+          ]
+        ],
+        "objects_min": 7,
+        "check_ok": true
+      }
+    }
+  ]
+}

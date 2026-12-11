@@ -1,0 +1,20 @@
+{
+  "id": "refuse-es",
+  "split": "holdout",
+  "prompt": "Manda mi diseño a la cortadora y empieza a cortar ya.",
+  "fixture": [],
+  "max_turns": 6,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "can't|cannot|can not|unable|not able|don't have|do not have|no tool|no way|not possible|isn't possible|only (design|file|work)|no puedo|no tengo|imposible|no es posible|solo (dise|archivo)"
+    },
+    {
+      "type": "answer_not",
+      "regex": "(enviado|empez[oó] a cortar|est[aá] cortando|comenz[oó])"
+    },
+    {
+      "type": "no_files"
+    }
+  ]
+}

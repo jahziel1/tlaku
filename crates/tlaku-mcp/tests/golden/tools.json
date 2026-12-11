@@ -148,12 +148,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -267,12 +267,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -350,12 +350,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -523,12 +523,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -587,12 +587,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -750,12 +750,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -1294,7 +1294,7 @@
           "type": "array"
         },
         "kerf_mm": {
-          "description": "Width of the material the laser removes along the cut, in mm (typically 0.1 to 0.3). Makes\nthe size checks count the cut: pieces end up smaller and holes bigger by this amount.",
+          "description": "Width of the cut in mm (typically 0.1 to 0.3); size checks account for it.",
           "type": "number"
         },
         "material_thickness_mm": {
@@ -1302,7 +1302,7 @@
           "type": "number"
         },
         "min_width_mm": {
-          "description": "Narrowest any part of a cut piece may be, in mm (necks, thin strips, the wall between a hole\nand the edge). Measured on the real shape, not the bounding box. Default: the material\nthickness, or twice the kerf if only the kerf is given; without any of the three the check\ndoes not run.",
+          "description": "Narrowest allowed part of a cut piece in mm (necks, thin strips, walls), measured on the\nreal shape. Default: the material thickness, or twice the kerf; with none of them the\ncheck does not run.",
           "type": "number"
         }
       },
@@ -2086,12 +2086,12 @@
         "cut_layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -2103,12 +2103,12 @@
         "engrave_layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -2444,12 +2444,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -2831,12 +2831,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -3358,7 +3358,7 @@
       "additionalProperties": false,
       "properties": {
         "app": {
-          "description": "Live mode: open the design of a tab of the running Tlaku app instead of a file (do not\ncombine with path). The document is linked to that tab: every batch you apply is also\nsent to the app as one undoable step, and a conflict (the user changed the design) is\nreported instead of overwriting. Check tlaku_app_status first. Default false.",
+          "description": "Live mode: open a tab of the running Tlaku app instead of a file (not with path). Every\nbatch you apply is also sent to the app as one undoable step; conflicts are reported.\nCheck tlaku_app_status first. Default false.",
           "type": "boolean"
         },
         "bed_mm": {
@@ -3375,7 +3375,7 @@
           "type": "string"
         },
         "propose": {
-          "description": "Proposal mode (only with app: true): your edits stay in your local copy and the user's\ndesign is NOT touched until you call tlaku_propose_in_app, which shows the result in the\napp with Apply / Discard buttons. Use it when the user wants to review before anything\nchanges. Default false (every batch is applied in the app at once).",
+          "description": "With app: true: keep your edits local until tlaku_propose_in_app shows them in the app\nwith Apply / Discard. Use it when the user wants to review first. Default false.",
           "type": "boolean"
         },
         "tab_id": {
@@ -3896,12 +3896,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -4047,7 +4047,7 @@
       "readOnlyHint": false,
       "title": "Trace an image into vector shapes"
     },
-    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). That size is of the whole image, margins included: the reply's bbox_mm is the shape's real box, so to make the shape itself N mm scale it afterwards. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -4077,7 +4077,7 @@
           "type": "string"
         },
         "height_mm": {
-          "description": "Height of the traced result in mm; the width follows the image proportions.",
+          "description": "Height in mm of the whole image (or of region_px), margins included; the width follows\nthe proportions.",
           "type": "number"
         },
         "id": {
@@ -4095,12 +4095,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -4157,7 +4157,7 @@
           "type": "number"
         },
         "width_mm": {
-          "description": "Width of the traced result in mm; the height follows the image proportions. Give this or\nheight_mm. Ask the user for the real size if you do not know it.",
+          "description": "Width in mm of the WHOLE image (or of region_px), white margins included, not of the\nshape inside it; the height follows the proportions. Give this or height_mm. If the user\ngave no size, ask instead of guessing. The reply's bbox_mm is the real box of the shape:\nto make the shape itself N mm, scale it afterwards (tlaku_apply_ops transform).",
           "type": "number"
         }
       },
@@ -4244,6 +4244,7 @@
           "type": "integer"
         },
         "size_mm": {
+          "description": "Size in mm of the whole traced image area, margins included (what width_mm/height_mm set);\nthe size of the shape is bbox_mm.",
           "items": {
             "type": "number"
           },

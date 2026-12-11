@@ -1,0 +1,32 @@
+{
+  "id": "plate-holes",
+  "split": "tune",
+  "prompt": "Make a 100 x 60 mm plate with a 5 mm hole in each corner, 8 mm in from the edges. Save it as plate.tlaku.",
+  "fixture": [],
+  "max_turns": 12,
+  "expect": [
+    {
+      "type": "file",
+      "path": "plate.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "plate.tlaku",
+      "checks": {
+        "bbox": [
+          100,
+          60
+        ],
+        "holes": {
+          "outer": [
+            100,
+            60
+          ],
+          "outer_area": 6000,
+          "d": 5,
+          "count": 4
+        }
+      }
+    }
+  ]
+}

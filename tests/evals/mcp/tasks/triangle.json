@@ -1,0 +1,28 @@
+{
+  "id": "triangle",
+  "split": "tune",
+  "prompt": "An equilateral triangle with 50 mm sides, as a cut shape. Save it as tri.tlaku.",
+  "fixture": [],
+  "max_turns": 10,
+  "expect": [
+    {
+      "type": "file",
+      "path": "tri.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "tri.tlaku",
+      "checks": {
+        "bbox": [
+          50,
+          43.3
+        ],
+        "bbox_tol": 0.3,
+        "area": [
+          1082.5,
+          2
+        ]
+      }
+    }
+  ]
+}

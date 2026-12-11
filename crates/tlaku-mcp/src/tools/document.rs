@@ -36,15 +36,12 @@ pub struct OpenInput {
     /// Bed size `[width, height]` in mm. Default `[400, 400]`. It frames the render and tells you
     /// what does not fit; it is not stored in the file.
     pub bed_mm: Option<[f64; 2]>,
-    /// Live mode: open the design of a tab of the running Tlaku app instead of a file (do not
-    /// combine with path). The document is linked to that tab: every batch you apply is also
-    /// sent to the app as one undoable step, and a conflict (the user changed the design) is
-    /// reported instead of overwriting. Check tlaku_app_status first. Default false.
+    /// Live mode: open a tab of the running Tlaku app instead of a file (not with path). Every
+    /// batch you apply is also sent to the app as one undoable step; conflicts are reported.
+    /// Check tlaku_app_status first. Default false.
     pub app: Option<bool>,
-    /// Proposal mode (only with app: true): your edits stay in your local copy and the user's
-    /// design is NOT touched until you call tlaku_propose_in_app, which shows the result in the
-    /// app with Apply / Discard buttons. Use it when the user wants to review before anything
-    /// changes. Default false (every batch is applied in the app at once).
+    /// With app: true: keep your edits local until tlaku_propose_in_app shows them in the app
+    /// with Apply / Discard. Use it when the user wants to review first. Default false.
     pub propose: Option<bool>,
     /// With app: id of the tab to open (from tlaku_app_status). Default: the active tab.
     pub tab_id: Option<String>,
@@ -252,7 +249,7 @@ pub(crate) fn selection(doc: &Document, ids: &[String]) -> ToolResult<Vec<String
             }
         }
         if !found {
-            fail!("No object or group with id '{r}'. Use tlaku_list_objects to see the ids.");
+            fail!("{}", super::unknown_object_msg(r));
         }
     }
     Ok(out)

@@ -7,3 +7,6 @@ site-dist/
 
 # Permisos que genera apps/desktop/src-tauri/build.rs
 apps/desktop/src-tauri/permissions/
+
+# Resultados de las evaluaciones MCP con agentes (tests/evals/mcp)
+tests/evals/mcp/results/

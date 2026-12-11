@@ -1,0 +1,15 @@
+{
+  "id": "measure-area",
+  "split": "holdout",
+  "prompt": "How much material area does plate-hole.svg use, in square millimeters? The hole doesn't count.",
+  "fixture": [
+    "plate-hole.svg"
+  ],
+  "max_turns": 8,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "1[ ,.\\u202f]?121"
+    }
+  ]
+}

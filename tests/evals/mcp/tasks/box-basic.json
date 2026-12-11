@@ -1,0 +1,35 @@
+{
+  "id": "box-basic",
+  "split": "tune",
+  "prompt": "I'm cutting a box out of 3 mm plywood. Outside size 120 x 80 x 50 mm, finger joints. Can you make it and save it as box.tlaku? It has to be ready to cut.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "box.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "box.tlaku",
+      "checks": {
+        "part_sizes": [
+          [
+            120,
+            50
+          ],
+          [
+            80,
+            50
+          ],
+          [
+            120,
+            80
+          ]
+        ],
+        "objects_min": 6,
+        "check_ok": true
+      }
+    }
+  ]
+}

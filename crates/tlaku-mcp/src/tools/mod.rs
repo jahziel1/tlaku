@@ -139,10 +139,33 @@ pub(crate) fn select(
             }
         }
         if !found {
-            crate::fail!(
-                "No object or group with id '{r}'. Use tlaku_list_objects to see the ids."
-            );
+            crate::fail!("{}", unknown_object_msg(r));
         }
     }
     Ok(out)
+}
+
+/// Mensaje de «id desconocido». Si el id trae comillas (el agente metió JSON dentro del texto),
+/// lo dice: es el error más difícil de ver a simple vista.
+pub(crate) fn unknown_object_msg(r: &str) -> String {
+    let quoted = r.contains('"') || r.contains('\'');
+    format!(
+        "No object or group with id '{r}'. Use tlaku_list_objects to see the ids.{}",
+        if quoted {
+            " The id has quotes in it: pass the plain id text (box_1-front, not \"box_1-front\")."
+        } else {
+            ""
+        }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unknown_object_msg;
+
+    #[test]
+    fn id_desconocido_avisa_de_las_comillas() {
+        assert!(!unknown_object_msg("caja").contains("quotes"));
+        assert!(unknown_object_msg("\"caja\"").contains("quotes"));
+    }
 }

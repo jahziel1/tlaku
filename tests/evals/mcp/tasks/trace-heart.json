@@ -1,0 +1,30 @@
+{
+  "id": "trace-heart",
+  "split": "tune",
+  "prompt": "I want to cut a wooden pendant from heart.png. Make it 50 mm wide and save it as heart.tlaku. It has to be cuttable.",
+  "fixture": [
+    "heart.png"
+  ],
+  "max_turns": 16,
+  "expect": [
+    {
+      "type": "file",
+      "path": "heart.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "heart.tlaku",
+      "checks": {
+        "width": [
+          50,
+          1
+        ],
+        "iou_min": {
+          "reference": "heart.png",
+          "min": 0.9
+        },
+        "check_ok": true
+      }
+    }
+  ]
+}

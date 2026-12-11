@@ -147,7 +147,7 @@ impl TlakuServer {
                             }
                         }
                         if !found {
-                            fail!("No object or group with id '{r}'. Use tlaku_list_objects to see the ids.");
+                            fail!("{}", super::unknown_object_msg(r));
                         }
                     }
                     Some(set)

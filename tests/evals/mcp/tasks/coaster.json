@@ -1,0 +1,28 @@
+{
+  "id": "coaster",
+  "split": "holdout",
+  "prompt": "Round coaster, 90 mm across, with HOME engraved in the middle. Save it as coaster.tlaku.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "coaster.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "coaster.tlaku",
+      "checks": {
+        "bbox": [
+          90,
+          90
+        ],
+        "text": {
+          "value": "HOME",
+          "inside_largest": true,
+          "other_layer": true
+        }
+      }
+    }
+  ]
+}
