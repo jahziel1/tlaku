@@ -642,5 +642,123 @@ scripts/run-stress.sh /tmp/tlaku-stress        # descarga, genera y mide (modo l
 cd apps/desktop && node scripts/canvas-stress.mjs
 ```
 
-Los resultados por archivo de la corrida de este informe están en
-[pruebas-estres-resultados.csv](pruebas-estres-resultados.csv).
+Los resultados por archivo de la corrida más reciente (la de la 0.1.5, modo línea) están en
+[pruebas-estres-resultados.csv](pruebas-estres-resultados.csv). El CSV de la primera corrida (2026-10-13)
+quedó reemplazado; sus cifras globales siguen en las tablas de arriba.
+
+## Corrida de la 0.1.5 (2026-12)
+
+Equipo: macOS 27.2.1, Apple M5 Pro, **48 GB** de RAM, Rust 1.99.0, `--release`. OJO: el equipo no es el de la primera
+corrida (Apple Silicon de 16 GB), así que las comparaciones de tiempo mezclan el efecto de los arreglos de la ola 6 con
+el de un equipo más rápido; la RAM sí es comparable. Los mismos 178 archivos de la primera corrida (modo línea, con
+emulador), más el modo relleno (184 ejecuciones). Durante la corrida la carga del equipo osciló entre 0,5 y 2,8.
+
+### Motor: contra la primera corrida (solo archivos `ok` en las dos)
+
+156 archivos correctos en ambas corridas. Cada celda es mediana / p90 / máximo.
+
+| Fase | Primera corrida | 0.1.5 |
+|---|---|---|
+| Importar | 0,019 / 0,208 / 2,20 s | 0,012 / 0,072 / 0,93 s |
+| Calcular | 0,006 / 0,956 / 29,4 s | 0,003 / 0,173 / 1,53 s |
+| G-code | 0,009 / 0,671 / 6,54 s | 0,005 / 0,248 / 3,18 s |
+| `.rd` | 0,000 / 0,038 / 0,43 s | 0,000 / 0,021 / 0,20 s |
+| RAM pico | 18 / 633 / 4 772 MB | 18 / 376 / 3 402 MB |
+
+- **Regresiones de más de 20 %: ninguna** (ni por fase ni por archivo, con umbral de 0,05 s o 30 MB para no
+  contar ruido). El caso más cercano es el PDF del mundo (`wmc-cia-factbook-political-world.pdf`): la RAM pico sube de
+  2 872 a 3 402 MB (+18 %) y ahora es el pico más alto de todo el corpus. Importar ese PDF ya ocupa 2 682 MB (2,3 M de
+  nodos, unos 1,1 KB por nodo); calcular suma 0,5 GB y exportar `.rd`, 0,2 GB más.
+- Los cuatro casos que pasaban de 10 s: amhara 29,4 a 0,67 s; cascadia 15,5 a 0,19 s; hooke 11,2 a 0,35 s; Alemania
+  10,7 a 0,74 s. **Ninguna fase pasa de 4,1 s** (el TIFF de 18 681 × 18 681 al calcular) y no hay fases de más de 10 s.
+- Correctas: **162 de 178** (antes 156); 16 errores controlados, ninguno nuevo. Pánicos, cierres, cuelgues y
+  tiempos agotados: 0. Láser encendido en un rápido: 0 de 133 trabajos emulados (los otros 29 superan las 250 000 líneas
+  y se omiten del emulador).
+- Estimado contra simulado (119 trabajos de 20 s o más): **mediana +0,06 %, p90 0,49 %, máximo 2,99 %** (ola 6:
+  +0,41 / 1,96 / 9,23 %). Longitud quemada contra la calculada: diferencia máxima 0,65 %.
+- Modo relleno (140 correctas, 26 «sin nada que producir» en archivos solo de línea abierta, 18 errores, 0 fases de más
+  de 10 s): mediana / p90 / máximo de importar 0,005 / 0,065 / 2,76 s; calcular 0,002 / 0,133 / 4,04 s; G-code
+  0,006 / 0,208 / 3,04 s; RAM pico 19 / 915 / 2 856 MB. No hay referencia anterior para comparar.
+- No se repitieron los archivos extremos (`gen --xl`): `run-stress.sh` no los incluye.
+
+### Lienzo: contra la tabla «Lienzo»
+
+`canvas-stress.mjs` por defecto (1 000, 10 000 y 50 000 objetos, y el trayecto de 1 M de nodos; Chrome headless con
+rasterización por software; suelo del método 32 ms). Milisegundos hasta el siguiente cuadro; antes / ahora.
+
+| Escenario | Carga (1er cuadro) | `render()` de la carga | Paneo | Zoom + | Clic |
+|---|---:|---:|---:|---:|---:|
+| 1 000 objetos | 46 / 30 | 7 / 2 | 32 / 33 | 66 / 66 | 46 / 47 |
+| 10 000 objetos | 94 / 65 | 40 / 36 | 33 / 33 | 67 / 67 | 44 / 47 |
+| 50 000 objetos | 293 / 138 | 174 / 85 | 33 / 33 | 83 / 66 | 77 / 62 |
+| 1 trayecto de 1 048 576 nodos | 525 / 314 | 417 / 258 | 32 (máx 509) / 33 (máx 33) | 66 (p95 370) / 66 (p95 67) | **296 / 47** |
+
+| Escenario | Seleccionar todo | Arrastre por cuadro | Confirmar mover | Deshacer |
+|---|---:|---:|---:|---:|
+| 1 000 objetos | 44 / 46 | 49 / 50 | 49 / 49 | 49 / 33 |
+| 10 000 objetos | 72 / 24 | 66 / 49 | 83 / 66 | 59 / 49 |
+| 50 000 objetos | 140 / 73 | **150 / 66** | **300 / 232** | 232 / 150 |
+| 1 trayecto de 1 M de nodos | 233 / 26 | **366 / 49** | **699 / 215** | 482 / 201 |
+
+- Sin regresiones de más de 20 % en lo que se midió antes. La única cifra que sube es soltar el rectángulo sobre
+  50 000 objetos (116 a 133 ms con toda la cama; 83 a 99 ms con un cuarto): +15 % y +20 %, dentro del ruido de
+  un cuadro de 16 ms. El extra de 100 000 objetos no se corrió (solo con `--only obj-100000`).
+- Pasos nuevos de la ola 6B: pasar el ratón (hover) cuesta 0,1 a 0,5 ms de JavaScript en todos los escenarios; mover
+  10 de 50 000 objetos, 17,8 ms al confirmar; la verificación píxel a píxel del repintado por zonas da 0 bytes de
+  diferencia en 10 000 y 50 000 objetos.
+- Lo que queda lento: confirmar y deshacer el movimiento del trayecto de 1 M de nodos (215 y 201 ms, casi todo
+  `render()`), y confirmar el movimiento de 50 000 objetos (232 ms, 169 ms de JavaScript).
+
+### Instaladores de la Release v0.1.5 (`gh release view v0.1.5 --json assets`, sin descargar)
+
+| Instalador | Tamaño |
+|---|---:|
+| macOS: DMG universal | 74,65 MB |
+| macOS: `.app.tar.gz` | 75,84 MB |
+| Linux: AppImage amd64 / aarch64 | 116,10 / 114,64 MB |
+| Linux: `.deb` amd64 / arm64 | 40,20 / 40,91 MB |
+| Linux: Flatpak x86_64 / aarch64 | 30,02 / 28,40 MB |
+| Windows: `.msi` | 39,13 MB |
+| Windows: `setup.exe` | 32,59 MB |
+
+### Servidor MCP por stdio (binario `tlaku` en release, 25,2 MB)
+
+`tlaku mcp --allow-dir <carpeta>`, con `HOME` falso; un cliente en Python manda `initialize` y, tras la
+notificación `initialized`, `tools/list`. Se mide desde lanzar el proceso hasta tener cada respuesta. 6 ejecuciones.
+
+| Medida | Valor |
+|---|---|
+| `initialize` | mediana 7,5 ms (6,4 a 8,6 ms); la primera con un binario recién compilado, 305 ms (la verificación de macOS) |
+| `initialize` + `tools/list` | mediana 7,9 ms |
+| RSS | 12,3 MB |
+| Respuesta de `tools/list` | 22 herramientas, 80 KB de JSON |
+
+### Arranque y RAM en reposo de la app de escritorio (macOS)
+
+Compilada con `npx tauri build --bundles app` (release, firma ad hoc; el paso final falla solo por la clave de
+firma del actualizador, que no está en este equipo; el `.app` pesa 74,95 MiB y es solo de la arquitectura del
+equipo). Se abre el binario `Tlaku.app/Contents/MacOS/tlaku-desktop` con `env -i`, `HOME`, `XDG_CONFIG_HOME`,
+`XDG_DATA_HOME`, `XDG_CACHE_HOME` y `TMPDIR` en una carpeta nueva (primer arranque en cada una; sin tocar nada) y se
+cierra con `pkill -f` y la ruta exacta. Tres repeticiones.
+
+Método: la app no escribe ningún log de arranque, así que hay tres señales. (1) **Ventana:** un ayudante en Swift
+(`CGWindowListCopyWindowInfo`, cada 10 ms) espera una ventana normal del proceso. (2) **WebContent:** en macOS los
+procesos de WebKit (WebContent, GPU, Networking) no cuelgan de la app sino de `launchd`; se atribuyen a la app por ser
+procesos de WebKit nuevos desde el lanzamiento y con el mismo «proceso responsable» (`responsibility_get_pid_responsible_for_pid`).
+(3) **CPU:** la suma del tiempo de CPU del árbol; el arranque se da por asentado cuando alcanza el 90 % de lo que
+gastará en 12 s. La RSS total es la suma de la de la app y la de los procesos de WebKit (cuenta dos veces algunas páginas
+compartidas del sistema, así que es una cota alta).
+
+| Medida | Ejecución 1 | 2 | 3 |
+|---|---:|---:|---:|
+| Ventana visible / proceso WebContent | 0,29 s | 0,29 s | 0,29 s |
+| CPU total acumulada a los 60 s | 0,59 s | 0,64 s | 0,56 s |
+| RSS total a los 10 s | 320 MB | 318 MB | 319 MB |
+| RSS total a los 60 s | 324 MB | 329 MB | 328 MB |
+
+Desglose a los 60 s (media): app 122 MB, WebContent 169 MB, GPU 27 MB, Networking 8 MB. El CPU llega al 90 % de su total
+a los 0,9 s (resolución de la muestra, ~0,85 s), es decir, la interfaz está lista y quieta en **menos de un segundo**; de
+0,9 s a 12 s gasta 0,03 s de CPU. La RSS crece 5 a 10 MB entre los 10 y los 60 s (WebContent) y no se vio ninguna
+fuga más allá de eso. Un primer intento descartado no atribuía los procesos de WebKit a la app (al lanzarla desde un terminal, el proceso
+responsable es el terminal, no ella); las cifras son de la segunda versión del medidor. En dos de las tres ejecuciones
+la ventana existía pero aún figuraba fuera de pantalla en el primer sondeo.
