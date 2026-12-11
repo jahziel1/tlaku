@@ -26,6 +26,17 @@ pub enum KindFilter {
     Image,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SortArg {
+    /// Largest area of material first.
+    Area,
+    /// Largest box (longest side) first.
+    Size,
+    /// By id, in natural order (`p_2` before `p_10`).
+    Id,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListObjectsInput {
@@ -40,6 +51,9 @@ pub struct ListObjectsInput {
     pub kind: Option<KindFilter>,
     /// Only objects whose bounding box touches this region `[x_min, y_min, x_max, y_max]` mm.
     pub region_mm: Option<[f64; 4]>,
+    /// Order of the list: `area` or `size` (largest first), `id` (natural order). Default: document
+    /// order. With limit it gives "the 10 biggest pieces".
+    pub sort: Option<SortArg>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -105,8 +119,55 @@ fn brief(o: &ObjectInfo) -> String {
         },
         o.text
             .as_ref()
-            .map_or(String::new(), |t| format!(" text \"{t}\""))
-    )
+            .map_or(String::new(), |t| format!(" text \"{t}\"")),
+    ) + &o
+        .area_mm2
+        .map_or(String::new(), |a| format!(" area {a} mm2"))
+}
+
+/// Área de material (mm2) de un objeto vectorial o de texto; `None` sin contornos cerrados.
+fn area_of(o: &tlaku_doc::DesignObject) -> Option<f64> {
+    if matches!(o.kind, ObjectKind::Image(_)) {
+        return None;
+    }
+    crate::measure::area_perimeter(&o.polylines_with(0.05)).1
+}
+
+/// Orden «natural»: los números dentro del id se comparan como números (`p_2` < `p_10`).
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut s = String::new();
+                    while let Some(&ch) = it.peek() {
+                        if !ch.is_ascii_digit() {
+                            break;
+                        }
+                        s.push(ch);
+                        it.next();
+                    }
+                    s.trim_start_matches('0').to_string()
+                };
+                let (n, m) = (take(&mut x), take(&mut y));
+                let ord = n.len().cmp(&m.len()).then_with(|| n.cmp(&m));
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            (Some(c), Some(d)) => {
+                if c != d {
+                    return c.cmp(&d);
+                }
+                x.next();
+                y.next();
+            }
+        }
+    }
 }
 
 fn overlaps(b: &BBox, r: &[f64; 4]) -> bool {
@@ -153,7 +214,7 @@ impl TlakuServer {
         name = "tlaku_list_objects",
         description = "List the objects of a document, paginated (offset, limit up to 200), with id, kind, layer, \
 bounding box in mm, whether the contours are closed, and node counts. Filter by layer, kind (vector, text, image) \
-or a region in mm.",
+or a region in mm. sort (area, size, id) with limit gives e.g. the 10 biggest pieces; each object shows its area in mm2.",
         input_schema = schema_of::<ListObjectsInput>(),
         output_schema = schema_of::<ListObjectsOutput>(),
         annotations(
@@ -174,13 +235,46 @@ or a region in mm.",
                 fail!("limit must be between 1 and {MAX_LIMIT} (got {limit}).");
             }
             let offset = input.offset.unwrap_or(0);
-            let matches = filter_objects(&d.doc, &input)?;
+            let mut matches = filter_objects(&d.doc, &input)?;
             let total = matches.len();
+            // Con `sort: area` el área de todos hace falta para ordenar; si no, solo la de la página.
+            let mut areas: std::collections::HashMap<usize, Option<f64>> =
+                std::collections::HashMap::new();
+            match input.sort {
+                Some(SortArg::Area) => {
+                    for i in &matches {
+                        areas.insert(*i, area_of(&d.doc.objects[*i]));
+                    }
+                    matches.sort_by(|a, b| {
+                        let (x, y) = (areas[a].unwrap_or(-1.0), areas[b].unwrap_or(-1.0));
+                        y.total_cmp(&x)
+                    });
+                }
+                Some(SortArg::Size) => {
+                    let size = |i: &usize| {
+                        d.doc.objects[*i]
+                            .bounds()
+                            .map_or(-1.0, |b| (b.max.x - b.min.x).max(b.max.y - b.min.y))
+                    };
+                    matches.sort_by(|a, b| size(b).total_cmp(&size(a)));
+                }
+                Some(SortArg::Id) => matches
+                    .sort_by(|a, b| natural_cmp(&d.doc.objects[*a].id, &d.doc.objects[*b].id)),
+                None => {}
+            }
             let page: Vec<ObjectInfo> = matches
                 .iter()
                 .skip(offset)
                 .take(limit)
-                .map(|i| object_info(&d.doc, &d.doc.objects[*i]))
+                .map(|i| {
+                    let mut info = object_info(&d.doc, &d.doc.objects[*i]);
+                    let area = match areas.get(i) {
+                        Some(a) => *a,
+                        None => area_of(&d.doc.objects[*i]),
+                    };
+                    info.area_mm2 = area.map(r3);
+                    info
+                })
                 .collect();
             let next = (offset + page.len() < total).then_some(offset + page.len());
             let out = ListObjectsOutput {

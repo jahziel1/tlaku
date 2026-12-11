@@ -92,6 +92,11 @@ pub struct CompareInput {
     /// Use only this rectangle of the reference, `[x, y, w, h]` in pixels of the file (origin at the
     /// top-left), before binarizing and aligning.
     pub reference_crop_px: Option<[u32; 4]>,
+    /// Count only what lies inside this polygon of the reference: points `[[x, y], ...]` (3 or
+    /// more) in pixels of the original file from the top-left corner (same coordinates as
+    /// reference_crop_px). Both the design and the reference are cut by it, and the alignment by
+    /// `bbox` uses only the reference shape inside it. Use it to judge one part of a drawing.
+    pub mask_polygon_px: Option<Vec<[f64; 2]>>,
     /// Which layers count as the design. Default `all`.
     pub layers: Option<LayersArg>,
     /// Split the compared area into a grid of 3 x 3 (default) or 4 x 4 cells.
@@ -212,6 +217,20 @@ fn verdict_of(iou: f64) -> &'static str {
 }
 
 /// Inversa de la afín `[a b c d e f]` aplicada a `(x, y)`; `None` si no es invertible.
+/// Punto dentro de un polígono (par-impar).
+fn in_polygon(poly: &[[f64; 2]], x: f64, y: f64) -> bool {
+    let mut inside = false;
+    let mut j = poly.len() - 1;
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[j]);
+        if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
 fn invert_apply(t: &affine::Transform, x: f64, y: f64) -> Option<(f64, f64)> {
     let det = t[0] * t[3] - t[1] * t[2];
     if !det.is_finite() || det.abs() < 1e-12 {
@@ -325,6 +344,22 @@ impl TlakuServer {
                 }
                 None => None,
             };
+            // Polígono de la máscara en (u, v) de la imagen usada (0..1, v hacia abajo).
+            let mask_uv: Option<Vec<[f64; 2]>> = match &input.mask_polygon_px {
+                None => None,
+                Some(poly) => {
+                    if poly.len() < 3 || poly.iter().any(|p| !p[0].is_finite() || !p[1].is_finite()) {
+                        fail!(
+                            "mask_polygon_px needs 3 or more finite points [[x, y], ...] in pixels of the original image."
+                        );
+                    }
+                    let ([ox, oy], [cw, ch]) = match crop {
+                        Some([x, y, w, h]) => ([f64::from(x), f64::from(y)], [f64::from(w), f64::from(h)]),
+                        None => ([0.0, 0.0], [f64::from(file_w), f64::from(file_h)]),
+                    };
+                    Some(poly.iter().map(|p| [(p[0] - ox) / cw, (p[1] - oy) / ch]).collect())
+                }
+            };
             let cropped_image;
             let full: &image::DynamicImage = match crop {
                 Some([x, y, w, h]) => {
@@ -353,7 +388,17 @@ impl TlakuServer {
             let gray = from_dynamic(&small, Luma::Rec601);
             let (rw, rh) = (gray.width, gray.height);
             let limit = threshold as f32;
-            let ink: Vec<bool> = gray.data.iter().map(|&l| (l < limit) != invert).collect();
+            let mut ink: Vec<bool> = gray.data.iter().map(|&l| (l < limit) != invert).collect();
+            if let Some(poly) = &mask_uv {
+                for py in 0..rh {
+                    for px in 0..rw {
+                        let (u, v) = ((px as f64 + 0.5) / rw as f64, (py as f64 + 0.5) / rh as f64);
+                        if !in_polygon(poly, u, v) {
+                            ink[py * rw + px] = false;
+                        }
+                    }
+                }
+            }
             let Some(([minx, miny, endx, endy], specks_ignored)) = ink_box(&ink, rw, rh) else {
                 fail!(
                     "The reference has no shape at threshold {threshold}{}: nothing is darker than that. Try another threshold or invert, \
@@ -511,7 +556,7 @@ impl TlakuServer {
                 view,
                 px_per_mm: ppm,
             };
-            let design_mask = rasterize_mask(&MaskRequest {
+            let mut design_mask = rasterize_mask(&MaskRequest {
                 doc: &d.doc,
                 only: only.as_ref(),
                 layers,
@@ -526,6 +571,12 @@ impl TlakuServer {
                     let Some((u, v)) = invert_apply(&m, x, y) else {
                         fail!("The placement has no area (a zero scale).");
                     };
+                    if let Some(poly) = &mask_uv
+                        && !in_polygon(poly, u, v)
+                    {
+                        design_mask[iy * gw + ix] = false;
+                        continue;
+                    }
                     if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
                         let (px, py) = ((u * rw as f64) as usize, (v * rh as f64) as usize);
                         reference_mask[iy * gw + ix] = ink[py.min(rh - 1) * rw + px.min(rw - 1)];

@@ -139,7 +139,7 @@ fn about(pivot: [f64; 2], m: &Transform) -> Transform {
     affine::compose(&fwd, &affine::compose(m, &back))
 }
 
-fn check_pair(name: &str, v: [f64; 2]) -> ToolResult<[f64; 2]> {
+pub(super) fn check_pair(name: &str, v: [f64; 2]) -> ToolResult<[f64; 2]> {
     if v.iter().all(|x| x.is_finite()) {
         Ok(v)
     } else {

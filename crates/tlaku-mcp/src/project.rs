@@ -20,6 +20,21 @@ pub fn import_untrusted(path: &Path) -> Result<tlaku_doc::ImportResult, String> 
     )
 }
 
+/// Como [`import_untrusted`], más los nombres de los elementos del SVG (`id`, `inkscape:label`,
+/// `<title>`) casados con los objetos que salen; ver `svg_names`. Con `per_element` cada elemento
+/// del SVG es un objeto. Los avisos del casado se suman a los del importador.
+pub fn import_untrusted_named(
+    path: &Path,
+    per_element: bool,
+) -> Result<(tlaku_doc::ImportResult, Vec<Option<String>>), String> {
+    let mut result = import_untrusted(path)?;
+    let named =
+        crate::svg_names::name_objects(path, std::mem::take(&mut result.objects), per_element);
+    result.objects = named.objects;
+    result.warnings.extend(named.notes);
+    Ok((result, named.names))
+}
+
 pub fn load(path: &Path) -> ToolResult<Document> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| ToolError::new(format!("{}: {e}", path.display())))?;

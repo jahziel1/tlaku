@@ -101,6 +101,8 @@
     removeSmall: op('remove_small'),
     bridges: op('bridges'),
     split: op('split'),
+    fillHoles: op('fill_holes'),
+    polarArray: op('polar_array'),
   });
 
   // --- tlaku ---------------------------------------------------------------------------
