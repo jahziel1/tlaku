@@ -82,3 +82,10 @@ pub(crate) fn analyze(paths: &[Polyline]) -> (Vec<usize>, Vec<Option<usize>>) {
 pub fn nesting_depth(paths: &[Polyline]) -> Vec<usize> {
     analyze(paths).0
 }
+
+/// Como [`nesting_depth`], más el contenedor inmediato de cada trayectoria (el de menor área que
+/// la contiene; `None` si es exterior, abierta o degenerada). Con la regla par-impar, el contenedor
+/// de una isla (profundidad par) es el agujero que la rodea, y el de ese agujero es su material.
+pub fn nesting_tree(paths: &[Polyline]) -> (Vec<usize>, Vec<Option<usize>>) {
+    analyze(paths)
+}

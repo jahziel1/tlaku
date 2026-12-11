@@ -42,7 +42,7 @@ tlaku.script({
 - A file defines **one** script with `tlaku.script({ api, name, description, run })`. Without that call, or with two, it is an error.
 - Measurements are in **millimetres**; the origin is **bottom-left** and **Y grows upwards**.
 - `tlaku.doc` is the design **read-only**: `layers`, `objects`, `selection` and `bounds_mm`.
-- `tlaku.ops.*` are the design operations. They are the same as the MCP server's (`tlaku_apply_ops`): `addShape`, `addText`, `transform`, `boolean`, `offset`, `close`, `delete`, `duplicate` and `setLayer`. Each returns the id of what it creates, to use in the next one.
+- `tlaku.ops.*` are the design operations. They are the same as the MCP server's (`tlaku_apply_ops`): `addShape`, `addText`, `transform`, `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer`, `simplify`, `removeSmall`, `bridges` and `split`. Each returns the id of what it creates, to use in the next one.
 - The order of the operations matters; they are all applied together or none is.
 
 ## Limits

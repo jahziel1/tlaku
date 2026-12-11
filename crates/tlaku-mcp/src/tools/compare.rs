@@ -8,7 +8,7 @@
 use super::image::IMPORT_EXTS;
 use super::inspect::decode_checked;
 use super::{file_uri, finish, next_counter, prune, reply, select};
-use crate::compare::{Frame, compare_masks, diff_png};
+use crate::compare::{Frame, compare_masks, diff_png, ink_box};
 use crate::describe::r3;
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
@@ -46,6 +46,15 @@ pub enum AlignArg {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+pub enum BoxOfArg {
+    /// The ink of the reference fills the box (margins fall outside).
+    Shape,
+    /// The whole image, margins included, fills the box.
+    Image,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum LayersArg {
     /// Cut layers only.
     Cut,
@@ -74,10 +83,15 @@ pub struct CompareInput {
     /// How to place the reference over the design: `bbox` (default) or `placement`. Ignored when
     /// reference_box_mm is given.
     pub align: Option<AlignArg>,
-    /// Place the whole reference image in this box `[x, y, width, height]` mm (bottom-left corner
-    /// and size) instead of aligning by boxes. Use it to test a given placement or to measure a
-    /// shift.
+    /// Place the reference in this box `[x, y, width, height]` mm (bottom-left corner and size)
+    /// instead of aligning by boxes. By default the box holds the SHAPE of the reference (its
+    /// ink, not the margins), like width_mm in tlaku_trace_image; see reference_box_of.
     pub reference_box_mm: Option<[f64; 4]>,
+    /// What reference_box_mm holds: `shape` (default) or the whole `image` with its margins.
+    pub reference_box_of: Option<BoxOfArg>,
+    /// Use only this rectangle of the reference, `[x, y, w, h]` in pixels of the file (origin at the
+    /// top-left), before binarizing and aligning.
+    pub reference_crop_px: Option<[u32; 4]>,
     /// Which layers count as the design. Default `all`.
     pub layers: Option<LayersArg>,
     /// Split the compared area into a grid of 3 x 3 (default) or 4 x 4 cells.
@@ -120,6 +134,16 @@ pub struct CellOut {
 pub struct Alignment {
     /// `bbox`, `placement` or `box`.
     pub mode: String,
+    /// What was done, in words (which box went into which).
+    pub method: String,
+    /// The reference shape box in pixels of the (cropped) reference, `[x_min, y_min, x_max, y_max]`
+    /// from the top-left, without the specks.
+    pub reference_ink_px: [u32; 4],
+    /// Specks left out when finding that box.
+    pub specks_ignored: usize,
+    /// Crop of the reference used, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference_crop_px: Option<[u32; 4]>,
     /// Where the shape of the reference ended up, `[x_min, y_min, x_max, y_max]` in mm.
     pub reference_box_mm: [f64; 4],
     /// Box of the design, same format.
@@ -206,8 +230,9 @@ impl TlakuServer {
         name = "tlaku_compare_with_reference",
         description = "How close is the design to the reference image? Draws the design (all visible vector and text \
 objects, or the ids you give; cut layers are filled with holes respected, engrave layers filled) and the reference image \
-binarized (threshold and invert as tlaku_inspect_image suggests, or yours) on one grid, aligned by the box of the shape \
-(default), by the placement of an image object, or into a reference_box_mm you give. Returns the IoU (1 = identical, 0 = \
+binarized (threshold and invert as tlaku_inspect_image suggests, or yours) on one grid, aligned by fitting the box of the \
+reference shape (specks ignored) to the box of the design (default; the reply says what was done), by the placement of an \
+image object, or into a reference_box_mm you give; reference_crop_px keeps only part of the reference. Returns the IoU (1 = identical, 0 = \
 disjoint) with a verdict, the area of design that sticks out (extra_mm2) and of reference that is missing (missing_mm2), and \
 a 3x3 or 4x4 breakdown by region saying where it differs, in mm. diff_image: true (or save_to) also draws a difference \
 picture (red: extra, blue: missing). Reads only: nothing in the document changes. Use it after tlaku_render_view and iterate with \
@@ -281,34 +306,70 @@ impl TlakuServer {
             };
 
             // --- Referencia binarizada ------------------------------------------------------
-            let full = decode_checked(&bytes, &name)?;
-            let (orig_w, orig_h) = (f64::from(full.width()), f64::from(full.height()));
-            let suggestion = analyze(&full);
+            let decoded = decode_checked(&bytes, &name)?;
+            let (file_w, file_h) = (decoded.original_px[0], decoded.original_px[1]);
+            // Recorte de la referencia, en píxeles del archivo (la imagen usada puede estar reducida).
+            let crop = match input.reference_crop_px {
+                Some([x, y, w, h]) => {
+                    if w == 0
+                        || h == 0
+                        || u64::from(x) + u64::from(w) > u64::from(file_w)
+                        || u64::from(y) + u64::from(h) > u64::from(file_h)
+                    {
+                        fail!(
+                            "reference_crop_px [{x}, {y}, {w}, {h}] must lie inside the image ({file_w} x {file_h} px) with width and height above 0. \
+                             The origin is the top-left corner."
+                        );
+                    }
+                    Some([x, y, w, h])
+                }
+                None => None,
+            };
+            let cropped_image;
+            let full: &image::DynamicImage = match crop {
+                Some([x, y, w, h]) => {
+                    let (fx, fy) = (
+                        f64::from(decoded.image.width()) / f64::from(file_w),
+                        f64::from(decoded.image.height()) / f64::from(file_h),
+                    );
+                    let (uw, uh) = (decoded.image.width(), decoded.image.height());
+                    let x0 = ((f64::from(x) * fx).floor() as u32).min(uw - 1);
+                    let y0 = ((f64::from(y) * fy).floor() as u32).min(uh - 1);
+                    let x1 = ((f64::from(x + w) * fx).ceil() as u32).clamp(x0 + 1, uw);
+                    let y1 = ((f64::from(y + h) * fy).ceil() as u32).clamp(y0 + 1, uh);
+                    cropped_image = decoded.image.crop_imm(x0, y0, x1 - x0, y1 - y0);
+                    &cropped_image
+                }
+                None => &decoded.image,
+            };
+            let (orig_w, orig_h) = match crop {
+                Some([_, _, w, h]) => (f64::from(w), f64::from(h)),
+                None => (f64::from(file_w), f64::from(file_h)),
+            };
+            let suggestion = analyze(full);
             let threshold = input.threshold.unwrap_or(suggestion.threshold);
             let invert = input.invert.unwrap_or(suggestion.invert);
-            let small = downscale(&full, REFERENCE_MAX_PX);
+            let small = downscale(full, REFERENCE_MAX_PX);
             let gray = from_dynamic(&small, Luma::Rec601);
             let (rw, rh) = (gray.width, gray.height);
             let limit = threshold as f32;
             let ink: Vec<bool> = gray.data.iter().map(|&l| (l < limit) != invert).collect();
-            let (mut minx, mut miny, mut maxx, mut maxy) = (usize::MAX, usize::MAX, 0usize, 0usize);
-            for (i, _) in ink.iter().enumerate().filter(|(_, v)| **v) {
-                let (x, y) = (i % rw, i / rw);
-                minx = minx.min(x);
-                maxx = maxx.max(x);
-                miny = miny.min(y);
-                maxy = maxy.max(y);
-            }
-            if minx == usize::MAX {
+            let Some(([minx, miny, endx, endy], specks_ignored)) = ink_box(&ink, rw, rh) else {
                 fail!(
                     "The reference has no shape at threshold {threshold}{}: nothing is darker than that. Try another threshold or invert, \
                      or look at the image with tlaku_inspect_image.",
                     if invert { " with invert" } else { "" }
                 );
-            }
+            };
             // Caja de la tinta en coordenadas de imagen (0..1, v hacia abajo).
-            let (u0, u1) = (minx as f64 / rw as f64, (maxx + 1) as f64 / rw as f64);
-            let (v0, v1) = (miny as f64 / rh as f64, (maxy + 1) as f64 / rh as f64);
+            let (u0, u1) = (minx as f64 / rw as f64, endx as f64 / rw as f64);
+            let (v0, v1) = (miny as f64 / rh as f64, endy as f64 / rh as f64);
+            let ink_px = [
+                (u0 * orig_w).round() as u32,
+                (v0 * orig_h).round() as u32,
+                (u1 * orig_w).round() as u32,
+                (v1 * orig_h).round() as u32,
+            ];
 
             // --- Diseño ----------------------------------------------------------------------
             let (cut, engrave, open_ignored) =
@@ -328,45 +389,96 @@ impl TlakuServer {
             let (dw, dh) = (design_box[2] - design_box[0], design_box[3] - design_box[1]);
 
             // --- Alineación: (u, v) de la imagen a mm del documento ---------------------------
-            let mut warnings = Vec::new();
-            let (mode, m): (&str, affine::Transform) = if let Some([x, y, w, h]) = input.reference_box_mm {
-                ("box", [w, 0.0, 0.0, -h, x, y + h])
-            } else if input.align == Some(AlignArg::Placement) {
-                let Some(id) = &input.object_id else {
-                    fail!("align placement needs object_id (an image object of the document); with a file use bbox or reference_box_mm.");
+            let mut warnings: Vec<String> = decoded.warning().into_iter().collect();
+            if specks_ignored > 0 {
+                warnings.push(format!(
+                    "{specks_ignored} speck(s) of the reference were left out when finding the box of its shape."
+                ));
+            }
+            let (mode, method, m): (&str, String, affine::Transform) =
+                if let Some([x, y, w, h]) = input.reference_box_mm {
+                    if input.reference_box_of == Some(BoxOfArg::Image) {
+                        (
+                            "box",
+                            "the whole reference image (margins included) placed in reference_box_mm".to_string(),
+                            [w, 0.0, 0.0, -h, x, y + h],
+                        )
+                    } else {
+                        // La tinta ocupa justo la caja dada (la imagen entera queda más grande).
+                        let (du, dv) = (u1 - u0, v1 - v0);
+                        (
+                            "box",
+                            "the ink box of the reference placed in reference_box_mm".to_string(),
+                            [
+                                w / du,
+                                0.0,
+                                0.0,
+                                -h / dv,
+                                x - u0 * w / du,
+                                y + h + v0 * h / dv,
+                            ],
+                        )
+                    }
+                } else if input.align == Some(AlignArg::Placement) {
+                    let Some(id) = &input.object_id else {
+                        fail!("align placement needs object_id (an image object of the document); with a file use bbox or reference_box_mm.");
+                    };
+                    let Some(o) = d.doc.object(id) else {
+                        fail!("No object with id '{id}'.");
+                    };
+                    let ObjectKind::Image(img) = &o.kind else {
+                        fail!("Object '{id}' is not an image.");
+                    };
+                    let [w, h] = img.size_mm;
+                    let placed = affine::compose(&o.transform, &[w, 0.0, 0.0, -h, 0.0, h]);
+                    // Con recorte, (u, v) del recorte son una parte de (u, v) de la imagen entera.
+                    let part = match crop {
+                        Some([x, y, cw, ch]) => [
+                            f64::from(cw) / f64::from(file_w),
+                            0.0,
+                            0.0,
+                            f64::from(ch) / f64::from(file_h),
+                            f64::from(x) / f64::from(file_w),
+                            f64::from(y) / f64::from(file_h),
+                        ],
+                        None => affine::IDENTITY,
+                    };
+                    (
+                        "placement",
+                        format!("the position, size and rotation of image object '{id}'"),
+                        affine::compose(&placed, &part),
+                    )
+                } else {
+                    let (inkw, inkh) = ((u1 - u0) * orig_w, (v1 - v0) * orig_h);
+                    if dw <= 0.0 || dh <= 0.0 {
+                        fail!("The design has no area (it is a line): nothing to align by box.");
+                    }
+                    let s = (dw / inkw).min(dh / inkh);
+                    let ratio = (dw / dh) / (inkw / inkh);
+                    if !(0.92..=1.08).contains(&ratio) {
+                        warnings.push(format!(
+                            "Proportions differ: the design is {} x {} mm ({}:1) and the reference shape is {}:1; the reference was scaled uniformly \
+                             and centered, so the IoU is limited by the mismatch. Fix the proportions (check the real size) before polishing details. \
+                             If you compare only some objects or layers of the design, use reference_box_mm (box of their shape) instead.",
+                            r3(dw),
+                            r3(dh),
+                            r3(dw / dh),
+                            r3(inkw / inkh)
+                        ));
+                    }
+                    let (cx, cy) = ((design_box[0] + design_box[2]) / 2.0, (design_box[1] + design_box[3]) / 2.0);
+                    let (uc, vc) = ((u0 + u1) / 2.0 * orig_w, (v0 + v1) / 2.0 * orig_h);
+                    (
+                        "bbox",
+                        format!(
+                            "the ink box of the reference ({} x {} px, specks ignored) scaled uniformly by {} mm per pixel to fit the box of the design, centered",
+                            ink_px[2] - ink_px[0],
+                            ink_px[3] - ink_px[1],
+                            r3(s)
+                        ),
+                        [orig_w * s, 0.0, 0.0, -orig_h * s, cx - uc * s, cy + vc * s],
+                    )
                 };
-                let Some(o) = d.doc.object(id) else {
-                    fail!("No object with id '{id}'.");
-                };
-                let ObjectKind::Image(img) = &o.kind else {
-                    fail!("Object '{id}' is not an image.");
-                };
-                let [w, h] = img.size_mm;
-                ("placement", affine::compose(&o.transform, &[w, 0.0, 0.0, -h, 0.0, h]))
-            } else {
-                let (inkw, inkh) = ((u1 - u0) * orig_w, (v1 - v0) * orig_h);
-                if dw <= 0.0 || dh <= 0.0 {
-                    fail!("The design has no area (it is a line): nothing to align by box.");
-                }
-                let s = (dw / inkw).min(dh / inkh);
-                let ratio = (dw / dh) / (inkw / inkh);
-                if !(0.92..=1.08).contains(&ratio) {
-                    warnings.push(format!(
-                        "Proportions differ: the design is {} x {} mm ({}:1) and the reference shape is {}:1; the reference was scaled uniformly \
-                         and centered, so the IoU is limited by the mismatch. Fix the proportions (check the real size) before polishing details.",
-                        r3(dw),
-                        r3(dh),
-                        r3(dw / dh),
-                        r3(inkw / inkh)
-                    ));
-                }
-                let (cx, cy) = ((design_box[0] + design_box[2]) / 2.0, (design_box[1] + design_box[3]) / 2.0);
-                let (uc, vc) = ((u0 + u1) / 2.0 * orig_w, (v0 + v1) / 2.0 * orig_h);
-                (
-                    "bbox",
-                    [orig_w * s, 0.0, 0.0, -orig_h * s, cx - uc * s, cy + vc * s],
-                )
-            };
             if !affine::is_finite(&m) {
                 fail!("The placement is not a valid transform.");
             }
@@ -513,6 +625,10 @@ impl TlakuServer {
                 missing_mm2: r3(cmp.missing_mm2),
                 alignment: Alignment {
                     mode: mode.to_string(),
+                    method,
+                    reference_ink_px: ink_px,
+                    specks_ignored,
+                    reference_crop_px: crop,
                     reference_box_mm: ref_box.map(r3),
                     design_box_mm: design_box.map(r3),
                     mm_per_reference_px: r3((ref_box[2] - ref_box[0]) / ((u1 - u0) * orig_w)),
@@ -528,7 +644,7 @@ impl TlakuServer {
             };
             let mut text = format!(
                 "{} rev {}: IoU {} ({}). Design {} mm2, reference {} mm2, overlap {} mm2; {} mm2 of design sticks out, {} mm2 of reference is missing. \
-Aligned by {}; reference threshold {}{}.",
+Aligned by {}: {}; reference threshold {}{}.",
                 out.doc_id,
                 out.revision,
                 out.iou,
@@ -539,6 +655,7 @@ Aligned by {}; reference threshold {}{}.",
                 out.extra_mm2,
                 out.missing_mm2,
                 out.alignment.mode,
+                out.alignment.method,
                 out.threshold,
                 if out.invert { " (inverted)" } else { "" }
             );

@@ -266,6 +266,19 @@ async fn every_reply_matches_its_output_schema() {
         .await;
     check("tlaku_trace_image", &r);
     assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
+    std::fs::write(
+        dir.join("d.svg"),
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10" fill="none" stroke="#ff0000"/></svg>"##,
+    )
+    .unwrap();
+    let r = c
+        .call(
+            "tlaku_import_design",
+            json!({"doc_id": doc, "path": "d.svg", "at": [260, 100], "width_mm": 30}),
+        )
+        .await;
+    check("tlaku_import_design", &r);
+    assert!(!r.is_error(), "{}", r.text());
     let r = c
         .call(
             "tlaku_check_design",

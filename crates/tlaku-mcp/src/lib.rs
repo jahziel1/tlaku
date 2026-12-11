@@ -52,6 +52,7 @@ mod render;
 mod schema;
 mod server;
 mod state;
+mod tones;
 mod tools;
 
 pub use args::{MAX_IMAGE_PX, MIN_IMAGE_PX, USAGE, main_from_args, parse_args, parse_args_http};

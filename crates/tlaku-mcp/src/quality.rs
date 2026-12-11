@@ -55,10 +55,10 @@ pub enum Severity {
 /// An operation for `tlaku_apply_ops` (same fields as in that tool), ready to send as is.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct FixOp {
-    /// `close`, `delete` or `transform`.
+    /// `close`, `delete`, `transform` or `simplify`.
     pub op: String,
     pub ids: Vec<String>,
-    /// For `close`: the largest gap in mm it will close.
+    /// For `close`: the largest gap in mm it will close. For `simplify`: the tolerance in mm.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tolerance_mm: Option<f64>,
     /// For `transform`: move by `[dx, dy]` mm.
@@ -859,8 +859,14 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                 objects: vec![o.id.clone()],
                 layer: Some(layer_name(doc, o.layer)),
                 location_mm: at.map(|p| [r3(p.x), r3(p.y)]),
-                fix: Some("Redraw with fewer nodes. For a traced image, trace again with a higher smoothing or speckle_px.".into()),
-                fix_op: None,
+                fix: Some("Run the simplify op on it (fewer nodes, within 0.05 mm). For a traced image you can also trace again with a higher smoothing or speckle_px.".into()),
+                fix_op: Some(FixOp {
+                    op: "simplify".into(),
+                    ids: vec![o.id.clone()],
+                    tolerance_mm: Some(0.05),
+                    move_mm: None,
+                    fit_into: None,
+                }),
             });
         }
     }

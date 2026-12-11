@@ -312,17 +312,14 @@ async fn trace_asks_for_the_width_when_the_client_supports_elicitation() {
     let out = c
         .ok("tlaku_trace_image", json!({"doc_id": doc, "path": "c.png"}))
         .await;
+    // El ancho que contesta el usuario es el de la forma (el círculo); el recuadro entero, con
+    // sus márgenes, queda de 120 / 0,8 = 150 mm.
+    near(bbox_width(&out), 120.0, 0.1, "el círculo mide 120 mm");
     near(
         out["size_mm"][0].as_f64().unwrap(),
-        120.0,
-        1e-6,
-        "recuadro de 120 mm",
-    );
-    near(
-        bbox_width(&out),
-        96.0,
-        1.5,
-        "el círculo mide el 80 % de 120 mm",
+        150.0,
+        1.0,
+        "el recuadro mide 150 mm",
     );
     assert_eq!(c.elicit_seen.len(), 1, "se preguntó una vez");
     let q = &c.elicit_seen[0];

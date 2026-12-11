@@ -21,7 +21,7 @@ use tlaku_geom::{BoolOp, Join};
 
 impl Batch<'_> {
     /// Como `targets`, pero rechaza los objetos bloqueados por el usuario.
-    fn mutable_targets(&self, refs: &[String]) -> ToolResult<Vec<usize>> {
+    pub(super) fn mutable_targets(&self, refs: &[String]) -> ToolResult<Vec<usize>> {
         let idx = self.targets(refs)?;
         let locked: Vec<&str> = idx
             .iter()
@@ -50,7 +50,7 @@ impl Batch<'_> {
         }
     }
 
-    fn ids_of(&self, idx: &[usize]) -> Vec<String> {
+    pub(super) fn ids_of(&self, idx: &[usize]) -> Vec<String> {
         idx.iter()
             .map(|i| self.doc.objects[*i].id.clone())
             .collect()
@@ -81,7 +81,15 @@ impl Batch<'_> {
         out
     }
 
-    fn remove_indices(&mut self, idx: &[usize]) {
+    /// Como `closed_polylines`, pero una lista por objeto (cada objeto es una región aparte).
+    fn closed_regions(&self, idx: &[usize], notes: &mut Vec<String>) -> Vec<Vec<Polyline>> {
+        idx.iter()
+            .map(|i| self.closed_polylines(std::slice::from_ref(i), notes))
+            .filter(|polys| !polys.is_empty())
+            .collect()
+    }
+
+    pub(super) fn remove_indices(&mut self, idx: &[usize]) {
         let drop: HashSet<usize> = idx.iter().copied().collect();
         let mut i = 0;
         self.doc.objects.retain(|_| {
@@ -96,6 +104,29 @@ impl Batch<'_> {
             self.release_id(id);
         }
     }
+}
+
+/// Une regiones (una lista de contornos por objeto, par-impar dentro de cada una). Entre
+/// regiones **no** vale la anidación: una forma entera dentro de otra objeto se funde con ella en
+/// vez de contar como hueco. Se junta por parejas (el costo crece como n log n).
+pub(super) fn union_regions(regions: Vec<Vec<Polyline>>) -> Vec<Polyline> {
+    let mut level: Vec<Vec<Polyline>> = regions
+        .into_iter()
+        .map(|r| tlaku_geom::weld(&r))
+        .filter(|r| !r.is_empty())
+        .collect();
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
+        let mut it = level.into_iter();
+        while let Some(a) = it.next() {
+            match it.next() {
+                Some(b) => next.push(tlaku_geom::boolean(&a, &b, BoolOp::Union)),
+                None => next.push(a),
+            }
+        }
+        level = next.into_iter().filter(|r| !r.is_empty()).collect();
+    }
+    level.pop().unwrap_or_default()
 }
 
 fn vector_from(polys: &[Polyline]) -> ObjectKind {
@@ -256,8 +287,9 @@ pub enum BoolKind {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct BooleanOp {
     pub kind: BoolKind,
-    /// Object or group ids of the first set. Overlapping shapes inside a set are merged first;
-    /// shapes nested inside others count as holes.
+    /// Object or group ids of the first set. Each object is its own region (its contours nested
+    /// inside each other are holes); the objects of a set are merged first, so an object lying
+    /// inside another one is welded to it, not cut out of it. To cut a hole use difference.
     pub a: IdList,
     /// Ids of the second set (required except for union).
     pub b: Option<IdList>,
@@ -284,8 +316,8 @@ pub fn boolean(b: &mut Batch, p: &BooleanOp) -> ToolResult<Effects> {
         );
     }
     let mut notes = Vec::new();
-    let pa = b.closed_polylines(&a_idx, &mut notes);
-    let pb = b.closed_polylines(&b_idx, &mut notes);
+    let pa = union_regions(b.closed_regions(&a_idx, &mut notes));
+    let pb = union_regions(b.closed_regions(&b_idx, &mut notes));
     if pa.is_empty() {
         fail!(
             "The shapes in a have no closed contours. Use {{\"op\":\"close\"}} on them first, or add closed shapes."

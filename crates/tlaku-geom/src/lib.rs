@@ -27,7 +27,7 @@ pub use boolean::{BoolOp, boolean, weld};
 pub use dedupe::{DedupeResult, dedupe_paths};
 pub use join::{auto_join, auto_join_tracked, close_paths};
 pub use kerf::{kerf_compensate, kerf_compensate_with};
-pub use nesting::nesting_depth;
+pub use nesting::{nesting_depth, nesting_tree};
 pub use offset::{Join, offset};
 pub use tabs::{MAX_TABS_PER_SHAPE, TabOptions, TabResult, tab_eligible, tab_segments};
 pub use util::{

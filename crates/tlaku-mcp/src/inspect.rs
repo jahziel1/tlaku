@@ -44,9 +44,6 @@ impl Kind {
 
 #[derive(Debug, Clone)]
 pub struct Analysis {
-    /// Tamaño real de la imagen.
-    pub width_px: u32,
-    pub height_px: u32,
     pub has_alpha: bool,
     /// Fracción de píxeles casi transparentes (alfa < 128).
     pub transparent_fraction: f64,
@@ -206,7 +203,6 @@ pub fn downscale(img: &DynamicImage, max_px: u32) -> DynamicImage {
 
 /// Mide una imagen. `img` es la imagen completa (se reduce aquí).
 pub fn analyze(img: &DynamicImage) -> Analysis {
-    let (width_px, height_px) = (img.width(), img.height());
     let small = downscale(img, ANALYSIS_MAX_PX);
     let (w, h) = (small.width() as usize, small.height() as usize);
     let n = (w * h).max(1);
@@ -277,6 +273,8 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
         .filter(|l| (0.15..=0.85).contains(&(f64::from(**l) / 255.0)))
         .count();
     let mid_fraction = mid as f64 / n as f64;
+    // Fondo claro: la parte de la imagen que es casi blanca (lámina, hoja escaneada).
+    let light_fraction = lum.iter().filter(|l| **l >= 230).count() as f64 / n as f64;
 
     // ¿El fondo es oscuro? Se mira el borde: una silueta negra que ocupa casi todo el cuadro no es
     // un fondo oscuro.
@@ -330,6 +328,7 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
         contrast,
         separation,
         mid_fraction,
+        light_fraction,
         approx_colors,
         ink_fraction,
         components,
@@ -338,8 +337,6 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
     });
 
     Analysis {
-        width_px,
-        height_px,
         has_alpha,
         transparent_fraction: round3(transparent_fraction),
         mean_luma: round3(mean_luma),
@@ -368,6 +365,8 @@ struct Measures {
     contrast: f64,
     separation: f64,
     mid_fraction: f64,
+    /// Parte de la imagen casi blanca.
+    light_fraction: f64,
     approx_colors: usize,
     ink_fraction: f64,
     components: usize,
@@ -398,6 +397,25 @@ fn classify(m: &Measures) -> (Kind, &'static str, String) {
             format!(
                 "{} separate specks at the suggested threshold: it looks like a halftone or dithered picture, so engrave it as a raster instead of tracing it.",
                 m.components
+            ),
+        );
+    }
+    // Una ilustración a color sobre fondo claro (una lámina) tiene muchos tonos medios, pero son
+    // colores planos con un fondo bien separado: no es una foto de tonos continuos.
+    if (0.30..=0.45).contains(&m.mid_fraction)
+        && m.separation >= 0.85
+        && m.light_fraction >= 0.5
+        && m.approx_colors < 40
+    {
+        return (
+            Kind::Mixed,
+            "low",
+            format!(
+                "A toned or colored illustration on a light background ({:.0}% of the image is near white, about {} colors). \
+                 The suggested threshold separates the whole artwork from the background; to keep its inner tones trace by \
+                 tones with levels (for example [0.35, 0.6]), or engrave it as a raster to keep the shading.",
+                m.light_fraction * 100.0,
+                m.approx_colors
             ),
         );
     }
@@ -608,5 +626,47 @@ mod tests {
     fn a_flat_image_is_blank() {
         let a = analyze(&img_of(50, 50, |_, _| [200, 200, 200, 255]));
         assert_eq!(a.kind, Kind::Blank);
+    }
+
+    /// Lámina ilustrada a color sobre fondo blanco: manchas de color medio con contorno oscuro fino.
+    fn plate(x: u32, y: u32) -> [u8; 4] {
+        const COLORS: [[u8; 3]; 5] = [
+            [196, 120, 90],
+            [90, 150, 170],
+            [210, 180, 90],
+            [140, 110, 160],
+            [120, 170, 110],
+        ];
+        for i in 0..12u32 {
+            let (cx, cy) = (
+                60.0 + f64::from(i % 4) * 90.0,
+                60.0 + f64::from(i / 4) * 120.0,
+            );
+            let d = (f64::from(x) - cx).hypot(f64::from(y) - cy);
+            if d < 40.0 {
+                if d > 38.0 {
+                    return [30, 30, 30, 255];
+                }
+                // Sombreado suave dentro del color.
+                let k = 0.8 + 0.2 * (d / 40.0);
+                let c = COLORS[(i % 5) as usize].map(|v| (f64::from(v) * k) as u8);
+                return [c[0], c[1], c[2], 255];
+            }
+        }
+        WHITE
+    }
+
+    #[test]
+    fn a_colored_plate_on_white_is_not_called_a_photo() {
+        let a = analyze(&img_of(400, 400, plate));
+        assert_eq!(a.kind, Kind::Mixed, "{}", a.reason);
+        assert!(a.reason.contains("levels"), "{}", a.reason);
+        assert!(!a.invert);
+        // Con una foto de verdad (tonos continuos por toda la imagen) sigue siendo foto.
+        let photo = analyze(&img_of(256, 256, |x, y| {
+            let v = (((x + y) / 2) as u8).min(200);
+            [v, v / 2 + 30, 255 - v, 255]
+        }));
+        assert_eq!(photo.kind, Kind::Photo, "{}", photo.reason);
     }
 }

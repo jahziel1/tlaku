@@ -14,15 +14,22 @@
 //! | `offset`    | contorno paralelo hacia afuera o adentro                        | `modify.rs`   |
 //! | `close`     | cierra contornos casi cerrados                                  | `modify.rs`   |
 //! | `delete`, `duplicate`, `set_layer`                                              | `modify.rs`   |
+//! | `simplify`  | menos nodos dentro de una tolerancia (`tlaku-geom`)             | `clean.rs`    |
+//! | `remove_small` | quita huecos e islas más chicos que un límite                | `clean.rs`    |
+//! | `bridges`   | puentes de plantilla: une las islas sueltas con tiras           | `bridges.rs`  |
+//! | `split`     | separa un objeto en una pieza por región cerrada (con sus huecos)| `split.rs`    |
 //!
 //! **Agregar una operación:** una variante en [`Op`] con su struct de parámetros (documentado con
 //! `///`, es lo que lee el agente), su función `fn(&mut Batch, &Struct) -> ToolResult<Effects>` en
 //! el archivo que corresponda y una línea en [`Batch::run`]. La captura de `tools/list` de las
 //! pruebas (`tests/golden/tools.json`) cambia y se actualiza a propósito.
 
+mod bridges;
+mod clean;
 mod geom;
 mod modify;
 mod shapes;
+mod split;
 mod svg;
 mod text;
 
@@ -70,6 +77,17 @@ pub enum Op {
     Duplicate(modify::DuplicateOp),
     /// Move objects to another layer (created if it does not exist).
     SetLayer(modify::SetLayerOp),
+    /// Reduce the nodes of vector objects without straying more than a tolerance (default 0.05
+    /// mm). Cures tiny_segments from a trace.
+    Simplify(clean::SimplifyOp),
+    /// Remove holes and/or islands (closed contours) smaller than a given area or size.
+    RemoveSmall(clean::RemoveSmallOp),
+    /// Stencil bridges: join every loose island of material (the centre of an "O") to the
+    /// material around it with strips of material, by the shortest path across the cut.
+    Bridges(bridges::BridgesOp),
+    /// Split an object that holds many regions (an imported map, a trace) into one object per
+    /// closed region, keeping each one's holes. Ids `<id>_1`..`<id>_N`, group `<id>`.
+    Split(split::SplitOp),
 }
 
 impl Op {
@@ -85,6 +103,10 @@ impl Op {
             Op::Delete(_) => "delete",
             Op::Duplicate(_) => "duplicate",
             Op::SetLayer(_) => "set_layer",
+            Op::Simplify(_) => "simplify",
+            Op::RemoveSmall(_) => "remove_small",
+            Op::Bridges(_) => "bridges",
+            Op::Split(_) => "split",
         }
     }
 }
@@ -269,6 +291,10 @@ impl<'a> Batch<'a> {
                 Op::Delete(p) => modify::delete(self, p),
                 Op::Duplicate(p) => modify::duplicate(self, p),
                 Op::SetLayer(p) => modify::set_layer(self, p),
+                Op::Simplify(p) => clean::simplify(self, p),
+                Op::RemoveSmall(p) => clean::remove_small(self, p),
+                Op::Bridges(p) => bridges::bridges(self, p),
+                Op::Split(p) => split::split(self, p),
             }
             .map_err(|e| fail_at(e.message().to_string()))?;
             if self.doc.objects.len() > MAX_OBJECTS {

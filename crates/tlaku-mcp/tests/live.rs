@@ -412,7 +412,19 @@ async fn other_modifying_tools_also_go_through_the_app() {
         json!({"doc_id": doc, "path": "c.png", "width_mm": 30}),
     )
     .await;
-    assert_eq!(bridge.state.lock().unwrap().applied.len(), before + 2);
+    std::fs::write(
+        dir.join("d.svg"),
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10" fill="none" stroke="#ff0000"/></svg>"##,
+    )
+    .unwrap();
+    let objects = bridge.object_count("t1");
+    c.ok(
+        "tlaku_import_design",
+        json!({"doc_id": doc, "path": "d.svg", "width_mm": 40}),
+    )
+    .await;
+    assert_eq!(bridge.object_count("t1"), objects + 1);
+    assert_eq!(bridge.state.lock().unwrap().applied.len(), before + 3);
     // Si el usuario cambia algo, cada una de ellas se detiene igual.
     bridge.user_edit("t1", bridge.tab("t1").doc);
     let e = c

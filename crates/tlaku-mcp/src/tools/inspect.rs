@@ -22,29 +22,115 @@ use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 use tlaku_doc::ObjectKind;
 
+/// Techo duro por lado, en píxeles, de una imagen que se acepta aunque haya que reducirla.
+pub(super) const HARD_MAX_SIDE_PX: u32 = 20_000;
+/// Techo duro de píxeles (100 MP). Por encima de esto se rechaza sin decodificar: protege de las
+/// bombas de descompresión (un PNG diminuto que declara miles de millones de píxeles).
+pub(super) const HARD_MAX_PIXELS: u64 = 100_000_000;
+/// Memoria máxima que se le concede al decodificador (la imagen ya decodificada).
+const DECODE_MAX_ALLOC: u64 = 1 << 30;
+
+/// Una imagen lista para analizar, calcar o comparar, con su tamaño original.
+pub(super) struct Decoded {
+    /// La imagen, reducida si no cabía en el límite del calcador.
+    pub image: image::DynamicImage,
+    /// Tamaño en píxeles del archivo `[ancho, alto]`.
+    pub original_px: [u32; 2],
+}
+
+impl Decoded {
+    /// `true` si la imagen se redujo respecto al archivo.
+    pub fn reduced(&self) -> bool {
+        self.image.width() != self.original_px[0] || self.image.height() != self.original_px[1]
+    }
+
+    /// Tamaño en píxeles de la imagen que se usa `[ancho, alto]`.
+    pub fn used_px(&self) -> [u32; 2] {
+        [self.image.width(), self.image.height()]
+    }
+
+    /// Aviso para el agente cuando la imagen se redujo.
+    pub fn warning(&self) -> Option<String> {
+        self.reduced().then(|| {
+            let [w, h] = self.original_px;
+            let [uw, uh] = self.used_px();
+            format!(
+                "The image is {w} x {h} px, over the {} px per side / {} megapixel limit of the tracer, so it was reduced \
+                 to {uw} x {uh} px (same proportions) before use. Pixel settings such as blur_px and speckle_px count in the reduced \
+                 image; region_px is still in the pixels of the original file.",
+                tlaku_trace::MAX_DIMENSION_PX,
+                tlaku_trace::MAX_PIXELS / 1_000_000
+            )
+        })
+    }
+}
+
+/// Tamaño al que hay que reducir una imagen de `w` x `h` para que quepa en el límite del
+/// calcador conservando la proporción; el mismo tamaño si ya cabe.
+fn fit_size(w: u32, h: u32) -> (u32, u32) {
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    let by_side = f64::from(tlaku_trace::MAX_DIMENSION_PX) / wf.max(hf);
+    let by_area = (tlaku_trace::MAX_PIXELS as f64 / (wf * hf)).sqrt();
+    let k = by_side.min(by_area).min(1.0);
+    if k >= 1.0 {
+        return (w, h);
+    }
+    let mut nw = ((wf * k).floor() as u32).max(1);
+    let mut nh = ((hf * k).floor() as u32).max(1);
+    // Por redondeo del lado corto nunca se pasa del límite; se comprueba por si acaso.
+    while nw > tlaku_trace::MAX_DIMENSION_PX
+        || nh > tlaku_trace::MAX_DIMENSION_PX
+        || u64::from(nw) * u64::from(nh) > tlaku_trace::MAX_PIXELS
+    {
+        nw = nw.saturating_sub(1).max(1);
+        nh = nh.saturating_sub(1).max(1);
+    }
+    (nw, nh)
+}
+
 /// Decodifica una imagen comprobando primero su tamaño declarado (un PNG diminuto puede declarar
-/// miles de millones de píxeles).
-pub(super) fn decode_checked(bytes: &[u8], name: &str) -> ToolResult<image::DynamicImage> {
-    let reader = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|e| ToolError::new(format!("{name}: {e}")))?;
-    let (w, h) = reader
+/// miles de millones de píxeles) y la reduce, conservando la proporción, si pasa del límite del
+/// calcador. Solo se rechaza por encima del techo duro (`HARD_MAX_*`). Es el único camino por el
+/// que las herramientas de imagen del servidor leen un archivo.
+pub(super) fn decode_checked(bytes: &[u8], name: &str) -> ToolResult<Decoded> {
+    let open = || {
+        image::ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|e| ToolError::new(format!("{name}: {e}")))
+    };
+    let (w, h) = open()?
         .into_dimensions()
         .map_err(|e| ToolError::new(format!("{name}: cannot read the image: {e}")))?;
-    if w == 0
-        || h == 0
-        || w > tlaku_trace::MAX_DIMENSION_PX
-        || h > tlaku_trace::MAX_DIMENSION_PX
-        || u64::from(w) * u64::from(h) > tlaku_trace::MAX_PIXELS
+    if w == 0 || h == 0 {
+        fail!("{name}: the image has no pixels.");
+    }
+    if w > HARD_MAX_SIDE_PX || h > HARD_MAX_SIDE_PX || u64::from(w) * u64::from(h) > HARD_MAX_PIXELS
     {
         fail!(
-            "The image is {w} x {h} px; at most {} px per side and {} megapixels are accepted. Shrink the image first.",
-            tlaku_trace::MAX_DIMENSION_PX,
-            tlaku_trace::MAX_PIXELS / 1_000_000
+            "The image is {w} x {h} px; at most {HARD_MAX_SIDE_PX} px per side and {} megapixels are accepted, even to be reduced. \
+             Shrink the image first.",
+            HARD_MAX_PIXELS / 1_000_000
         );
     }
-    image::load_from_memory(bytes)
-        .map_err(|e| ToolError::new(format!("{name}: cannot decode the image: {e}")))
+    let mut reader = open()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(HARD_MAX_SIDE_PX);
+    limits.max_image_height = Some(HARD_MAX_SIDE_PX);
+    limits.max_alloc = Some(DECODE_MAX_ALLOC);
+    reader.limits(limits);
+    let full = reader
+        .decode()
+        .map_err(|e| ToolError::new(format!("{name}: cannot decode the image: {e}")))?;
+    let (nw, nh) = fit_size(w, h);
+    let image = if (nw, nh) == (w, h) {
+        full
+    } else {
+        full.resize_exact(nw, nh, image::imageops::FilterType::Triangle)
+    };
+    Ok(Decoded {
+        image,
+        original_px: [w, h],
+    })
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -95,8 +181,13 @@ pub struct DominantColor {
 pub struct InspectOutput {
     /// File name of the image.
     pub source: String,
+    /// Size of the file in pixels.
     pub width_px: u32,
     pub height_px: u32,
+    /// Size in pixels `[w, h]` the image was reduced to before measuring it (it was over the
+    /// tracer limit); absent when it was used as is. The numbers below come from the reduced image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub analyzed_px: Option<[u32; 2]>,
     /// Size of the image object in the document, mm. Absent when the image came from a path: ask
     /// the user for the real size.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -210,10 +301,13 @@ impl TlakuServer {
                 "Give exactly one of path (an image file) or object_id with doc_id (an image object)."
             ),
         };
-        let img = decode_checked(&bytes, &name)?;
-        let a = analyze(&img);
+        let decoded = decode_checked(&bytes, &name)?;
+        let img = &decoded.image;
+        let a = analyze(img);
+        let [orig_w, orig_h] = decoded.original_px;
 
         let mut warnings = Vec::new();
+        warnings.extend(decoded.warning());
         if a.transparent_fraction > 0.01 {
             warnings.push(format!(
                 "{:.0}% of the image is transparent; the tracer and the raster engraver count transparent areas as white.",
@@ -232,7 +326,7 @@ impl TlakuServer {
                     .to_string(),
             );
         }
-        let dpi = object_size.map(|s| round1(f64::from(a.width_px) / (s[0] / 25.4)));
+        let dpi = object_size.map(|s| round1(f64::from(orig_w) / (s[0] / 25.4)));
         if a.approx_colors > 200 && a.kind != Kind::Photo {
             warnings.push(format!(
                 "About {} colors: the picture is noisy, expect a rough trace.",
@@ -243,7 +337,7 @@ impl TlakuServer {
         let mut thumb_path = None;
         let mut thumb_png = None;
         if input.thumbnail.unwrap_or(false) {
-            let png = thumbnail_png(&img)?;
+            let png = thumbnail_png(img)?;
             std::fs::create_dir_all(&self.shared.render_dir).map_err(|e| {
                 ToolError::new(format!("Cannot create the temporary render folder: {e}"))
             })?;
@@ -259,8 +353,9 @@ impl TlakuServer {
 
         let out = InspectOutput {
             source: name.clone(),
-            width_px: a.width_px,
-            height_px: a.height_px,
+            width_px: orig_w,
+            height_px: orig_h,
+            analyzed_px: decoded.reduced().then(|| decoded.used_px()),
             object_size_mm: object_size,
             dpi,
             has_alpha: a.has_alpha,
@@ -347,4 +442,34 @@ impl TlakuServer {
 
 fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_size;
+
+    #[test]
+    fn fit_size_reduces_by_side_by_area_and_leaves_what_fits() {
+        // Cabe: igual.
+        assert_eq!(fit_size(4000, 4000), (4000, 4000));
+        assert_eq!(fit_size(8192, 1953), (8192, 1953));
+        // Por lado: 9000 x 400 -> 8192 de ancho, misma proporción.
+        let (w, h) = fit_size(9000, 400);
+        assert_eq!(w, 8192);
+        assert!((f64::from(w) / f64::from(h) - 22.5).abs() < 0.2);
+        // Por área: 4100 x 4100 = 16,8 MP cabe por lado pero no por área.
+        let (w, h) = fit_size(4100, 4100);
+        assert!(
+            u64::from(w) * u64::from(h) <= tlaku_trace::MAX_PIXELS,
+            "{w} x {h}"
+        );
+        assert_eq!(w, h);
+        assert!(w > 3900);
+        // Foto de 24 MP (6000 x 4000): cabe por lado, se reduce por área conservando 3:2.
+        let (w, h) = fit_size(6000, 4000);
+        assert!(u64::from(w) * u64::from(h) <= tlaku_trace::MAX_PIXELS);
+        assert!((f64::from(w) / f64::from(h) - 1.5).abs() < 0.01);
+        // Una tira de 1 px de alto no desaparece.
+        assert_eq!(fit_size(20_000, 1).1, 1);
+    }
 }
