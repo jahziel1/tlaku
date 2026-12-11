@@ -116,6 +116,12 @@ export interface Prefs {
    * paquetes importados (ver `features/settings/bundle.ts`).
    */
   mcpLive: boolean;
+  /**
+   * La tarjeta del primer arranque «Tlaku manda datos anónimos…» ya se vio (`features/help/TelemetryNotice.tsx`).
+   * No es una preferencia de la persona sino un recuerdo de esta instalación: **no viaja** en `.tlakuprefs`
+   * (ni al exportar ni al importar; ver `features/settings/bundle.ts`).
+   */
+  telemetryNoticeSeen: boolean;
   /** Puerto TCP del control remoto (sin privilegios). */
   remotePort: number;
   /** IP de la red local donde escuchar; `null` = la recomendada. */
@@ -210,6 +216,7 @@ export const PREF_SPECS: PrefSpecs = {
   automationAllowStart: { kind: 'bool', default: false },
   remoteEnabled: { kind: 'bool', default: false },
   mcpLive: { kind: 'bool', default: false },
+  telemetryNoticeSeen: { kind: 'bool', default: false },
   remotePort: { kind: 'number', min: 1024, max: 65535, step: 1, integer: true, default: 47802 },
   remoteIp: {
     kind: 'json',

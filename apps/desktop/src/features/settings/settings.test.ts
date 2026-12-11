@@ -73,6 +73,16 @@ describe('paquetes .tlakuprefs', () => {
     expect(buildBundle({ ...DEFAULT_PREFS, snapPx: 30 }, {}, 'shortcuts').prefs).toEqual({});
   });
 
+  it('la tarjeta de telemetría ya vista no viaja: ni se exporta ni se importa, pero sí queda en preferences.json', () => {
+    const prefs = { ...DEFAULT_PREFS, telemetryNoticeSeen: true };
+    expect(buildBundle(prefs, {}).prefs).not.toHaveProperty('telemetryNoticeSeen');
+    expect(buildFile(prefs, {}).prefs).toHaveProperty('telemetryNoticeSeen', true);
+    // Un archivo ajeno que la traiga no se salta el aviso en esta computadora.
+    const change = applyBundle({ prefs: { telemetryNoticeSeen: true } }, { prefs: DEFAULT_PREFS, shortcuts: {} }, known);
+    expect(change.prefs.telemetryNoticeSeen).toBe(false);
+    expect(change.ignoredPrefs).toBe(1);
+  });
+
   it('no reconoce lo que no es un paquete', () => {
     expect(isBundle(null)).toBe(false);
     expect(isBundle({ version: 1, prefs: {}, shortcuts: {} })).toBe(false);

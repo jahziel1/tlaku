@@ -1,7 +1,9 @@
 # Diseño: telemetría de uso y errores
 
-Estado: **propuesta** (diciembre de 2026). **T-1 (el servidor) está hecho y probado, pero sin desplegar**
-(`telemetry/`, ver su `README.md`). La app (T-2 a T-5) no está implementada.
+Estado: **propuesta** (diciembre de 2026). **T-1 (el servidor) está hecho y desplegado** en
+`https://tlaku-telemetria.xolotlworks.com` (`telemetry/`, ver su `README.md`). **T-2 (el módulo base de la app) está
+hecho** (`apps/desktop/src-tauri/src/telemetry/`, comandos en [app-api/telemetria.md](app-api/telemetria.md)); sin la
+variable de compilación no manda nada. **T-3 (los eventos) está hecho** (qué se anota y dónde: [app-api/telemetria.md](app-api/telemetria.md#qué-se-anota-y-dónde-t-3)). **T-4 (aviso, «Qué datos manda Tlaku», página pública y manual) está hecho** (ver la sección 10). Falta la publicación (T-5).
 
 Objetivo: saber **qué se usa, cómo, con qué máquinas y qué falla**, para decidir qué mejorar, sin
 recoger nada del trabajo ni de la persona. Servidor propio en Cloudflare (subdominio del proyecto),
@@ -101,8 +103,9 @@ El servidor no guarda la IP de quien manda.
 ## 3. Cuándo y cómo se manda
 
 - Los eventos se acumulan en memoria y se **agregan** (un `feature` por id con su conteo).
-- Se manda un lote al cerrar la app, cada 4 horas de uso y al arrancar (lo que quedó pendiente).
-  Es un solo `POST https://tlaku-telemetria.xolotlworks.com/v1/batch` (la dirección sale de `site/telemetria.json`,
+- Se manda un lote al arrancar (lo que quedó pendiente en la cola, incluido el lote en curso que se guardó al
+  cerrar) y cada 4 horas de uso. **Al cerrar la app no se espera a la red:** el lote en curso se escribe en la cola
+  de disco (rápido) y sale en el siguiente arranque, así que cerrar nunca se retrasa. Es un solo `POST https://tlaku-telemetria.xolotlworks.com/v1/batch` (la dirección sale de `site/telemetria.json`,
   sección 4) con JSON, de 64 KiB como máximo y 200 eventos.
 - **User-Agent obligatorio en la práctica:** el servidor vive en el dominio propio `xolotlworks.com` (también responde en
   `workers.dev`, que tiene Browser Integrity Check y no se puede apagar). Una
@@ -224,16 +227,24 @@ consultas multiplican. Pasar al plan de pago de Workers (5 USD al mes) sube los 
 
 ## 10. Fases
 
-1. **T-1 Servidor: hecho (sin desplegar).** `telemetry/` con Worker, esquema v1, Analytics Engine, D1, cron,
-   pruebas y consultas, más `site/telemetria.json` y un trabajo de CI. Falta el despliegue en
-   `tlaku-telemetria.xolotlworks.com` (pasos en `telemetry/README.md`).
-2. **T-2 App, base:** módulo `telemetry` en `src-tauri` (cola, lotes, envío con `User-Agent: Tlaku/<versión>`,
+1. **T-1 Servidor: hecho y desplegado.** `telemetry/` con Worker, esquema v1, Analytics Engine, D1, cron,
+   pruebas y consultas, más `site/telemetria.json` y un trabajo de CI. En línea en
+   `tlaku-telemetria.xolotlworks.com`.
+2. **T-2 App, base: hecho.** Módulo `telemetry` en `src-tauri` (cola, lotes, envío con `User-Agent: Tlaku/<versión>`,
    lectura de `site/telemetria.json`, `did`/`sid`, variable de compilación), comando `telemetry_record` (en `api/`, mock sin efecto y fuera de la lista blanca de la
    tablet), `session_start`, versión, sistema e instalador. Prueba con un servidor local.
-3. **T-3 Eventos:** conteo de comandos desde el registro, conexión de máquina, trabajos, errores
-   codificados, ganchos de cierre (Rust e interfaz).
-4. **T-4 Aviso y transparencia:** tarjeta del primer arranque, Ayuda > «Qué datos manda Tlaku», página
-   del sitio, manual y `README`.
+3. **T-3 Eventos: hecho.** Conteo de comandos desde el registro (`CommandRegistry.run`), conexión de máquina
+   (`slice.connect`), trabajos (`jobLog.finish`), errores con código (`api/tauri.ts`, registro y máquina) y ganchos de
+   cierre (`panic::set_hook` en `telemetry/crash.rs` y `error`/`unhandledrejection` en `lib/telemetry.ts`). Decisiones:
+   `fw` solo en máquinas tipo GRBL/Marlin (Ruida, K40 y galvo lo traen con número de tarjeta o de USB: se manda vacío),
+   las máquinas virtuales no se anotan, y la tablet no anota nada. Pendiente: el resultado `interrupted` de un trabajo.
+4. **T-4 Aviso y transparencia: hecho.** Tarjeta del primer arranque (`features/help/TelemetryNotice.tsx`; solo si
+   `telemetryPreview().enabled`, no en la tablet ni en la ventana `live`; preferencia `telemetryNoticeSeen`, que no viaja
+   en `.tlakuprefs`), Ayuda > «Qué datos manda Tlaku…» (`TelemetryDialog.tsx`: el lote de `telemetryPreview` tal cual, copiar,
+   si esta compilación manda o no, enlace a la página), página pública `site/privacidad/` y `site/en/privacy/` (enlazada
+   desde el pie y desde las preguntas frecuentes), capítulo `17-privacidad-y-datos.md` del manual (es y en) y sección en
+   los dos `README`. Decisión: «Ver qué se manda» también marca la tarjeta como vista (quien ya abrió el detalle no necesita
+   que siga ahí).
 5. **T-5 Publicación:** `TLAKU_TELEMETRY_CONFIG_URL` en `release.yml`, notas de la versión.
 
 Pruebas: el esquema v1 vive en un JSON compartido (`telemetry/schema/v1.json`; sus patrones usan solo la sintaxis

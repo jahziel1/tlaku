@@ -15,6 +15,7 @@
     { "id": "home", "kind": "home", "es": "", "en": "en/" },
     { "id": "lightburn", "kind": "article", "es": "alternativa-a-lightburn/", "en": "en/lightburn-alternative/" },
     { "id": "falcon2", "kind": "article", "es": "falcon2/", "en": "en/falcon2/" },
-    { "id": "faq", "kind": "faq", "es": "preguntas-frecuentes/", "en": "en/faq/" }
+    { "id": "faq", "kind": "faq", "es": "preguntas-frecuentes/", "en": "en/faq/" },
+    { "id": "privacy", "kind": "article", "es": "privacidad/", "en": "en/privacy/" }
   ]
 }

@@ -64,6 +64,8 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
+# Telemetría (`src/telemetry/`): fecha local del `did` diario. Ya está en el árbol (la trae `dxf`); MIT o Apache-2.0.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 if-addrs = "0.15"
 # Puente local con el servidor MCP (`src/mcp_bridge/`): socket Unix / tubería con nombre de Windows
 # (0BSD o Apache-2.0). Sin la función `tokio`: el puente usa hilos y es sincrónico.
@@ -92,6 +94,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 
 [dev-dependencies]
+# Telemetría: la prueba del esquema v1 aplica los patrones de `telemetry/schema/v1.json` (MIT o Apache-2.0; ya está en el árbol).
+regex = "1"
 # Cliente WebSocket (MIT) para probar `src/design_remote/`; ya es una dependencia de tlaku-grbl.
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Verificar en las pruebas que la hoja pasa (o no) contra la raíz como ancla, con el mismo verificador

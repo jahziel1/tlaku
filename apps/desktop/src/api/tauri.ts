@@ -1,12 +1,35 @@
 import { invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { errorEvent } from '@/lib/telemetryEvents';
 import { COMMAND_NAMES, type LaserApi } from './api';
 
 type CommandKey = keyof typeof COMMAND_NAMES;
 
+/**
+ * Comandos cuyo fallo no se anota como `error` de telemetría: los de la propia telemetría (un bucle) y
+ * `connect`, que ya anota su resultado como evento `machine` con el código (sin duplicar).
+ */
+const NO_ERROR_TELEMETRY = (command: string): boolean => command.startsWith('telemetry_') || command === 'connect';
+
+/**
+ * Telemetría: un comando de Rust que rechaza se anota como `error {code, where: <comando>}`. `code` es el
+ * `[codigo]` estable del mensaje (`uncoded` si no trae); **el mensaje nunca sale**. Este es el único punto
+ * para los errores de comandos, así que ni el registro ni los avisos los anotan otra vez. Una falla de la
+ * propia telemetría se traga.
+ */
+function noteCommandError(command: string, e: unknown): void {
+  if (NO_ERROR_TELEMETRY(command)) return;
+  const event = errorEvent(e, command);
+  if (event) invoke('telemetry_record', { event }).catch(() => undefined);
+}
+
 /** Cada método de LaserApi es un `invoke` al comando homónimo de src-tauri (snake_case). */
 function call<T>(name: CommandKey, args?: object): Promise<T> {
-  return invoke<T>(COMMAND_NAMES[name], args as InvokeArgs | undefined);
+  const command = COMMAND_NAMES[name];
+  const result = invoke<T>(command, args as InvokeArgs | undefined);
+  // Rama aparte: el rechazo original sigue intacto para quien llamó.
+  result.catch((e: unknown) => noteCommandError(command, e));
+  return result;
 }
 
 /**
@@ -220,6 +243,9 @@ export function createTauriApi(): LaserApi {
     liveWindowClose: () => call('liveWindowClose'),
     liveWindowSend: (a) => call('liveWindowSend', a),
     liveWindowHello: () => call('liveWindowHello'),
+    telemetryRecord: (a) => call('telemetryRecord', a),
+    telemetrySetContext: (a) => call('telemetrySetContext', a),
+    telemetryPreview: () => call('telemetryPreview'),
     on: (event, handler) => listen(event, (e) => handler(e.payload as never)),
   };
 }

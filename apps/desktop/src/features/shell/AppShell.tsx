@@ -23,7 +23,7 @@ import { CostDialog } from '@/features/costs';
 import { VersionsHost } from '@/features/versions';
 import { PartsDialog } from '@/features/parts';
 import { ScriptsDialog } from '@/features/scripts';
-import { HelpDialogHost } from '@/features/help';
+import { HelpDialogHost, TelemetryNotice } from '@/features/help';
 import { AlarmBanner, MachineDialogHost } from '@/features/machine';
 import { TextPanel } from '@/features/text';
 import { NestDialogHost } from '@/features/nest';
@@ -48,6 +48,7 @@ import { TemplatesHost } from './TemplatesDialog';
 import { ToolPalette } from './ToolPalette';
 import { TopBar } from './TopBar';
 import { Toasts } from './Toasts';
+import { useTelemetryContext } from './useTelemetryContext';
 
 /**
  * Raíz de la ventana. Al cambiar el idioma se vuelve a montar todo el contenido (la `key`), así cada
@@ -64,6 +65,7 @@ export function AppShell() {
       .setEngineLocale({ locale: language })
       .catch(() => undefined);
   }, [language]);
+  useTelemetryContext();
   return (
     <>
       <ShellBody key={language} />
@@ -137,6 +139,7 @@ function ShellBody() {
       <StatusBar />
       <Toasts />
       <SilenceNotice />
+      <TelemetryNotice />
       <LiveAnnouncer />
       <DropOverlay />
       <RecoveryHost />

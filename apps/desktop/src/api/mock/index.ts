@@ -7,6 +7,7 @@ import { mockDevices } from './devices';
 import { mockFileio } from './fileio';
 import { mockMaterials } from './materials';
 import { mockCommunityCatalog } from './communityCatalog';
+import { mockTelemetry } from './telemetry';
 import { mockNest } from './nest';
 import { mockRemnants } from './remnants';
 import { mockBundle } from './bundle';
@@ -303,6 +304,7 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
     ...mockHeadAlign(lag),
     ...mockMaterials(lag),
     ...mockCommunityCatalog(lag),
+    ...mockTelemetry(),
     ...mockProbe(lag),
     ...mockAutomation(lag),
     ...remoteApi,

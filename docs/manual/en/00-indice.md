@@ -63,6 +63,7 @@ Tlaku is free software (MIT license) for preparing and sending jobs to laser cut
 - [Troubleshooting](15-solucion-de-problemas.md): GRBL alarms and errors, serial ports, drivers, network errors, a Ruida that does not respond, a K40 that does not show up over USB, warnings when calculating a job and what to do when the laser does not fire.
 - [Performance with large designs](15b-rendimiento.md): what to expect with 100,000 objects, heavy bitmaps, photos of tens of megapixels and jobs the USB cable cannot keep up with.
 - [Glossary](16-glosario.md): laser and Tlaku terms, from kerf to overscan.
+- [Privacy and the data Tlaku sends](17-privacidad-y-datos.md): what anonymous usage and error data the app sends, field by field, what it never sends, how long it is kept, how to see the next batch and how to build without telemetry.
 - [What's New](novedades.md): what each version brings.
 
 ---

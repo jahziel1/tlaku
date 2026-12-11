@@ -88,7 +88,8 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   o por red, grblHAL, FluidNC, Marlin y Smoothie; Ruida (CO2), K40 y galvo son experimentales. Solo una
   Falcon2 Pro se ha probado con hardware real: mira [Tlaku para la Creality Falcon2](https://jahziel1.github.io/tlaku/falcon2/).
 - **¿Funciona sin internet?** Sí. Internet solo se usa para abrir la biblioteca de ajustes de la
-  comunidad y para buscar actualizaciones (la búsqueda al iniciar viene apagada).
+  comunidad, para buscar actualizaciones (la búsqueda al iniciar viene apagada) y, en los instaladores
+  oficiales, para mandar datos anónimos de uso y errores (ver [Privacidad y telemetría](#privacidad-y-telemetría)).
 - **¿Se actualiza solo?** Avisa cuando hay una versión nueva y la instala con tu permiso, nunca con un
   trabajo en curso.
 - **¿Por qué mi sistema dice «desarrollador no identificado»?** Los instaladores todavía no están
@@ -387,6 +388,15 @@ npm run tauri build     # instaladores en target/release/bundle/
 ```
 
 Para desarrollar, `npm run tauri dev`. Detalles en [apps/desktop/README.es.md](apps/desktop/README.es.md).
+
+## Privacidad y telemetría
+
+Los instaladores oficiales mandan **datos anónimos de uso y errores** (contadores y códigos de error de una
+lista cerrada) para decidir qué mejorar. **Nunca tus diseños ni archivos**, ni rutas, nombres o
+direcciones IP, y no hay un identificador fijo: un número al azar por arranque y otro por día. No hay
+interruptor en la app: una compilación sin la variable `TLAKU_TELEMETRY_CONFIG_URL` no manda nada, y
+**Ayuda > Qué datos manda Tlaku…** muestra el próximo lote tal cual saldría. La lista completa, cuánto
+tiempo se guarda y el código están en la [página de privacidad](https://jahziel1.github.io/tlaku/privacidad/).
 
 ## Contribuir
 

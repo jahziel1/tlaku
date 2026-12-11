@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <!--@include head-->
+  <title>Privacidad y datos que manda Tlaku: la lista completa</title>
+  <meta name="description" content="Qué datos anónimos de uso y errores manda Tlaku, campo por campo, qué nunca manda, cuánto se guardan, dónde está el código y cómo compilar sin telemetría.">
+  <!--@seo-->
+</head>
+<body>
+  <!--@include sprite-->
+  <!--@include header-->
+
+  <main id="contenido">
+    <div class="page-head">
+      <div class="wrap">
+        <p class="crumbs"><a href="{{HOME}}">Tlaku</a> &rsaquo; Privacidad</p>
+        <p class="eyebrow">Privacidad y transparencia</p>
+        <h1>Qué datos manda Tlaku</h1>
+        <p class="lead">Los instaladores oficiales de Tlaku mandan datos anónimos de uso y errores para decidir qué mejorar. Nunca tus diseños ni tus archivos. Esta página tiene la lista completa, campo por campo, y se puede comprobar en el código, que es abierto.</p>
+        <p>Esto empieza con la <strong>próxima versión</strong> (la siguiente a la 0.1.5). La 0.1.5 y las anteriores no mandan nada.</p>
+        <p class="notice"><strong>No hay un interruptor en la aplicación.</strong> Tlaku es software libre: quien no quiera mandar nada compila el programa desde el código (<a href="#sin-telemetria">cómo, más abajo</a>) y esa compilación no manda nada. Dentro de la app, <em>Ayuda &gt; Qué datos manda Tlaku…</em> muestra el próximo lote tal cual saldría.</p>
+        <ul class="toc" aria-label="En esta página">
+          <li><a href="#resumen">En corto</a></li>
+          <li><a href="#que-se-manda">Qué se manda</a></li>
+          <li><a href="#nunca">Lo que nunca se manda</a></li>
+          <li><a href="#sin-identificador">Sin identificador fijo</a></li>
+          <li><a href="#cuando">Cuándo se manda</a></li>
+          <li><a href="#servidor">El servidor y cuánto se guarda</a></li>
+          <li><a href="#ver">Cómo verlo en la app</a></li>
+          <li><a href="#codigo">El código</a></li>
+          <li><a href="#sin-telemetria">Compilar sin telemetría</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <section class="prose" id="resumen" aria-labelledby="h-resumen">
+      <div class="wrap">
+        <h2 id="h-resumen">En corto</h2>
+        <ul>
+          <li>Se cuenta <strong>qué se usa, con qué máquinas y qué falla</strong>: conteos y códigos de una lista cerrada. Nada de tu trabajo.</li>
+          <li><strong>No hay cuenta ni un identificador que te siga.</strong> Cada arranque lleva un número al azar y cada día otro, que se tira a medianoche.</li>
+          <li><strong>El servidor no guarda tu dirección IP.</strong></li>
+          <li>Los errores se guardan 180 días y los conteos de uso 3 meses; después se borran solos.</li>
+          <li>Todo está en el código: lo que la app arma, el esquema que acepta el servidor y el servidor mismo.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="que-se-manda" aria-labelledby="h-que-se-manda">
+      <div class="wrap">
+        <h2 id="h-que-se-manda">Qué se manda, campo por campo</h2>
+        <p>Un lote es un JSON pequeño (64&nbsp;KiB y 200 eventos como máximo) con estos campos. El servidor <strong>rechaza cualquier campo que no esté en la lista</strong> y cualquier texto con rutas.</p>
+        <h3 id="sobre">Datos de la instalación (en cada lote)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Campo</th><th scope="col">Qué es</th><th scope="col">Ejemplo</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Versión</th><td>La versión de Tlaku.</td><td><code>0.1.5</code></td></tr>
+              <tr><th scope="row">Sistema</th><td>Windows, macOS o Linux, y el número mayor del sistema (en Linux, el del kernel).</td><td><code>macos</code>, <code>15</code></td></tr>
+              <tr><th scope="row">Procesador</th><td>Solo el tipo.</td><td><code>aarch64</code></td></tr>
+              <tr><th scope="row">Idioma</th><td>El de la interfaz de Tlaku, no el del sistema.</td><td><code>es</code></td></tr>
+              <tr><th scope="row">Cómo se instaló</th><td>El tipo de instalador. Lo fija la compilación o se deduce del ejecutable.</td><td><code>dmg</code>, <code>nsis</code>, <code>appimage</code>…</td></tr>
+              <tr><th scope="row">Modo</th><td>Si la interfaz estaba en modo sencillo o completo.</td><td><code>simple</code></td></tr>
+              <tr><th scope="row">Identificadores</th><td>Dos números al azar: uno por arranque y otro por día (ver <a href="#sin-identificador">más abajo</a>).</td><td>32 caracteres hexadecimales</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 id="eventos">Eventos</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Evento</th><th scope="col">Qué lleva</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Inicio de sesión</th><td>Solo que Tlaku se abrió. Sirve para contar instalaciones activas por día.</td></tr>
+              <tr><th scope="row">Uso de funciones</th><td>El nombre interno de un comando de la aplicación (por ejemplo, el de dibujar un rectángulo) y <strong>cuántas veces</strong> se usó en la sesión. No el orden ni la hora.</td></tr>
+              <tr><th scope="row">Máquina</th><td>El tipo de controladora (GRBL, Ruida, K40, galvo…), el firmware que ella dice de sí misma (solo en las de tipo GRBL o Marlin: en Ruida, K40 y galvo va vacío porque su texto lleva números de tarjeta o de USB), el área de trabajo redondeada a 50&nbsp;mm y si la conexión salió bien o con qué código de error falló. <strong>Las máquinas virtuales no se anotan.</strong></td></tr>
+              <tr><th scope="row">Trabajo</th><td>El tipo de controladora, el tipo de trabajo (corte, grabado, mixto o galvo), cómo terminó (terminado, cancelado, con error, con alarma o interrumpido) y, en <strong>intervalos</strong>, la duración (por ejemplo «5 a 15 minutos») y el número de capas (por ejemplo «2 a 3»). Nunca valores exactos.</td></tr>
+              <tr><th scope="row">Error</th><td>Un código estable (como <code>gcode_zero_power</code>) y el lugar donde ocurrió (el nombre de un comando o un módulo). <strong>Nunca el texto del mensaje</strong>, porque puede llevar rutas o nombres. Un error sin código sale como <code>uncoded</code>.</td></tr>
+              <tr><th scope="row">Cierre inesperado</th><td>Si Tlaku se cierra por un fallo: si fue en el motor o en la interfaz y el módulo y la línea <strong>de nuestro propio código</strong> (por ejemplo <code>tlaku_raster::scan:196</code>). Sin mensaje y sin rutas.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Un lote de ejemplo:</p>
+        <pre><code>{
+  "v": 1,
+  "sid": "8f1c0d5e2a7b4c9e8f1c0d5e2a7b4c9e",
+  "did": "2b77a91c5d3e4f60a2b77a91c5d3e4f6",
+  "app": { "version": "0.1.5", "os": "macos", "os_major": "15", "arch": "aarch64",
+           "locale": "es", "install": "dmg", "ui": "simple" },
+  "events": [
+    { "t": "session_start" },
+    { "t": "feature", "id": "shapes.rect", "n": 4 },
+    { "t": "machine", "kind": "grbl", "fw": "grbl 1.1h", "bed": "400x400", "ok": true },
+    { "t": "job", "kind": "grbl", "mode": "mixed", "result": "finished", "min": "5-15", "layers": "2-3" },
+    { "t": "error", "code": "gcode_zero_power", "where": "machine.start" }
+  ]
+}</code></pre>
+      </div>
+    </section>
+
+    <section class="prose" id="nunca" aria-labelledby="h-nunca">
+      <div class="wrap">
+        <h2 id="h-nunca">Lo que nunca se manda</h2>
+        <ul>
+          <li>Tus diseños, vistas previas ni el G-code.</li>
+          <li>Nombres o rutas de archivos, ni el nombre de tus carpetas.</li>
+          <li>Textos, nombres de capas, de materiales o de perfiles que hayas escrito tú.</li>
+          <li>Puertos serie, direcciones IP ni nombres de tu red local.</li>
+          <li>Números de serie.</li>
+          <li>El nombre de tu equipo o de tu usuario.</li>
+          <li>Tu ubicación.</li>
+          <li>La hora exacta de cada acción: el servidor pone la fecha del lote.</li>
+          <li>Los mensajes de error: solo su código.</li>
+        </ul>
+        <p>El servidor tampoco <strong>guarda la dirección IP</strong> de quien manda un lote: el Worker que lo recibe nunca la lee.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="sin-identificador" aria-labelledby="h-sin-identificador">
+      <div class="wrap">
+        <h2 id="h-sin-identificador">Sin identificador fijo</h2>
+        <p>Tlaku <strong>no tiene un identificador de instalación</strong> que dure de un día a otro. Usa dos números al azar de 16 bytes:</p>
+        <ul>
+          <li><strong>Sesión:</strong> uno nuevo en cada arranque. Solo vive en la memoria.</li>
+          <li><strong>Día:</strong> uno nuevo cada día (por la fecha local). Se guarda en un archivo pequeño solo para reutilizarlo ese día, y se reemplaza al cambiar la fecha.</li>
+        </ul>
+        <p>Así se puede contar cuántas instalaciones se usan cada día sin seguir a nadie de un día al siguiente ni unir una sesión con otra.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="cuando" aria-labelledby="h-cuando">
+      <div class="wrap">
+        <h2 id="h-cuando">Cuándo se manda</h2>
+        <ul>
+          <li><strong>Al abrir Tlaku</strong> (lo que quedó pendiente) y <strong>cada 4 horas de uso</strong>, en segundo plano.</li>
+          <li><strong>Nunca mientras hay un trabajo en marcha</strong> en la máquina: se espera a que termine. No corre en el hilo que maneja la máquina.</li>
+          <li><strong>Al cerrar no se espera a la red:</strong> el lote en curso se guarda en un archivo del disco y sale en el siguiente arranque.</li>
+          <li>Si no hay internet o el servidor falla, el lote se queda en una cola en el disco (20 lotes o 512&nbsp;KiB como máximo; se tiran los más viejos) y se reintenta al siguiente arranque. Sin reintentos en bucle y con 5 segundos de espera.</li>
+          <li>La dirección del servidor no está en el programa: Tlaku la lee de <a href="{{ROOT}}telemetria.json">un archivo de este sitio</a>, así se puede cambiar de servidor sin sacar una versión. Esa petición no lleva nada tuyo.</li>
+          <li>La tablet y el servidor MCP no mandan nada.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="servidor" aria-labelledby="h-servidor">
+      <div class="wrap">
+        <h2 id="h-servidor">El servidor y cuánto se guarda</h2>
+        <p>Los datos llegan a un servidor propio del proyecto en Cloudflare Workers (sin SDKs ni servicios de analítica de terceros). Solo se guardan agregados:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Qué</th><th scope="col">Dónde</th><th scope="col">Cuánto tiempo</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Conteos de uso (funciones, máquinas, trabajos, versiones, sistemas)</th><td>Cloudflare Analytics Engine</td><td>3 meses; después se borra solo</td></tr>
+              <tr><th scope="row">Errores y cierres inesperados, agrupados por día con un contador</th><td>Cloudflare D1</td><td>180 días; una tarea diaria borra lo más viejo</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>El número del día solo se usa para contar instalaciones activas por día. Cualquiera podría mandar datos falsos al servidor; se acepta porque son agregados, y por eso el servidor limita el tamaño y exige el esquema estricto.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="ver" aria-labelledby="h-ver">
+      <div class="wrap">
+        <h2 id="h-ver">Cómo verlo en la app</h2>
+        <ul>
+          <li>La primera vez que se abre una versión que manda datos, una tarjeta discreta lo avisa, con los botones <em>Ver qué se manda</em> y <em>Entendido</em>. No bloquea nada ni pide permiso.</li>
+          <li>En cualquier momento: <em>Ayuda &gt; Qué datos manda Tlaku…</em> muestra el <strong>próximo lote en JSON, tal cual saldría</strong>, con un botón para copiarlo, y dice si esa compilación manda o no.</li>
+          <li>El <a href="{{REPO_URL}}/blob/main/docs/manual/17-privacidad-y-datos.md">capítulo del manual</a> trae lo mismo que esta página.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="codigo" aria-labelledby="h-codigo">
+      <div class="wrap">
+        <h2 id="h-codigo">El código</h2>
+        <ul>
+          <li><a href="{{REPO_URL}}/tree/main/apps/desktop/src-tauri/src/telemetry">El módulo de la app</a> (Rust): arma los lotes, los guarda y los manda. Las pruebas comprueban que ningún lote lleve rutas ni textos.</li>
+          <li><a href="{{REPO_URL}}/tree/main/telemetry">El servidor</a> (Cloudflare Workers) y su <a href="{{REPO_URL}}/blob/main/telemetry/schema/v1.json">esquema cerrado</a>, que es la lista que rechaza todo lo demás.</li>
+          <li><a href="{{REPO_URL}}/blob/main/docs/diseno-telemetria.md">El documento de diseño</a>, con las razones de cada decisión.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="sin-telemetria" aria-labelledby="h-sin-telemetria">
+      <div class="wrap">
+        <h2 id="h-sin-telemetria">Compilar sin telemetría</h2>
+        <p>El interruptor es de compilación. Los instaladores oficiales se compilan con la variable <code>TLAKU_TELEMETRY_CONFIG_URL</code> apuntando al archivo de configuración de este sitio. <strong>Sin esa variable, el módulo no hace nada: ni red ni disco.</strong> Una compilación propia (compilando desde el código, sin darle esa variable) no manda nada, y en <em>Ayuda &gt; Qué datos manda Tlaku…</em> dice que no manda. Quien reparta Tlaku (una distribución, un paquete de Linux, un fork) puede compilarlo así.</p>
+        <p>Cómo compilar está en el <a href="{{REPO_URL}}#readme">README</a> del repositorio.</p>
+        <p class="actions">
+          <a class="btn" href="{{HOME}}preguntas-frecuentes/">Preguntas frecuentes</a>
+          <a class="btn opt" href="{{REPO_URL}}/issues/new?template=bug_report.yml">Tengo una duda o un reporte</a>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!--@include footer-->
+</body>
+</html>

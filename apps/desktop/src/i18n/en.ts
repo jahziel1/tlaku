@@ -40,6 +40,7 @@ import { simple } from './en/simple';
 import { a11y } from './en/a11y';
 import { tabs } from './en/tabs';
 import { silence } from './en/silence';
+import { telemetry } from './en/telemetry';
 import { parts } from './en/parts';
 import { costs } from './en/costs';
 import { versions } from './en/versions';
@@ -91,4 +92,5 @@ export const en: { [K in I18nKey]?: string } = {
   ...queue,
   ...scripts,
   ...tablet,
+  ...telemetry,
 };

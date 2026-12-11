@@ -19,7 +19,18 @@ export const DEFAULT_SHORTCUTS_NAME = `atajos.${BUNDLE_EXTENSION}`;
  * conexiones a internet (buscar actualizaciones) o quitan una confirmación de seguridad (modo producción). Se exportan, pero al importar se ignoran y cada
  * persona las activa a mano en esta computadora.
  */
-export const NEVER_IMPORTED: ReadonlySet<string> = new Set(['remoteEnabled', 'updateCheckOnStart', 'ruidaExperimentalWrites', 'productionMode', 'mcpLive']);
+export const NEVER_IMPORTED: ReadonlySet<string> = new Set(['remoteEnabled', 'updateCheckOnStart', 'ruidaExperimentalWrites', 'productionMode', 'mcpLive', 'telemetryNoticeSeen']);
+
+/**
+ * Preferencias que ni siquiera se exportan: son un recuerdo de esta instalación y no un gusto de la persona
+ * (la tarjeta de telemetría ya vista). Un paquete no debe saltarse el aviso en otra computadora.
+ */
+export const NEVER_EXPORTED: ReadonlySet<string> = new Set(['telemetryNoticeSeen']);
+
+/** Copia de las preferencias sin las que no viajan en un paquete. */
+function exportable(prefs: Prefs): Partial<Prefs> {
+  return Object.fromEntries(Object.entries(prefs).filter(([k]) => !NEVER_EXPORTED.has(k))) as Partial<Prefs>;
+}
 
 /** Qué parte del estado entra al exportar o se aplica al importar. */
 export type BundleScope = 'all' | 'shortcuts';
@@ -28,7 +39,7 @@ export function buildBundle(prefs: Prefs, shortcuts: ShortcutOverrides, scope: B
   return {
     format: BUNDLE_FORMAT,
     version: 1,
-    prefs: scope === 'all' ? { ...prefs } : {},
+    prefs: scope === 'all' ? exportable(prefs) : {},
     shortcuts: structuredClone(shortcuts),
   };
 }

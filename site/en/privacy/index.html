@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!--@include head-->
+  <title>Privacy and the data Tlaku sends: the complete list</title>
+  <meta name="description" content="What anonymous usage and error data Tlaku sends, field by field, what it never sends, how long it is kept, where the code is and how to build a version that sends nothing.">
+  <!--@seo-->
+</head>
+<body>
+  <!--@include sprite-->
+  <!--@include header-->
+
+  <main id="content">
+    <div class="page-head">
+      <div class="wrap">
+        <p class="crumbs"><a href="{{HOME}}">Tlaku</a> &rsaquo; Privacy</p>
+        <p class="eyebrow">Privacy and transparency</p>
+        <h1>What data Tlaku sends</h1>
+        <p class="lead">The official Tlaku installers send anonymous usage and error data so the project can decide what to improve. Never your designs or your files. This page has the complete list, field by field, and you can check it against the code, which is open.</p>
+        <p>This starts with the <strong>next release</strong> (the one after 0.1.5). Version 0.1.5 and earlier send nothing.</p>
+        <p class="notice"><strong>There is no switch in the application.</strong> Tlaku is free software: anyone who does not want to send anything builds the program from the source (<a href="#no-telemetry">how, below</a>) and that build sends nothing. Inside the app, <em>Help &gt; What data Tlaku sends…</em> shows the next batch exactly as it would go out.</p>
+        <ul class="toc" aria-label="On this page">
+          <li><a href="#summary">In short</a></li>
+          <li><a href="#what-is-sent">What is sent</a></li>
+          <li><a href="#never">What is never sent</a></li>
+          <li><a href="#no-fixed-id">No fixed identifier</a></li>
+          <li><a href="#when">When it is sent</a></li>
+          <li><a href="#server">The server and how long data is kept</a></li>
+          <li><a href="#see">How to see it in the app</a></li>
+          <li><a href="#code">The code</a></li>
+          <li><a href="#no-telemetry">Building without telemetry</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <section class="prose" id="summary" aria-labelledby="h-summary">
+      <div class="wrap">
+        <h2 id="h-summary">In short</h2>
+        <ul>
+          <li>It counts <strong>what is used, with which machines and what fails</strong>: counts and codes from a closed list. Nothing from your work.</li>
+          <li><strong>There is no account and no identifier that follows you.</strong> Each launch carries a random number and each day another one, discarded at midnight.</li>
+          <li><strong>The server does not store your IP address.</strong></li>
+          <li>Errors are kept for 180 days and usage counts for 3 months; after that they delete themselves.</li>
+          <li>Everything is in the code: what the app builds, the schema the server accepts and the server itself.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="what-is-sent" aria-labelledby="h-what-is-sent">
+      <div class="wrap">
+        <h2 id="h-what-is-sent">What is sent, field by field</h2>
+        <p>A batch is a small JSON document (64&nbsp;KiB and 200 events at most) with these fields. The server <strong>rejects any field that is not on the list</strong> and any text containing paths.</p>
+        <h3 id="envelope">Installation data (in every batch)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Field</th><th scope="col">What it is</th><th scope="col">Example</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Version</th><td>The Tlaku version.</td><td><code>0.1.5</code></td></tr>
+              <tr><th scope="row">System</th><td>Windows, macOS or Linux, and the system's major number (on Linux, the kernel's).</td><td><code>macos</code>, <code>15</code></td></tr>
+              <tr><th scope="row">Processor</th><td>Only the type.</td><td><code>aarch64</code></td></tr>
+              <tr><th scope="row">Language</th><td>The language of Tlaku's interface, not the system's.</td><td><code>en</code></td></tr>
+              <tr><th scope="row">How it was installed</th><td>The installer type. Set by the build or deduced from the executable.</td><td><code>dmg</code>, <code>nsis</code>, <code>appimage</code>…</td></tr>
+              <tr><th scope="row">Mode</th><td>Whether the interface was in simple or full mode.</td><td><code>simple</code></td></tr>
+              <tr><th scope="row">Identifiers</th><td>Two random numbers: one per launch and one per day (see <a href="#no-fixed-id">below</a>).</td><td>32 hexadecimal characters</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 id="events">Events</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Event</th><th scope="col">What it carries</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Session start</th><td>Only that Tlaku was opened. It is used to count active installs per day.</td></tr>
+              <tr><th scope="row">Feature use</th><td>The internal name of an application command (for example, the one that draws a rectangle) and <strong>how many times</strong> it was used in the session. Not the order or the time.</td></tr>
+              <tr><th scope="row">Machine</th><td>The controller type (GRBL, Ruida, K40, galvo…), the firmware it reports about itself (only for GRBL- and Marlin-type controllers: for Ruida, K40 and galvo it is left empty because its text carries board or USB numbers), the work area rounded to 50&nbsp;mm, and whether the connection worked or which error code it failed with. <strong>Virtual machines are not recorded.</strong></td></tr>
+              <tr><th scope="row">Job</th><td>The controller type, the kind of job (cut, engrave, mixed or galvo), how it ended (finished, cancelled, error, alarm or interrupted) and, as <strong>ranges</strong>, the duration (for example "5 to 15 minutes") and the number of layers (for example "2 to 3"). Never exact values.</td></tr>
+              <tr><th scope="row">Error</th><td>A stable code (such as <code>gcode_zero_power</code>) and the place where it happened (the name of a command or a module). <strong>Never the text of the message</strong>, because it can carry paths or names. An error without a code goes out as <code>uncoded</code>.</td></tr>
+              <tr><th scope="row">Unexpected close</th><td>If Tlaku closes because of a failure: whether it was in the engine or in the interface, and the module and line <strong>of our own code</strong> (for example <code>tlaku_raster::scan:196</code>). No message and no paths.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>An example batch:</p>
+        <pre><code>{
+  "v": 1,
+  "sid": "8f1c0d5e2a7b4c9e8f1c0d5e2a7b4c9e",
+  "did": "2b77a91c5d3e4f60a2b77a91c5d3e4f6",
+  "app": { "version": "0.1.5", "os": "macos", "os_major": "15", "arch": "aarch64",
+           "locale": "en", "install": "dmg", "ui": "simple" },
+  "events": [
+    { "t": "session_start" },
+    { "t": "feature", "id": "shapes.rect", "n": 4 },
+    { "t": "machine", "kind": "grbl", "fw": "grbl 1.1h", "bed": "400x400", "ok": true },
+    { "t": "job", "kind": "grbl", "mode": "mixed", "result": "finished", "min": "5-15", "layers": "2-3" },
+    { "t": "error", "code": "gcode_zero_power", "where": "machine.start" }
+  ]
+}</code></pre>
+      </div>
+    </section>
+
+    <section class="prose" id="never" aria-labelledby="h-never">
+      <div class="wrap">
+        <h2 id="h-never">What is never sent</h2>
+        <ul>
+          <li>Your designs, previews or the G-code.</li>
+          <li>File names or paths, or the names of your folders.</li>
+          <li>Text, layer, material or profile names that you wrote.</li>
+          <li>Serial ports, IP addresses or names from your local network.</li>
+          <li>Serial numbers.</li>
+          <li>Your computer or user name.</li>
+          <li>Your location.</li>
+          <li>The exact time of each action: the server puts the date on the batch.</li>
+          <li>Error messages: only their code.</li>
+        </ul>
+        <p>The server also <strong>does not store the IP address</strong> of whoever sends a batch: the Worker that receives it never reads it.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="no-fixed-id" aria-labelledby="h-no-fixed-id">
+      <div class="wrap">
+        <h2 id="h-no-fixed-id">No fixed identifier</h2>
+        <p>Tlaku has <strong>no installation identifier</strong> that lasts from one day to the next. It uses two random 16-byte numbers:</p>
+        <ul>
+          <li><strong>Session:</strong> a new one on every launch. It only lives in memory.</li>
+          <li><strong>Day:</strong> a new one each day (by local date). It is kept in a small file only so it can be reused that same day, and it is replaced when the date changes.</li>
+        </ul>
+        <p>This makes it possible to count how many installs are used each day without following anyone from one day to the next or linking one session to another.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="when" aria-labelledby="h-when">
+      <div class="wrap">
+        <h2 id="h-when">When it is sent</h2>
+        <ul>
+          <li><strong>When Tlaku opens</strong> (whatever was pending) and <strong>every 4 hours of use</strong>, in the background.</li>
+          <li><strong>Never while a job is running</strong> on the machine: it waits until it finishes. It does not run on the thread that drives the machine.</li>
+          <li><strong>Closing does not wait for the network:</strong> the batch in progress is saved to a file on disk and goes out at the next launch.</li>
+          <li>If there is no internet or the server fails, the batch stays in a queue on disk (20 batches or 512&nbsp;KiB at most; the oldest are dropped) and is retried at the next launch. No retry loops, and a 5-second timeout.</li>
+          <li>The server address is not inside the program: Tlaku reads it from <a href="{{ROOT}}telemetria.json">a file on this site</a>, so the server can be changed without releasing a version. That request carries nothing of yours.</li>
+          <li>The tablet and the MCP server send nothing.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="server" aria-labelledby="h-server">
+      <div class="wrap">
+        <h2 id="h-server">The server and how long data is kept</h2>
+        <p>The data goes to the project's own server on Cloudflare Workers (no third-party analytics SDKs or services). Only aggregates are stored:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">How long</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Usage counts (features, machines, jobs, versions, systems)</th><td>Cloudflare Analytics Engine</td><td>3 months; it then deletes itself</td></tr>
+              <tr><th scope="row">Errors and unexpected closes, grouped by day with a counter</th><td>Cloudflare D1</td><td>180 days; a daily task deletes the oldest</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The day number is only used to count active installs per day. Anyone could send fake data to the server; that is accepted because it is aggregate data, and that is why the server limits the size and requires the strict schema.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="see" aria-labelledby="h-see">
+      <div class="wrap">
+        <h2 id="h-see">How to see it in the app</h2>
+        <ul>
+          <li>The first time a version that sends data is opened, a discreet card says so, with the buttons <em>See what is sent</em> and <em>Got it</em>. It blocks nothing and asks for no permission.</li>
+          <li>At any time: <em>Help &gt; What data Tlaku sends…</em> shows the <strong>next batch as JSON, exactly as it would go out</strong>, with a button to copy it, and says whether that build sends data or not.</li>
+          <li>The <a href="{{REPO_URL}}/blob/main/docs/manual/en/17-privacidad-y-datos.md">manual chapter</a> has the same content as this page.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="code" aria-labelledby="h-code">
+      <div class="wrap">
+        <h2 id="h-code">The code</h2>
+        <ul>
+          <li><a href="{{REPO_URL}}/tree/main/apps/desktop/src-tauri/src/telemetry">The app module</a> (Rust): it builds the batches, stores them and sends them. Tests check that no batch carries paths or free text.</li>
+          <li><a href="{{REPO_URL}}/tree/main/telemetry">The server</a> (Cloudflare Workers) and its <a href="{{REPO_URL}}/blob/main/telemetry/schema/v1.json">closed schema</a>, the list that rejects everything else.</li>
+          <li><a href="{{REPO_URL}}/blob/main/docs/diseno-telemetria.md">The design document</a> (in Spanish), with the reasons behind each decision.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="prose" id="no-telemetry" aria-labelledby="h-no-telemetry">
+      <div class="wrap">
+        <h2 id="h-no-telemetry">Building without telemetry</h2>
+        <p>The switch is a build-time one. The official installers are built with the <code>TLAKU_TELEMETRY_CONFIG_URL</code> variable pointing to this site's configuration file. <strong>Without that variable the module does nothing: no network and no disk.</strong> A build of your own (compiled from the source without that variable) sends nothing, and <em>Help &gt; What data Tlaku sends…</em> says it sends nothing. Anyone who distributes Tlaku (a distribution, a Linux package, a fork) can build it that way.</p>
+        <p>How to build is in the repository's <a href="{{REPO_URL}}#readme">README</a>.</p>
+        <p class="actions">
+          <a class="btn" href="{{HOME}}faq/">FAQ</a>
+          <a class="btn opt" href="{{REPO_URL}}/issues/new?template=bug_report.yml">I have a question or a report</a>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!--@include footer-->
+</body>
+</html>

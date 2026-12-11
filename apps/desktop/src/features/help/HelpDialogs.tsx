@@ -6,6 +6,7 @@ import { getPref, useStore } from '@/store';
 import { isJobBusy } from '@/store/selectors';
 import { JobLogDialog } from './JobLogDialog';
 import { McpDialog } from './McpDialog';
+import { TelemetryDialog } from './TelemetryDialog';
 import { TabletDialog } from '@/features/tablet';
 import { CopyButton } from './CopyButton';
 import { Frame } from './HelpFrame';
@@ -361,6 +362,8 @@ export function HelpDialogHost() {
       return <McpDialog />;
     case 'tablet':
       return <TabletDialog />;
+    case 'telemetry':
+      return <TelemetryDialog />;
     case 'update':
       return <UpdateDialog />;
     default:

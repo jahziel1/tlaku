@@ -169,7 +169,7 @@ enum Fetched {
 }
 
 /// Instala el proveedor criptográfico de rustls una sola vez (el único compilado es `ring`).
-fn ensure_crypto_provider() {
+pub(crate) fn ensure_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         // Si otro componente ya instaló uno, `install_default` devuelve error y no pasa nada.

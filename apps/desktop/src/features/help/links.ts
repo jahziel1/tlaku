@@ -17,6 +17,8 @@ export interface ProjectLinks {
 /** Repositorio público del proyecto y su sitio (GitHub Pages). */
 export const REPO_URL = 'https://github.com/jahziel1/tlaku';
 export const SITE_URL = 'https://jahziel1.github.io/tlaku';
+/** Página pública sobre privacidad y telemetría (`site/privacidad/`, `site/en/privacy/`), según el idioma de la interfaz. */
+export const PRIVACY_URL = { es: `${SITE_URL}/privacidad/`, en: `${SITE_URL}/en/privacy/` } as const;
 /** Página de donaciones en Ko-fi (la única dirección fuera del repositorio que la app puede abrir). */
 export const KOFI_URL = 'https://ko-fi.com/danielmartinez55371';
 

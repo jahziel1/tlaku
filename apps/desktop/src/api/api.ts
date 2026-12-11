@@ -42,6 +42,8 @@ import type {
   ResumeReadiness,
   ResumeStart,
   ResumeView,
+  TelemetryEvent,
+  TelemetryPreview,
 } from './types';
 import type {
   BezPath,
@@ -1110,6 +1112,14 @@ export interface LaserApi {
   /** Solo la ventana aparte: ya escucha y pide a la dueña que le reenvíe la ruta y el estado (`live://ready`). */
   liveWindowHello(): Promise<void>;
 
+  // Telemetría de uso y errores (`docs/diseno-telemetria.md`). Nunca llevan datos del usuario y una falla no se muestra.
+  /** Anota un evento de la lista cerrada del esquema v1. Uno inválido se ignora en silencio (en Rust). No espera a la red. */
+  telemetryRecord(args: { event: TelemetryEvent }): Promise<void>;
+  /** Idioma de la interfaz y modo (`ask` cuenta como `full`) que van en el próximo lote. */
+  telemetrySetContext(args: { locale: 'es' | 'en'; ui: 'simple' | 'full' }): Promise<void>;
+  /** El próximo lote tal cual saldría y si esta compilación manda datos (`enabled`). Sin efectos. */
+  telemetryPreview(): Promise<TelemetryPreview>;
+
   // Formatos de archivo (ola 1)
   /**
    * Importa con las opciones del diálogo de importación (escala, DPI de SVG e imágenes, unidad de
@@ -1334,6 +1344,9 @@ export const COMMAND_NAMES = {
   liveWindowClose: 'live_window_close',
   liveWindowSend: 'live_window_send',
   liveWindowHello: 'live_window_hello',
+  telemetryRecord: 'telemetry_record',
+  telemetrySetContext: 'telemetry_set_context',
+  telemetryPreview: 'telemetry_preview',
 } as const satisfies Record<Exclude<keyof LaserApi, 'on'>, string>;
 
 export const EVENT_NAMES: readonly EventName[] = [
