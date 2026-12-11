@@ -2,6 +2,7 @@ import { ListOrdered } from 'lucide-react';
 import { useEffect } from 'react';
 import { t } from '@/i18n';
 import { QueueDialog, runLabel } from './QueueDialog';
+import { QueueResumeDialog } from './QueueResumeDialog';
 import { QueueStepDialog } from './QueueStepDialog';
 import { startQueuePersistence, startQueueWatcher } from './queue';
 import { currentCopy, currentItem, totals } from './queueModel';
@@ -67,6 +68,7 @@ export function QueueHost() {
       <QueueChip />
       {dialogOpen && <QueueDialog />}
       {stepOpen && run === 'awaiting' && <QueueStepDialog />}
+      <QueueResumeDialog />
     </>
   );
 }

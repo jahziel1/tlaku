@@ -95,4 +95,19 @@ export const queue = {
   'queue.step.continue': 'Continuar al diálogo de inicio…',
   'queue.step.afterContinue': 'Continuar no envía nada: abre el diálogo de inicio de siempre, con su revisión previa y su lista de comprobación. El trabajo sale cuando lo confirmes ahí.',
   'queue.step.remote': 'También puedes confirmar desde el celular: marca el checklist allí (incluida la casilla del material) y encuadra antes en esta computadora.',
+
+  // ---- retomar una cola a medias al abrir la app ------------------------------------------------
+  'queue.resume.title': 'Quedó una cola a medias',
+  'queue.resume.subtitle': 'Llevabas {done} de {total} trabajos cuando se cerró Tlaku.',
+  'queue.resume.next': 'Iba en «{name}» (copia {copy} de {copies}).',
+  'queue.resume.interrupted': 'Había un trabajo en la máquina cuando se cerró Tlaku. Esa copia no cuenta como hecha y se vuelve a pedir: revisa la pieza y el material antes de repetirla.',
+  'queue.resume.missing': 'Estos archivos ya no existen o no se pueden abrir, así que se saltarán: {names}.',
+  'queue.resume.changed': 'Estos archivos cambiaron desde el último paso de la cola: {names}. Revisa que el diseño sea el que quieres.',
+  'queue.resume.more': 'y {n} más',
+  'queue.resume.dropped': '{n} trabajo(s) de pestañas sin guardar no se pudieron recordar.',
+  'queue.resume.safety': 'Retomar no envía nada: la cola vuelve a pedir confirmar el material y el área, y el trabajo sale solo cuando lo confirmes en el diálogo de inicio de siempre.',
+  'queue.resume.resume': 'Retomar donde iba',
+  'queue.resume.later': 'Más tarde',
+  'queue.resume.restart': 'Empezar de nuevo',
+  'queue.resume.discard': 'Descartar la cola',
 };

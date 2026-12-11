@@ -18,6 +18,8 @@ interface Instance {
   area: number;
   /** Puede girar 90° (ni «sin giro» ni veta, y las opciones lo permiten). */
   canRotate: boolean;
+  /** Grupo de corte (capa): el simulado acomoda un grupo tras otro. */
+  group: number;
 }
 
 /** Una hoja usada: su caja, su área y lo que cayó en ella. */
@@ -119,10 +121,11 @@ function pieceInstances(req: NestRequest): Instance[] {
     const canRotate = req.rotation.mode !== 'none' && piece.rotation === 'inherit';
     for (let copy = 0; copy < piece.copies; copy++) {
       if (!b) continue;
-      instances.push({ ref: { piece: piece.id, copy }, w: b[1][0] - b[0][0], h: b[1][1] - b[0][1], min: b[0], max: b[1], area: netA, canRotate });
+      instances.push({ ref: { piece: piece.id, copy }, w: b[1][0] - b[0][0], h: b[1][1] - b[0][1], min: b[0], max: b[1], area: netA, canRotate, group: Math.max(0, piece.group ?? 0) });
     }
   }
-  return instances;
+  // Un grupo tras otro, de menor a mayor (el orden dentro de cada grupo se conserva).
+  return instances.map((inst, i) => ({ inst, i })).sort((a, b) => a.inst.group - b.inst.group || a.i - b.i).map((x) => x.inst);
 }
 
 /** Acomodo por filas con cajas envolventes en una hoja: 0°, o 90° si la pieza lo admite y no cabe de otra forma. */

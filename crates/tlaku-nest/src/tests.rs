@@ -49,6 +49,7 @@ pub(crate) fn input(
                 region,
                 copies,
                 rotation: PieceRotation::Inherit,
+                group: 0,
             })
             .collect(),
         container,

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { selectionUnits } from '@/features/arrange/units';
-import { DEFAULT_NEST_OPTIONS, buildNestRequest, materialCandidates, resolveContainer, sanitizeCopies, totalInstances, MAX_NEST_INSTANCES, MAX_NEST_SHEETS } from './request';
+import { makeLayer } from '@/lib/layers';
+import { DEFAULT_NEST_OPTIONS, buildNestRequest, hasSeveralGroups, materialCandidates, resolveContainer, sanitizeCopies, totalInstances, unitGroups, MAX_NEST_INSTANCES, MAX_NEST_SHEETS } from './request';
 import { docOf, rectObject } from './testUtils';
 
 const a = rectObject('a', 10, 5);
@@ -123,5 +124,47 @@ describe('giros por pieza, hojas y retazos en la petición', () => {
     const match = /pub const MAX_SHEETS: u32 = (\d+);/.exec(rust);
     expect(match).not.toBeNull();
     expect(Number(match![1])).toBe(MAX_NEST_SHEETS);
+  });
+});
+
+describe('acomodo por capas (grupos de corte)', () => {
+  const layers = [makeLayer('#ff0000', 'Rojo'), makeLayer('#0000ff', 'Azul'), makeLayer('#00ff00', 'Verde')];
+  const red = rectObject('r', 10, 10);
+  const blue = rectObject('b', 10, 10, [20, 0], { layer: '#0000ff' });
+  const green = rectObject('g', 10, 10, [40, 0], { layer: '#00FF00' });
+  const doc2 = { ...docOf([red, blue, green]), layers };
+  const us = selectionUnits(doc2, ['g', 'r', 'b']);
+
+  it('cada pieza lleva la posición de su capa en la lista de capas, sin importar el orden de la selección', () => {
+    expect(unitGroups(doc2, us)).toEqual({ g: 2, r: 0, b: 1 });
+  });
+
+  it('un grupo toma la capa de su contorno exterior (el de caja más grande) y una capa que no existe va al final', () => {
+    const outer = rectObject('o', 30, 30, [0, 0], { group: 'grupo-1', layer: '#0000ff' });
+    const inner = rectObject('i', 5, 5, [5, 5], { group: 'grupo-1', layer: '#ff0000' });
+    const lost = rectObject('x', 5, 5, [60, 0], { layer: '#123456' });
+    const u = selectionUnits(docOf([outer, inner, lost]), ['o', 'x']);
+    expect(unitGroups({ layers }, u)).toEqual({ o: 1, x: 3 });
+  });
+
+  it('sin la opción la petición no lleva grupos; con ella, sí (y solo con las capas conocidas)', () => {
+    const groups = unitGroups(doc2, us);
+    const off = buildNestRequest({ units: us, copies: {}, container: bed, options: DEFAULT_NEST_OPTIONS, groups });
+    expect(off.pieces.every((p) => !('group' in p))).toBe(true);
+    const on = buildNestRequest({ units: us, copies: {}, container: bed, options: { ...DEFAULT_NEST_OPTIONS, groupByLayer: true }, groups });
+    expect(on.pieces.map((p) => [p.id, p.group])).toEqual([['g', 2], ['r', 0], ['b', 1]]);
+    // encendida pero sin tabla de grupos: no inventa nada
+    const none = buildNestRequest({ units: us, copies: {}, container: bed, options: { ...DEFAULT_NEST_OPTIONS, groupByLayer: true } });
+    expect(none.pieces.every((p) => !('group' in p))).toBe(true);
+  });
+
+  it('con una sola capa no hay varios grupos', () => {
+    const one = selectionUnits(docOf([a, b]), ['a', 'b']);
+    expect(hasSeveralGroups(unitGroups({ layers }, one), one)).toBe(false);
+    expect(hasSeveralGroups(unitGroups(doc2, us), us)).toBe(true);
+  });
+
+  it('está apagado de fábrica', () => {
+    expect(DEFAULT_NEST_OPTIONS.groupByLayer).toBe(false);
   });
 });

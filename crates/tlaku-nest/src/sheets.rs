@@ -7,7 +7,8 @@
 //! Una hoja de la lista donde no cabe ninguna pieza se salta sin gastar tiempo y no cuenta como
 //! usada.
 
-use crate::solve::{all_genes, make_container, prepare, solve_sheet};
+use crate::grouped::solve_grouped;
+use crate::solve::{all_genes, make_container, prepare};
 use crate::{
     BadOption, NestContainer, NestError, NestOptions, NestPiece, Outcome, Placement, check_options,
 };
@@ -179,8 +180,16 @@ pub fn nest_sheets(
                 snap_ref.elapsed = started.elapsed();
                 progress(snap_ref);
             };
-            solve_sheet(
-                &prepared, &remaining, container, o, stop, started, budget, &mut obs,
+            solve_grouped(
+                &prepared,
+                &input.pieces,
+                &remaining,
+                container,
+                o,
+                stop,
+                started,
+                budget,
+                &mut obs,
             )?
         };
         evaluations += out.evaluations;

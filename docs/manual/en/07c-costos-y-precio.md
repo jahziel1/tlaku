@@ -97,9 +97,22 @@ At the bottom of the dialog:
 - **Copy breakdown**: text ready to paste into a message, a quote or a note, with the job, the cost by line, the price and the batch.
 - **Copy CSV** and **Save CSV…**: the same rows as `Section,Item,Value,Unit`, in the interface language. Numbers use a **decimal point and no thousands separator** so any spreadsheet reads them; the file carries the UTF-8 mark so Excel shows accents correctly. If your spreadsheet expects semicolons (some regional settings), use **Data > Text to Columns** and choose the comma.
 
+## Quote for the customer
+
+The **Quote…** button (at the bottom of the dialog) builds a page to give or send to the customer; turning it into paper or a PDF takes one step.
+
+- **What it has:** your shop's name and contact details (optional), the date, how long the quote is valid, a thumbnail of the design, the part, the quantity, the unit price, the total and your notes. The quantity and the price per part come from the calculator: to use others, change them there and come back.
+- **What it does NOT have:** your costs or your margin. The page shows the price only. If you want to show the breakdown (for example to a customer who asked for it), tick **Include the cost and profit breakdown**: it then lists, per part, the cost of each line, the total cost and the profit. A warning reminds you that the customer will see it.
+- **Part:** the file name is suggested; type whatever you prefer. **Valid for** is the number of days, from today, that you hold the price (0 removes the date).
+- **Shop details:** they are saved in this computer's preferences when you leave the field and used on your next quote. Nothing is sent anywhere.
+- **Print or save as PDF…:** opens the system print dialog, the same one the camera calibration board uses. Pick your printer or, for a file, "Save as PDF". The preview on the right is what will come out on the page.
+- If the calculator has no possible price (for example the fee and taxes add up to 100 % or more), there is nothing to quote and the button stays disabled.
+
+The quote is an aid to present your price, not a tax document.
+
 ## What is remembered
 
-In this computer's `localStorage` (key `tlaku.costs`), without leaving it: each machine's values, the material profiles, the currency, the rates, the margin, the fee, the taxes, the rounding, the quantity and the time source. They do **not** travel in the project or in preference bundles.
+In this computer's `localStorage` (key `tlaku.costs`), without leaving it: each machine's values, the material profiles, the currency, the rates, the margin, the fee, the taxes, the rounding, the quantity and the time source. They do **not** travel in the project or in preference bundles. The shop details of the quote are a preference (`quoteShop`, in `preferences.json`): they travel in a `.tlakuprefs` bundle and in the settings backup, so check what you share.
 
 ## What it does not do
 

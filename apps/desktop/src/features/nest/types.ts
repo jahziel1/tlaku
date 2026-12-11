@@ -34,6 +34,11 @@ export interface NestPieceInput {
   objects: DesignObject[];
   copies: number;
   rotation: NestPieceRotation;
+  /**
+   * Grupo de corte (la capa de la pieza, en el orden de la lista de capas). Con más de un grupo cada hoja se
+   * acomoda un grupo a la vez, de menor a mayor. Sin él, o con uno solo, todo se acomoda junto.
+   */
+  group?: number;
 }
 
 /** Un retazo guardado que se ofrece como hoja: contornos cerrados (exterior y huecos) en mm. */

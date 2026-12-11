@@ -18,6 +18,7 @@ import {
   removeItem,
   restoreItem,
   resume,
+  resumedQueue,
   setCopies,
   skipItem,
   stop,
@@ -269,5 +270,33 @@ describe('cola: progreso y estimado', () => {
     q = jobEnded(run(begin(q)), 'finished');
     expect(remainingEstimate(q, est)).toEqual({ seconds: 60, unknown: 3 });
     expect(remainingEstimate(skipItem(q, 'b'), est)).toEqual({ seconds: 60, unknown: 0 });
+  });
+});
+
+describe('cola retomada tras un cierre', () => {
+  const withDone = (name: string, copies: number, done: number) => makeItem({ id: name, source: 'file', path: `/p/${name}`, name, copies, done });
+
+  it('queda PAUSADA en el paso donde iba, con su avance, y nunca en marcha', () => {
+    const q = resumedQueue([withDone('a', 1, 1), withDone('b', 3, 1), withDone('c', 1, 0)], 'b');
+    expect(q).toMatchObject({ run: 'paused', currentId: 'b', pauseAfter: false, stopReason: null });
+    expect(q.items.map((i) => i.done)).toEqual([1, 1, 0]);
+    expect(jobStarted(q, 'b')).toBe(q); // pausada no se pone en marcha
+    // Reanudar la lleva a pedir confirmación en ese mismo paso; tampoco inicia nada.
+    const r = resume(q);
+    expect(r).toMatchObject({ run: 'awaiting', currentId: 'b' });
+    expect(jobStarted(r, 'zzz').run).toBe('awaiting');
+  });
+
+  it('si el trabajo en que iba ya no sirve, sigue en el primero con copias por hacer', () => {
+    const items = [withDone('a', 2, 2), makeItem({ id: 'b', source: 'file', path: '/p/b', name: 'b', copies: 2, status: 'skipped' }), withDone('c', 1, 0)];
+    expect(resumedQueue(items, 'b').currentId).toBe('c');
+    expect(resumedQueue(items, null).currentId).toBe('c');
+    expect(resumedQueue(items, 'a').currentId).toBe('c');
+  });
+
+  it('sin nada por hacer queda terminada', () => {
+    const q = resumedQueue([withDone('a', 2, 2)], 'a');
+    expect(q).toMatchObject({ run: 'done', currentId: null });
+    expect(resumedQueue([], null).run).toBe('done');
   });
 });

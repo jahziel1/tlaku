@@ -283,7 +283,10 @@ trabajo a la vez (uno nuevo cancela el anterior); la interfaz sondea `nest_poll`
   `gravity`, `time_limit_s`, `seed` y, desde la mejora 7, **todos opcionales**: `pieces[].rotation` (`inherit`
   por omisión, `none` = sin giro, `grain` = solo 0° y 180°), `max_sheets` (1 por omisión; total de hojas usadas,
   tope 50), `remnants[{ id, paths }]` (contornos cerrados en mm que se prueban antes que la hoja nueva, en ese
-  orden) y `leftover_min_mm` (0 por omisión = no calcular el sobrante).
+  orden) y `leftover_min_mm` (0 por omisión = no calcular el sobrante). `pieces[].group` (entero >= 0, 0 por
+  omisión; agrupar por capa): con piezas de más de un grupo, cada hoja se acomoda **un grupo a la vez, de menor a
+  mayor**; los siguientes llenan lo que dejó libre el anterior y el que no cabe queda en `unplaced`. La interfaz
+  manda la posición de la capa de cada pieza en la lista de capas, y solo con «Agrupar por capa» encendido.
 - `NestStatus`: `running`, `elapsed_ms`, `evaluations`, `utilization` (área colocada entre área de las hojas
   usadas), `placed`, `total`, `placements[{ piece, sheet, copy, rotation_deg, mirror, transform }]`, `sheets`,
   `unplaced`, `timed_out`, `error`. `sheet` es la posición en `sheets`. Cada `NestSheet`: `{ index, source

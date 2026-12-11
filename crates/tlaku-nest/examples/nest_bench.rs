@@ -160,6 +160,7 @@ fn to_nest(pieces: &[Piece]) -> Vec<NestPiece> {
             region: p.region.clone(),
             copies: p.copies,
             rotation: p.rotation.clone(),
+            group: 0,
         })
         .collect()
 }

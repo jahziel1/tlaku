@@ -1,6 +1,7 @@
 import { sanitizeOverrides, type ShortcutOverrides } from '@/commands/shortcuts';
 import { sanitizeColorDefaults, sanitizeLayerTemplate, type ColorDefaults, type LayerTemplate } from '@/lib/layers';
 import { DEFAULT_DOCK_LAYOUT, sanitizeDockLayout, type DockLayout } from '@/lib/dockLayout';
+import { NO_QUOTE_SHOP, sanitizeQuoteShop, type QuoteShop } from '@/features/costs/quoteShop';
 import { sanitizeLiveWindow, type LiveWindowPref } from '@/lib/liveWindow';
 import { NO_PANEL_SECTIONS, sanitizePanelSections, type PanelSections } from '@/lib/panelSections';
 import { IMPORT_DPI_DEFAULT, IMPORT_DPI_MAX, IMPORT_DPI_MIN, sanitizeRememberedImport, type RememberedImport } from '@/lib/importOptions';
@@ -129,6 +130,8 @@ export interface Prefs {
    * está agrandada (ver `lib/liveWindow.ts`). `null` = todavía no se movió: aparece en la esquina del lienzo.
    */
   liveWindow: LiveWindowPref | null;
+  /** Datos del taller que salen en la cotización imprimible (`features/costs/quote.ts`): nombre y contacto, ambos opcionales. */
+  quoteShop: QuoteShop;
   /** Orden, visibilidad, borde y paneles flotantes de las pestañas, y borde de las herramientas (ver `lib/dockLayout.ts`). */
   dockLayout: DockLayout;
   /**
@@ -223,6 +226,7 @@ export const PREF_SPECS: PrefSpecs = {
       return value ? { value } : null;
     },
   },
+  quoteShop: { kind: 'json', default: NO_QUOTE_SHOP, check: (raw) => ({ value: sanitizeQuoteShop(raw) }) },
   dockLayout: { kind: 'json', default: DEFAULT_DOCK_LAYOUT, check: (raw) => ({ value: sanitizeDockLayout(raw) }) },
   panelSections: { kind: 'json', default: NO_PANEL_SECTIONS, check: (raw) => ({ value: sanitizePanelSections(raw) }) },
   returnToSelect: { kind: 'bool', default: true },

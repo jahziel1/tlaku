@@ -1,5 +1,5 @@
-import { Clipboard, Download, FileSpreadsheet, X } from 'lucide-react';
-import { useEffect, useId } from 'react';
+import { Clipboard, Download, FileSpreadsheet, FileText, X } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
 import { copyText } from '@/features/help/clipboard';
 import { useJobLog } from '@/features/help/jobLog';
 import { t } from '@/i18n';
@@ -10,6 +10,7 @@ import { CostResultPanel } from './CostResultPanel';
 import { saveCostCsv } from './costFiles';
 import { reportCsv, reportText } from './costReport';
 import { useCostStore } from './costStore';
+import { QuoteView } from './QuoteView';
 import { useCostCalc } from './useCostCalc';
 import './costs.css';
 
@@ -26,6 +27,7 @@ function Dialog({ onClose }: { onClose: () => void }) {
   const notify = useStore((s) => s.notify);
   const compute = useStore((s) => s.computePreview);
   const refreshLog = useJobLog((s) => s.refresh);
+  const [view, setView] = useState<'calc' | 'quote'>('calc');
 
   // Al abrir: el registro de trabajos (otra ventana pudo anotar uno).
   useEffect(() => {
@@ -60,30 +62,39 @@ function Dialog({ onClose }: { onClose: () => void }) {
     <Modal labelId={titleId} onClose={onClose} portal closeOnBackdrop backdropClassName="mc-backdrop" cardClassName="mc-modal cost-modal" initialFocus="[data-autofocus]" passKey={(e) => (e.metaKey || e.ctrlKey) && e.key === '.'}>
       <header className="mc-modal__head">
         <div>
-          <h2 id={titleId} className="mc-modal__title">{t('costs.title')}</h2>
-          <p className="hint">{t('costs.subtitle')}</p>
+          <h2 id={titleId} className="mc-modal__title">{view === 'quote' ? t('costs.quote.title') : t('costs.title')}</h2>
+          <p className="hint">{view === 'quote' ? t('costs.quote.subtitle') : t('costs.subtitle')}</p>
         </div>
         <button type="button" className="icon-btn" title={t('costs.close')} aria-label={t('costs.close')} onClick={onClose}>
           <X size={16} aria-hidden="true" />
         </button>
       </header>
-      <div className="mc-modal__body cost__body">
-        <CostInputsPanel calc={calc} />
-        <CostResultPanel calc={calc} />
-      </div>
-      <footer className="mc-modal__foot cost__foot">
-        <span className="hint cost__private">{t('costs.private')}</span>
-        <button type="button" className="btn" onClick={() => void doCopy(reportText(ctx()), 'costs.copied')}>
-          <Clipboard size={14} aria-hidden="true" />{t('costs.copyText')}
-        </button>
-        <button type="button" className="btn" onClick={() => void doCopy(reportCsv(ctx()), 'costs.copiedCsv')}>
-          <FileSpreadsheet size={14} aria-hidden="true" />{t('costs.copyCsv')}
-        </button>
-        <button type="button" className="btn" onClick={() => void doSave()}>
-          <Download size={14} aria-hidden="true" />{t('costs.saveCsv')}
-        </button>
-        <button type="button" className="btn btn--accent" data-autofocus onClick={onClose}>{t('costs.close')}</button>
-      </footer>
+      {view === 'quote' ? (
+        <QuoteView calc={calc} isoDate={today()} onBack={() => setView('calc')} />
+      ) : (
+        <>
+          <div className="mc-modal__body cost__body">
+            <CostInputsPanel calc={calc} />
+            <CostResultPanel calc={calc} />
+          </div>
+          <footer className="mc-modal__foot cost__foot">
+            <span className="hint cost__private">{t('costs.private')}</span>
+            <button type="button" className="btn" onClick={() => void doCopy(reportText(ctx()), 'costs.copied')}>
+              <Clipboard size={14} aria-hidden="true" />{t('costs.copyText')}
+            </button>
+            <button type="button" className="btn" onClick={() => void doCopy(reportCsv(ctx()), 'costs.copiedCsv')}>
+              <FileSpreadsheet size={14} aria-hidden="true" />{t('costs.copyCsv')}
+            </button>
+            <button type="button" className="btn" onClick={() => void doSave()}>
+              <Download size={14} aria-hidden="true" />{t('costs.saveCsv')}
+            </button>
+            <button type="button" className="btn" onClick={() => setView('quote')}>
+              <FileText size={14} aria-hidden="true" />{t('costs.quote.open')}
+            </button>
+            <button type="button" className="btn btn--accent" data-autofocus onClick={onClose}>{t('costs.close')}</button>
+          </footer>
+        </>
+      )}
     </Modal>
   );
 }

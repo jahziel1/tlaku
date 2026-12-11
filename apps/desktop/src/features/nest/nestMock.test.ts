@@ -158,4 +158,23 @@ describe('nest simulado', () => {
     await expect(api.nestStart({ request: { ...ok, time_limit_s: 0 } })).rejects.toThrow('tope de tiempo');
     await expect(api.nestPoll({ job_id: 'nada' })).rejects.toThrow('no existe');
   });
+
+  it('con grupos de corte acomoda un grupo tras otro, de menor a mayor', async () => {
+    const { api, tick } = setup();
+    const objs = [rectObject('a', 20, 10), rectObject('b', 20, 10, [30, 0])];
+    const units = selectionUnits(docOf(objs), ['a', 'b']);
+    const req = buildNestRequest({
+      units,
+      copies: { a: 3, b: 3 },
+      container: bed,
+      options: { ...DEFAULT_NEST_OPTIONS, groupByLayer: true },
+      groups: { a: 1, b: 0 },
+    });
+    expect(req.pieces.map((p) => [p.id, p.group])).toEqual([['a', 1], ['b', 0]]);
+    const id = await api.nestStart({ request: req });
+    tick(5000);
+    const st = await api.nestPoll({ job_id: id });
+    // Las copias de `b` (grupo 0) se colocan primero aunque `a` sea la primera pieza de la lista.
+    expect(st.placements.map((p) => p.piece)).toEqual(['b', 'b', 'b', 'a', 'a', 'a']);
+  });
 });
