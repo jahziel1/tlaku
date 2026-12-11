@@ -4,11 +4,13 @@ import { effectiveFont, loadFonts } from '@/features/text/fonts';
 import { outlineMatches, rememberOutline } from '@/features/text/outlineSigs';
 import { isTextObject, resolveText, type TextDesignObject } from '@/features/text/signature';
 import { getLanguage, t } from '@/i18n';
+import { jobSpans } from './advance';
 import { placeCodeResult } from './codeVar';
 import { variableTextOf } from './defaults';
 import { csvBaseDir, fitImageObject, resolveImagePath } from './imageVar';
+import { hasLayerVars, layerTemplates, resolveLayers } from './layerVars';
 import { issueMessage } from './messages';
-import { makeContext, resolveTemplate, type Issue, type VarContext } from './resolve';
+import { makeContext, resolveTemplate, rowNumberOf, type Issue, type VarContext } from './resolve';
 import { csvColumnsBySource, isTemplate, sourcesUsed, usesCsv, variablesOf } from './syntax';
 import { codeSpecOf, variableCodes, variableImages, type VariableCodeObject, type VariableImageObject } from './varObjects';
 
@@ -33,9 +35,9 @@ export interface ResolveDeps {
 
 const templated = (o: DesignObject): o is TextDesignObject => isTextObject(o) && isTemplate(o.kind.text);
 
-/** ¿Algún objeto del documento lleva llaves o es una imagen o un código variable? Si no, no hay nada que resolver. */
+/** ¿Algún objeto del documento lleva llaves o es una imagen o un código variable, o una capa toma su ajuste del CSV? Si no, no hay nada que resolver. */
 export function hasTemplates(doc: Document): boolean {
-  return doc.objects.some(templated) || variableImages(doc).length > 0 || variableCodes(doc).length > 0;
+  return doc.objects.some(templated) || variableImages(doc).length > 0 || variableCodes(doc).length > 0 || hasLayerVars(doc);
 }
 
 /** Cuántos avisos de celdas vacías se escriben antes de resumir el resto. */
@@ -91,10 +93,10 @@ async function jobContext(doc: Document, templates: string[], deps: Required<Omi
   return makeContext(vt, csv, deps.now(), getLanguage(), extra);
 }
 
-/** Fila (desde 1) que le toca a una plantilla: la de la primera variable de CSV o la actual. */
+/** Fila (desde 1) que le toca a una plantilla: la de la primera variable de CSV o la actual (con filas elegidas, la de la lista). */
 function rowOfTemplate(template: string, ctx: VarContext): number {
   const v = variablesOf(template).find((x) => x.name === 'csv' || x.name === 'row');
-  return ctx.csvRow + (v?.offset ?? 0) + 1;
+  return rowNumberOf(ctx, v?.offset ?? 0);
 }
 
 interface PlannedImage {
@@ -139,13 +141,18 @@ export async function resolveDocForOutput(doc: Document, deps: ResolveDeps = {})
   const texts = doc.objects.filter(templated);
   const images = variableImages(doc);
   const codes = variableCodes(doc);
-  if (texts.length === 0 && images.length === 0 && codes.length === 0) return doc;
+  if (texts.length === 0 && images.length === 0 && codes.length === 0 && !hasLayerVars(doc)) return doc;
   const d: Required<Omit<ResolveDeps, 'warn'>> = {
     api: deps.api ?? getApi,
     fonts: deps.fonts ?? loadFonts,
     now: deps.now ?? (() => new Date()),
   };
-  const templates = [...texts.map((o) => o.kind.text), ...images.map((o) => o.kind.variable.source), ...codes.map((o) => o.kind.code.data)];
+  const templates = [
+    ...texts.map((o) => o.kind.text),
+    ...images.map((o) => o.kind.variable.source),
+    ...codes.map((o) => o.kind.code.data),
+    ...layerTemplates(doc),
+  ];
   const ctx = await jobContext(doc, templates, d);
 
   // Primero se juntan todos los problemas, para avisarlos de una vez.
@@ -208,6 +215,9 @@ export async function resolveDocForOutput(doc: Document, deps: ResolveDeps = {})
     codeResults.set(o.id, result);
   }
 
+  // Ajustes de capa desde el CSV: números dentro del rango o el envío se bloquea.
+  const layers = resolveLayers(doc, ctx, jobSpans(doc).row, problems);
+
   if (problems.length > 0) {
     const lines = [...new Set(problems.map(issueMessage))];
     throw new VariableError(t('variables.job.blocked', { problems: lines.join(' ') }), problems);
@@ -248,8 +258,8 @@ export async function resolveDocForOutput(doc: Document, deps: ResolveDeps = {})
   }
 
   if (empties.length > 0) void (deps.warn ?? defaultWarn)(emptyCellMessages(empties));
-  if (replaced.size === 0) return doc;
-  return { ...doc, objects: doc.objects.map((o) => replaced.get(o.id) ?? o) };
+  if (replaced.size === 0 && layers === null) return doc;
+  return { ...doc, ...(layers ? { layers } : {}), objects: replaced.size === 0 ? doc.objects : doc.objects.map((o) => replaced.get(o.id) ?? o) };
 }
 
 /** Texto de los avisos de celdas vacías: las primeras y cuántas más hay. */

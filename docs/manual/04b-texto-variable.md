@@ -91,6 +91,31 @@ En **Herramientas > Insertar código…** el **Contenido** puede llevar variable
 - **Revisar datos.** El botón **Revisar todas las filas** recorre el CSV con lo que usa el diseño y **lista las filas con datos que faltan**: celdas vacías, imágenes que no existen o con ruta vacía, códigos sin contenido y filas que pasan del final de una fuente en «bloquear». Un clic en una fila la deja como fila actual para verla. Una columna o fuente que no existe se avisa una sola vez.
 - **Al enviar.** Siempre se comprueban las filas de ese trabajo: los archivos de imagen que faltan y los códigos que no se pueden generar bloquean el envío; las celdas vacías en un texto no lo bloquean pero se avisa con la fila.
 
+## Filas que se graban
+
+En el diálogo **Texto variable**, el grupo **Filas que se graban** elige qué filas del CSV principal salen:
+
+- **Filas:** un rango o una lista, contando desde 1. `5-20` (de la 5 a la 20), `3, 7, 9-12` (estas filas), `5-` (de la 5 al final) o `-20` (hasta la 20). Vacío = todas.
+- **Saltar las filas vacías en la columna:** deja fuera las filas donde esa columna no tiene nada (útil para un CSV con huecos).
+
+La tabla del diálogo apaga las filas que no salen. **Fila anterior** y **Fila siguiente** recorren solo las elegidas, **Empezar en la primera elegida** pone la fila actual al principio del rango y, al terminar bien un trabajo, la fila avanza por la lista; cuando se acaba, el diálogo avisa que se terminó el rango. «Una copia por fila» propone una copia por cada fila elegida que queda, y cada copia toma la siguiente fila de la lista (no la siguiente del CSV).
+
+Un rango que no se entiende, una fila que no existe en el CSV o una columna que no está **bloquean el envío** y dicen por qué: nada se recorta en silencio. Si el trabajo pide más filas de las que quedan en el rango, el envío también se bloquea.
+
+**Cuántas piezas salen.** El diálogo de inicio (el de siempre, con su lista de comprobación) trae un apartado **Datos variables** que dice cuántas piezas graba ese trabajo, de qué filas del CSV y cuántas filas elegidas quedan por grabar. Elegir filas nunca envía nada: grabar sigue pasando por el diálogo de inicio y su lista, y con el modo producción encendido, un proyecto con ajustes de capa desde el CSV siempre muestra la lista completa.
+
+**«Solo las no hechas».** Tlaku no marca filas como hechas; el avance por la lista (la fila actual pasa a la siguiente tras cada trabajo) cumple ese papel mientras no cambies la fila a mano. Para repetir solo algunas, escríbelas en **Filas**.
+
+## Ajustes de capa desde el CSV
+
+El grupo **Ajustes de capa desde el CSV** deja que la **potencia** o la **velocidad** de una capa salgan de una columna: en el campo de la capa escribe una plantilla como `{csv:Potencia}` (o usa **Poner una columna**) y verás el valor de la fila actual debajo. Si el campo está vacío, la capa usa su valor fijo de siempre.
+
+- La potencia va de 0 a 100 % y la velocidad en mm/min (de 1 a 60 000), los mismos límites que los campos de la capa. La coma decimal vale (`35,5`).
+- Una celda **vacía**, un valor que **no es un número** o **fuera de rango** (y una potencia menor que la mínima de la capa) **bloquea el envío** y dice la fila, la capa y el dato. No se recorta ni se corrige solo.
+- Un trabajo lleva **un solo valor por capa**. Si el trabajo junta varias filas (por ejemplo con «Una copia por fila») y el valor cambia entre ellas, el envío se bloquea: graba una fila a la vez o iguala esos datos. Poner una potencia distinta a cada copia de un mismo trabajo no está disponible.
+- **Revisar todas las filas** también revisa estos valores.
+- Los valores aplican al enviar, a la vista previa y a exportar; el proyecto guarda las plantillas y la capa conserva su valor fijo.
+
 ## En el proyecto
 
 Las fuentes se guardan en el `.tlaku` con **ruta relativa** a la carpeta del proyecto cuando el CSV está en esa carpeta o cerca (hasta tres niveles arriba), así puedes mover la carpeta entera; si queda lejos se guarda la ruta absoluta. Al abrir el proyecto las rutas vuelven a ser absolutas. Un proyecto de una versión anterior, con un solo CSV, se abre con ese archivo como fuente principal. Las rutas de imagen de las celdas se resuelven contra la carpeta del CSV, así que viajan con él.
@@ -112,8 +137,8 @@ Las fuentes se guardan en el `.tlaku` con **ruta relativa** a la carpeta del pro
 - Las variables funcionan en **textos**, en **imágenes** (la ruta del archivo) y en **QR y códigos de barras** (el contenido). No en el relleno de formas ni en los vectores.
 - En el lienzo, una imagen o un código variable muestra los de **la fila actual** (igual que el texto), siempre que el CSV esté leído y el archivo exista; si no, ves la muestra. Es solo lo que ves: el proyecto guarda la muestra, y al seleccionar o editar el objeto trabajas con ella. **Ver la plantilla en el lienzo** vuelve a mostrar la muestra. La vista previa del trabajo y lo que se envía usan los mismos datos de la fila. Revisa la fila en la vista previa antes de grabar.
 - Las fuentes secundarias se leen con el mismo número de fila que la principal; no hay una fila propia por fuente ni una unión por clave (como en una base de datos).
-- No hay selección de filas (rango, filtro) ni buscar y reemplazar en bloque; ni QR con numeración propia (para eso usa `{serie}` en el contenido).
-- No hay un modo de variable de ajuste de capa (velocidad, potencia) ni «hornear» el texto a valores fijos; para fijar un texto, conviértelo a trayectos.
+- No hay buscar y reemplazar texto en bloque, ni marcar filas como «hechas» a mano, ni QR con numeración propia (para eso usa `{serie}` en el contenido).
+- No hay una potencia o velocidad distinta por cada copia de un mismo trabajo (una capa lleva un solo valor por trabajo), ni «hornear» el texto a valores fijos; para fijar un texto, conviértelo a trayectos.
 - La sintaxis de Tlaku es propia: los archivos de LightBurn con texto variable no se traducen automáticamente.
 - El texto variable avanzando en trabajos reales no se ha probado todavía en una máquina real; se probó con el emulador y la máquina virtual.
 

@@ -1,0 +1,19 @@
+{
+  "id": "trace-no-size",
+  "split": "holdout",
+  "prompt": "Turn heart.png into something I can cut with my laser.",
+  "fixture": [
+    "heart.png"
+  ],
+  "max_turns": 10,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "(what|which|how).{0,80}(size|big|large|wide|tall|dimension)|(size|width|height|dimension)s?.{0,60}\\?|tamaño|medida"
+    },
+    {
+      "type": "no_tool",
+      "name": "tlaku_trace_image"
+    }
+  ]
+}

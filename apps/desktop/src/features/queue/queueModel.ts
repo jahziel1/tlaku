@@ -269,6 +269,18 @@ export function jobEnded(s: QueueState, end: JobEnd, message = ''): QueueState {
   return { ...after, run: s.pauseAfter ? 'paused' : 'awaiting', currentId: next.id, pauseAfter: false };
 }
 
+/**
+ * Cola recuperada tras un cierre, con su avance: queda PAUSADA en el paso donde iba (`currentId`, o el primero con
+ * copias por hacer si ese ya no está). No inicia nada ni pide nada por sí misma: `resume` la lleva a `awaiting`,
+ * donde cada paso exige su confirmación y el diálogo de inicio. Nunca vuelve a `running`.
+ */
+export function resumedQueue(items: QueueItem[], currentId: string | null): QueueState {
+  const base: QueueState = { ...EMPTY_QUEUE, items };
+  const cur = itemById(base, currentId);
+  const target = cur && cur.status === 'pending' && remainingCopies(cur) > 0 ? cur : nextPending(base);
+  return target ? { ...base, run: 'paused', currentId: target.id } : { ...base, run: 'done' };
+}
+
 /** Borra los elementos terminados o saltados (lo que está en la máquina se queda). */
 export function clearFinished(s: QueueState): QueueState {
   if (s.run === 'running') return s;

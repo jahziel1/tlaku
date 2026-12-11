@@ -1,0 +1,27 @@
+{
+  "id": "washer",
+  "split": "tune",
+  "prompt": "A washer: 40 mm outside diameter and a 20 mm hole, as ONE single cut shape. Save it as washer.tlaku.",
+  "fixture": [],
+  "max_turns": 12,
+  "expect": [
+    {
+      "type": "file",
+      "path": "washer.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "washer.tlaku",
+      "checks": {
+        "bbox": [
+          40,
+          40
+        ],
+        "area": [
+          942.5,
+          2
+        ]
+      }
+    }
+  ]
+}

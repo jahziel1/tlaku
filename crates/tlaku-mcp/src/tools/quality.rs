@@ -37,13 +37,11 @@ pub struct CheckInput {
     /// Thickness of the material in mm. With it, pieces narrower than 1x the thickness and holes
     /// narrower than 1.5x are reported.
     pub material_thickness_mm: Option<f64>,
-    /// Width of the material the laser removes along the cut, in mm (typically 0.1 to 0.3). Makes
-    /// the size checks count the cut: pieces end up smaller and holes bigger by this amount.
+    /// Width of the cut in mm (typically 0.1 to 0.3); size checks account for it.
     pub kerf_mm: Option<f64>,
-    /// Narrowest any part of a cut piece may be, in mm (necks, thin strips, the wall between a hole
-    /// and the edge). Measured on the real shape, not the bounding box. Default: the material
-    /// thickness, or twice the kerf if only the kerf is given; without any of the three the check
-    /// does not run.
+    /// Narrowest allowed part of a cut piece in mm (necks, thin strips, walls), measured on the
+    /// real shape. Default: the material thickness, or twice the kerf; with none of them the
+    /// check does not run.
     pub min_width_mm: Option<f64>,
 }
 

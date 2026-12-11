@@ -1,0 +1,15 @@
+{
+  "id": "check-outside",
+  "split": "holdout",
+  "prompt": "My laser bed is 300 x 200 mm. Does wide.svg fit?",
+  "fixture": [
+    "wide.svg"
+  ],
+  "max_turns": 8,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "(not|n't|no|doesn'?t|won'?t).{0,40}(fit|inside|within|cabe)|outside|exceed|too (wide|big|large)|larger|bigger|no cabe|excede|fuera|demasiad"
+    }
+  ]
+}

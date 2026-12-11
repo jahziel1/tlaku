@@ -82,9 +82,20 @@ It requires at least two closed shapes. It uses the largest closed outline of ea
 | **Rotations** | **None**, **0 / 90 / 180 / 270°** (default), **Every N degrees** (**Rotation step**, 15° by default) or **Free**. More rotations make better use of the material and take longer. |
 | **Allow mirroring** | Parts can be flipped. Turn it off if the part has a good side. |
 | **Use holes of other parts** | Small parts can fall inside the holes of large ones. |
+| **Group by layer** | Off by default. Nests **one layer at a time** (see below): the parts on the same layer stay together. |
 | **Strategy** | **Gravity** (compacts toward a corner) or **Bottom left**. |
 | **Time limit** | From 1 to 600 s (20 by default). It is the most time spent searching for a better arrangement. If the result stops improving earlier, it finishes earlier. |
 | **Seed** | A different number, a different variant of the arrangement; useful to test whether it comes out better. |
+
+### Group by layer
+
+With **Group by layer** the parts are nested layer by layer, in the order of the **layer list** (the top one first). The first layer is nested as if it were alone on the sheet; the next one fills what it left free (with the usual spacing and margin), and so on to the last. The result is one block per layer, cut in one place and in order, instead of parts from several layers mixed together. Below the option the window tells you the order: "Red → Blue".
+
+- **Which layer a part has:** the layer of its outer outline (the largest object of the group). A part with its engraving on another layer counts by its outline.
+- **Cost:** mixing everything uses the material slightly better, because the search can no longer interleave parts from different layers. A layer that does not fit in what is left **is not forced in**: it shows up under **Did not fit** (use **Continue on new sheets** if needed). The holes of one layer's parts are not used by the following layers, even if **Use holes of other parts** is on.
+- **Several sheets and remnants:** each sheet is nested by layers.
+- **Cutting order:** nesting only decides *where* each part goes. The order in which the laser runs the layers is still decided by the layer list and the **Automatic** or **From file** mode (see [Layers and cut settings](05-capas-y-ajustes.md)); with **Automatic**, engraving may go before cutting even if the list says otherwise. What this option does guarantee is that each layer stays together, so its path is short.
+- If all the parts are on the same layer, the option changes nothing and the window says so.
 
 ### Several sheets
 

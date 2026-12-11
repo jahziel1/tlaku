@@ -1,0 +1,13 @@
+{
+  "id": "measure-gap",
+  "split": "tune",
+  "prompt": "Draw a 30 x 20 mm rectangle with its bottom-left corner at the origin and a 12 mm circle centered at (62, 10). What is the shortest gap between their outlines, in mm?",
+  "fixture": [],
+  "max_turns": 10,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "\\b26(\\.0+)?\\b"
+    }
+  ]
+}

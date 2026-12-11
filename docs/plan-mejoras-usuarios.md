@@ -261,7 +261,7 @@ y una caja pequeña; ese es el único modo de validar los números de holgura.
 
 ## 3. Calculadora de costos / precio por pieza
 
-**(a) Estado: implementada (Ola A)** en `apps/desktop/src/features/costs/` (diálogo «Costos y precio», manual `07c-costos-y-precio.md`); lo que sigue es el análisis previo. Faltan la cotización imprimible y comparar el factor de calibración con trabajos reales de la Falcon2. Antes: no existía; búsqueda en `apps/desktop/src` y `i18n/es`: no había costos, precios ni tarifas. Sí hay
+**(a) Estado: implementada (Ola A)** en `apps/desktop/src/features/costs/` (diálogo «Costos y precio», manual `07c-costos-y-precio.md`); lo que sigue es el análisis previo. La cotización imprimible para el cliente ya está (botón «Cotización…» del diálogo: datos del taller opcionales, pieza, cantidad, precio unitario y total, validez, notas y miniatura; sin desglose interno salvo que se elija; se imprime o guarda como PDF con el diálogo del sistema). Falta comparar el factor de calibración con trabajos reales de la Falcon2. Antes: no existía; búsqueda en `apps/desktop/src` y `i18n/es`: no había costos, precios ni tarifas. Sí hay
 los insumos: tiempo estimado total y por capa (`JobPreview.total_s`, `PreviewLayer.seconds`), tiempo con láser
 encendido (se obtiene de `moves` y `move_times`: kind=1 con potencia mayor que 0), área de las piezas y la
 cama, grosor y receta del material (biblioteca `.tlakumat`), cantidad de copias (arreglos, tiling, texto
@@ -333,7 +333,7 @@ quedó fuera están en «Estado actual» al final de esta sección.
 - *Cola:* lista ordenada de elementos (archivo `.tlaku`, máquina, receta de material, copias); cada elemento se
   calcula con su propio preflight; **pausa programada entre elementos** para cambiar el material, con
   confirmación («Material cambiado, iniciar») y reencuadre opcional; estado visible; reordenar, saltar,
-  quitar; retomar la cola tras un cierre.
+  quitar; retomar la cola tras un cierre (hecho: ver «Estado actual»).
 - **Seguridad (innegociable):** la cola **nunca arranca sola un elemento que cambia de material o de archivo**;
   cada inicio pasa por el diálogo de inicio y la lista de comprobación (M53). El avance automático solo se
   permite para repeticiones del mismo trabajo con el mismo material (como `repeat.ts`, cuya primera vuelta sí
@@ -373,9 +373,14 @@ personal responde que LightBurn no tiene cola
   comprobación incluidos), así que la cola no tiene ningún camino que envíe por sí sola. Un trabajo fallido o cancelado
   detiene la cola. Reordenar, saltar, quitar, pausar, progreso total y estimado. El celular la ve (tarjeta de solo lectura) y
   confirma el siguiente solo con las reglas de «iniciar» (checklist en el teléfono con una casilla extra de material, encuadre
-  en la PC y documento de la pestaña activa); si no, solo desde la PC. La vista en vivo muestra el paso. La definición se
-  recuerda (solo archivos); la ejecución, no. **Fuera:** la receta de material por elemento y la máquina por elemento (todos
-  usan la máquina y los ajustes de su documento), retomar una cola tras un cierre con su avance, y avanzar automáticamente
+  en la PC y documento de la pestaña activa); si no, solo desde la PC. La vista en vivo muestra el paso. La definición y el
+  avance se recuerdan (solo archivos; una pestaña sin guardar no se puede reabrir). **Retomar tras un cierre: hecho.** Si la cola
+  quedó a medias (alguna copia hecha o un trabajo en la máquina), al abrir se ofrece **Retomar donde iba** / **Más tarde** /
+  **Empezar de nuevo** / **Descartar**; los archivos que ya no existen se saltan y los que cambiaron (huella del contenido) se
+  avisan; la copia que estaba en la máquina al cerrar no cuenta como hecha. Retomar deja la cola en el paso, pidiendo la
+  confirmación y el diálogo de inicio de siempre: nunca envía sola (`queueResume.ts`, `QueueResumeDialog.tsx`).
+  **Fuera:** la receta de material por elemento y la máquina por elemento (todos
+  usan la máquina y los ajustes de su documento), y avanzar automáticamente
   entre copias (descartado a propósito por seguridad; para eso está «Repetir con el alimentador»).
 
 **(f) Cómo se prueba.** Vitest sobre el modelo de la cola con una máquina simulada; pruebas de la app con
@@ -544,7 +549,7 @@ de aplicación en un paso de deshacer; ejemplos de la documentación ejecutados 
 
 ## 7. Acomodo (nesting) por forma real, giros y retazos
 
-**(a) Estado: Hecho (hojas, retazos y veta incluidos); quedan prioridad/agrupación de corte y, si se decide, un motor alterno.** Corrección a la premisa: el acomodo "par-impar"
+**(a) Estado: Hecho (hojas, retazos y veta incluidos); la agrupación por capa también (ver abajo); queda, si se decide, un motor alterno.** Corrección a la premisa: el acomodo "par-impar"
 de `tlaku-geom` (`nesting`) es solo la regla de contención (piezas y huecos). El **nesting real es el crate
 `tlaku-nest`** (D76, Hecho): polígonos de no-ajuste por suma de Minkowski de partes convexas (`ops.rs`,
 `convex.rs`), ajuste interior del contenedor, colocación voraz por gravedad o abajo-izquierda, **recocido
@@ -572,7 +577,13 @@ giro); los detalles y su medición están en (g).
 - **Veta (dirección de la fibra): hecho.** Por pieza o grupo: según las opciones, sin giro o solo 0° y 180°
   (`PieceRotation`); la pieza se dibuja con la veta en horizontal. No hay veta a ángulos arbitrarios.
 - **Respeta** cantidades por pieza, separación y margen (pruebas de reparto sin solapes y a distancia).
-- **Prioridad y agrupación:** piezas del mismo color/capa juntas para ordenar el corte. Sigue pendiente.
+- **Agrupación por capa: hecho** (opción «Agrupar por capa» del diálogo; `NestPiece.group`, `grouped.rs`). Se resolvió sin tocar
+  la búsqueda: las piezas se acomodan por **fases**, un grupo tras otro (orden de capas del documento) sobre el espacio que
+  dejó el anterior (contenedor de forma libre, ya soportado), así que cada capa forma un bloque contiguo y las capas se
+  cortan en el orden de las fases desde la esquina de origen. Entre grupos se respeta la separación y el margen; un grupo
+  posterior rellena huecos que dejó el anterior. **Límites:** el orden real de ejecución lo sigue decidiendo la lista de
+  capas o el modo automático de la máquina (el acomodo solo agrupa en el espacio); cada grupo se acomoda por separado, así
+  que la utilización puede bajar algo frente a mezclar todo; con una sola capa la opción no cambia nada.
 - **Calidad medida: hecho** (g). Resultado: entre 4 y 20 puntos por debajo del estado del arte en las instancias
   clásicas; razonable en piezas de uso común.
 
@@ -948,7 +959,7 @@ del documento), capturas. Sin hardware.
 
 ## 14. Numeración y datos variables desde CSV
 
-**(a) Estado: Hecho (ola A: varios CSV, imágenes/logotipos y QR/códigos variables, vista previa por fila y revisión de datos); quedan rango de filas y variables de ajuste de capa.** D42/M38 (Hecho): variables entre llaves
+**(a) Estado: Hecho (ola A: varios CSV, imágenes/logotipos y QR/códigos variables, vista previa por fila y revisión de datos; ola B: filas elegidas y ajustes de capa desde el CSV); quedan buscar y reemplazar en bloque, marcar filas «hechas», una potencia distinta por copia y «hornear».** D42/M38 (Hecho): variables entre llaves
 (`{serie:6}`, `{csv:Nombre}`, `{fila}`, fecha y hora con formato, número de copia, desplazamiento `@N`), diálogo
 «Texto variable» con serie (paso, dígitos, hexadecimal), CSV (UTF-8, separador detectado, hasta 100 000
 filas), avance **solo tras un trabajo que termina bien** (deshacible), «Una copia por fila», plantilla guardada
@@ -961,8 +972,8 @@ entiende. Código: `features/variables/`, `edit/variables.rs`, `tlaku-doc` (`Var
 - ~~**Más de un CSV por proyecto**~~ **Hecho** (`VariableText.sources`; la principal manda, las demás se repiten o bloquean si son más cortas).
 - ~~**Imágenes y logotipos variables**~~ **Hecho** para objetos imagen (`ImageObject.variable`); una forma SVG por fila queda pendiente.
 - ~~**QR y códigos de barras variables**~~ **Hecho** (`VectorObject.code`, se regeneran al enviar); QR serializados con `{serie}` en el contenido.
-- **Variables de ajuste de capa** (velocidad, potencia) desde una columna del CSV; hoy no.
-- **Selección de filas** (rango inicial-final, filtro, saltar vacías) y **buscar y reemplazar** texto en bloque.
+- ~~**Variables de ajuste de capa** (velocidad, potencia) desde una columna del CSV~~ **Hecho (ola B)** (`VariableText.layer_vars`, por color de capa; `features/variables/layerVars.ts`). Una celda vacía, que no es número o fuera de los límites de los campos de la capa (potencia 0-100 %, velocidad 1-60 000 mm/min; o potencia menor que la mínima de la capa) **bloquea el envío** con la fila, la capa y el dato (se eligió bloquear y no recortar, igual que con los ajustes a mano). Un trabajo lleva un solo valor por capa: con varias filas en el mismo trabajo («una copia por fila») y un valor que cambia entre ellas, el envío se bloquea. **Pendiente (grande):** una potencia distinta por copia dentro de un mismo trabajo (haría falta una capa por copia). Con el modo producción, un proyecto con ajustes de capa desde el CSV siempre muestra la lista de inicio completa.
+- ~~**Selección de filas** (rango inicial-final, lista, saltar vacías)~~ **Hecho (ola B)** (`VariableText.row_filter` y `skip_empty`; `features/variables/rows.ts`, `RowsPanel.tsx`): `5-20`, `3, 7, 9-12`, `5-`, `-20`, saltar las filas vacías en una columna. La fila actual sigue siendo una fila real del CSV; con una selección, «siguiente» y el avance tras un trabajo van por la lista, «una copia por fila» toma las siguientes de la lista, «Revisar datos» mira solo las elegidas, y el diálogo de inicio (`StartPieces`) dice cuántas piezas y qué filas salen y cuántas quedan; si el trabajo pide más filas de las que quedan, el envío se bloquea. Nada arranca fuera del diálogo de inicio de siempre. **Pendiente:** **buscar y reemplazar** texto en bloque y una marca de filas «hechas» (hoy el avance por la lista hace ese papel); un filtro por valor de columna (hoy solo «saltar vacías»).
 - Opcional: "hornear" a texto fijo con un clic (hoy se logra convirtiendo a trayectos).
 - La sintaxis es propia y no se traduce desde LightBurn (decisión de sala limpia); no se pide cambiarla.
 
@@ -996,17 +1007,17 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 |---|---|---|---|---|
 | 1. Pestañas | Parcial («Nueva ventana», D19) | Media (rediseño del estado por documento) | Alta (33, 24 votos; 8 486 vistas) | L (S la barra de documentos) |
 | 2. Generadores de piezas | No existe | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
-| 3. Calculadora de costos | No existe (insumos listos) | Alta | Media-alta (30 y 27 votos) | S-M |
-| 4. Cola e historial | **Hecho en lo principal** (historial en archivo con ajustes, cola guiada) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |
+| 3. Calculadora de costos | **Hecho**, con cotización imprimible para el cliente | Alta | Media-alta (30 y 27 votos) | S-M |
+| 4. Cola e historial | **Hecho** (historial en archivo con ajustes, cola guiada, retomar tras un cierre) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |
 | 5. Biblioteca comunitaria | **Hecho en lo técnico (Ola D)**: catálogo publicado, navegador y caché sin conexión; faltan aportes reales (0) y firma | Alta técnicamente; depende de la masa crítica | Media implícita (foros) | M |
 | 6. Scripts en sandbox | **Parcial (S1 hecho):** motor `rquickjs`, API mínima y diálogo con vista previa; faltan parámetros, ayudas y tablet (S2, S3) | Media-alta (`rquickjs` compila y pasa `cargo deny`; usa las operaciones del MCP) | Alta en votos (114, 79, 40), usuarios avanzados | L |
-| 7. Nesting | **Hecho** (`tlaku-nest`, con varias hojas, retazos y veta; medido contra ESICUP) | Alta | Alta, ya cubierta (113 votos; LightBurn lo cobra en Pro) | L solo si se cambia de motor |
+| 7. Nesting | **Hecho** (`tlaku-nest`, con varias hojas, retazos, veta y agrupación por capa; medido contra ESICUP) | Alta | Alta, ya cubierta (113 votos; LightBurn lo cobra en Pro) | L solo si se cambia de motor |
 | 8. Vista previa realista | **Hecho en su versión reducida (Ola D, 2026-10-15): vista «por tonos» aproximada, calibrable; sin texturas** (antes: Parcial, tono por potencia en trazos) | Media-baja si es "realista"; media si es tonal | Baja (4 y 5 votos) | M (tonal), L (texturas) |
 | 10. Historial de versiones | **Hecho (Ola C, 2026-10-15)**; antes: Parcial (deshacer y recuperación; no tras guardar) | Alta | Baja-media (12, 11, 14 votos) | M |
 | 11. Linux ARM64 / Flatpak / Snap | No existe | ARM64 alta; Flatpak media; Snap no conviene | Media (49 votos; 19 097 vistas) | S ARM64, M Flatpak |
 | 12. Respaldo y sincronización | Hecho (respaldo a carpeta + importar con vista previa; versión reducida) | Alta si se reduce a respaldo en carpeta | Baja (5 y 4 votos) | S-M |
 | 13. Texto avanzado | Parcial (curvo, trayecto, ligaduras base) | Alta (OpenType), media (variables) | Media (33 votos) | S-M |
-| 14. Datos variables CSV | Hecho en lo básico; huecos | Alta | **Muy alta** (270 y 142 votos) | M |
+| 14. Datos variables CSV | **Hecho** (varios CSV, imágenes, códigos, filas elegidas, ajustes de capa); quedan buscar y reemplazar en bloque y marcar filas «hechas» | Alta | **Muy alta** (270 y 142 votos) | M |
 
 ## 16. Orden recomendado por olas (después de «pestañas»)
 

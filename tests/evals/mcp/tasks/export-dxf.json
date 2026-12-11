@@ -1,0 +1,23 @@
+{
+  "id": "export-dxf",
+  "split": "tune",
+  "prompt": "Make a 60 mm round disc with a 3 mm hole in the center and export it as disc.dxf.",
+  "fixture": [],
+  "max_turns": 12,
+  "expect": [
+    {
+      "type": "file",
+      "path": "disc.dxf"
+    },
+    {
+      "type": "doc",
+      "path": "disc.dxf",
+      "checks": {
+        "bbox": [
+          60,
+          60
+        ]
+      }
+    }
+  ]
+}

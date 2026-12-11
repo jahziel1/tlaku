@@ -6,6 +6,7 @@
 //! | `document.rs` | `tlaku_open_document`, `tlaku_doc_info`, `tlaku_save_as`, `tlaku_export`, `tlaku_undo` |
 //! | `objects.rs`  | `tlaku_list_objects`, `tlaku_get_object`                                   |
 //! | `edit.rs`     | `tlaku_apply_ops`, `tlaku_set_layer`                                       |
+//! | `arrange.rs`  | `tlaku_arrange` (acomodo con `tlaku-nest`)                                 |
 //! | `parts.rs`    | `tlaku_list_part_generators`, `tlaku_generate_part`                        |
 //! | `render.rs`   | `tlaku_render_view`                                                        |
 //! | `fonts.rs`    | `tlaku_list_fonts`                                                         |
@@ -18,6 +19,7 @@
 //! Ninguna controla una máquina, ejecuta código ni lee o escribe fuera de las carpetas
 //! permitidas; una prueba (`tests/contract.rs`) lo vigila.
 
+mod arrange;
 mod compare;
 mod document;
 mod edit;
@@ -137,10 +139,33 @@ pub(crate) fn select(
             }
         }
         if !found {
-            crate::fail!(
-                "No object or group with id '{r}'. Use tlaku_list_objects to see the ids."
-            );
+            crate::fail!("{}", unknown_object_msg(r));
         }
     }
     Ok(out)
+}
+
+/// Mensaje de «id desconocido». Si el id trae comillas (el agente metió JSON dentro del texto),
+/// lo dice: es el error más difícil de ver a simple vista.
+pub(crate) fn unknown_object_msg(r: &str) -> String {
+    let quoted = r.contains('"') || r.contains('\'');
+    format!(
+        "No object or group with id '{r}'. Use tlaku_list_objects to see the ids.{}",
+        if quoted {
+            " The id has quotes in it: pass the plain id text (box_1-front, not \"box_1-front\")."
+        } else {
+            ""
+        }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unknown_object_msg;
+
+    #[test]
+    fn id_desconocido_avisa_de_las_comillas() {
+        assert!(!unknown_object_msg("caja").contains("quotes"));
+        assert!(unknown_object_msg("\"caja\"").contains("quotes"));
+    }
 }

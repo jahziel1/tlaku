@@ -27,7 +27,25 @@ If a job **fails or is cancelled**, the queue **stops** and does not offer the n
 - **Pause the queue**: while waiting for confirmation it stops asking until you **Resume**; with a job running, it pauses **when that job ends**. Pausing the queue does not pause the machine (that is the job's **Pause**).
 - See the **overall progress** (jobs finished, bar and percentage) and the **estimated time left** (from each tab's preview, or how long that file took last time; if data is missing it says so).
 - If a tab without a file is closed, its job can no longer be opened: the queue stops when it reaches it and tells you.
-- The queue remembers **which files, how many copies and which reminders** it has between sessions, but it **always starts stopped with no copies done**: nothing is sent until you start it and confirm each step. Unsaved tabs are not remembered.
+- The queue remembers **which files, how many copies and which reminders** it has between sessions. A queue that was only set up **starts stopped with no copies done**: nothing is sent until you start it and confirm each step. Unsaved tabs are not remembered. If the queue was **left half done** when you closed, see "Resuming a half-done queue".
+
+### Resuming a half-done queue
+
+If you close Tlaku with the queue half done (some copy already finished, or a job on the machine), opening it again shows **A queue was left half done**: how many jobs you had completed, which one you were on and its copy. You choose:
+
+- **Resume where it left off:** the queue comes back with its progress and stops at the step it was on, **asking for the usual confirmation** (material, clear area and the checklist) and then the start dialog. **Resuming sends nothing.**
+- **Later** (or `Esc`): the queue comes back **paused** with its progress; resume it whenever you like from **Machine > Job queue...** with **Resume**.
+- **Start over:** the list with no copies done and stopped, like a freshly built queue.
+- **Discard the queue:** empties it.
+
+Before offering it, Tlaku checks the queue's files:
+
+- If one **no longer exists** (or cannot be opened), it says so and, on resume, that job is **skipped** so the queue does not get stuck.
+- If one **changed** since the queue last moved on (you edited it or another program replaced it), it says so: check that the design is the one you want before continuing. The comparison uses the file's content; saving it yourself after the last step also counts as a change.
+- If a **job was on the machine** when you closed, that copy **does not count as done** and is asked for again: check the part and the material before repeating it.
+- Jobs from **unsaved tabs** cannot be remembered; the notice says how many there were.
+
+**Limits:** the progress is remembered only on the computer where you closed it (it does not travel in backups or bundles), and the resumed queue goes back to the start of that step in the list, not to the middle of a job: what was already on the machine is not continued on its own (that is what **Resume an interrupted job** is for, if your machine supports it).
 
 The **live view** shows in one line which step the queue is on ("Queue: job 2 of 5 · "lid.tlaku", copy 1 of 3").
 

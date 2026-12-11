@@ -1,0 +1,32 @@
+{
+  "id": "plate-center",
+  "split": "holdout",
+  "prompt": "I need an 80 x 50 mm plate with one 20 mm round hole exactly in the center. Save as ring-plate.tlaku.",
+  "fixture": [],
+  "max_turns": 12,
+  "expect": [
+    {
+      "type": "file",
+      "path": "ring-plate.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "ring-plate.tlaku",
+      "checks": {
+        "bbox": [
+          80,
+          50
+        ],
+        "holes": {
+          "outer": [
+            80,
+            50
+          ],
+          "outer_area": 4000,
+          "d": 20,
+          "count": 1
+        }
+      }
+    }
+  ]
+}

@@ -82,9 +82,20 @@ Pide al menos dos formas cerradas. Usa el contorno cerrado más grande de cada o
 | **Rotaciones** | **Ninguna**, **0 / 90 / 180 / 270°** (de fábrica), **Cada cierto ángulo** (**Paso de giro**, 15° de fábrica) o **Libre**. Más rotaciones aprovechan más y tardan más. |
 | **Permitir espejo** | Las piezas se pueden voltear. Apágalo si la pieza tiene lado bueno. |
 | **Usar huecos de otras piezas** | Piezas pequeñas pueden caer dentro de los agujeros de las grandes. |
+| **Agrupar por capa** | Apagado de fábrica. Acomoda **una capa a la vez** (ver abajo): las piezas de la misma capa quedan juntas. |
 | **Criterio** | **Gravedad** (compacta hacia una esquina) o **Abajo a la izquierda**. |
 | **Tope de tiempo** | De 1 a 600 s (20 de fábrica). Es lo máximo que se dedica a buscar un acomodo mejor. Si el resultado deja de mejorar antes, termina antes. |
 | **Semilla** | Otro número, otra variante del acomodo; útil para probar si sale mejor. |
+
+### Agrupar por capa
+
+Con **Agrupar por capa** las piezas se acomodan por capas, en el orden de la **lista de capas** (la de arriba primero). La primera capa se acomoda como si estuviera sola en la hoja; la siguiente llena lo que dejó libre (con la separación y el margen de siempre), y así hasta la última. El resultado es un bloque por capa, que se corta en un solo lugar y en orden, en lugar de piezas de varias capas revueltas. Debajo de la opción, la ventana dice el orden: «Rojo → Azul».
+
+- **Qué capa tiene una pieza:** la de su contorno exterior (el objeto más grande del grupo). Una pieza con su grabado en otra capa cuenta por su contorno.
+- **Precio:** mezclar todo aprovecha un poco más el material, porque la búsqueda ya no puede intercalar piezas de capas distintas. Una capa que no cabe en lo que queda libre **no se mezcla a la fuerza**: sale en **No cupieron** (usa **Seguir en hojas nuevas** si hace falta). Los huecos de las piezas de una capa no los aprovechan las capas siguientes, aunque **Usar huecos de otras piezas** esté encendido.
+- **Varias hojas y retazos:** cada hoja se acomoda por capas.
+- **Orden de corte:** el acomodo solo decide *dónde* queda cada pieza. El orden en que el láser ejecuta las capas lo sigue decidiendo la lista de capas y el modo **Automático** o **Del archivo** (ver [Capas y ajustes](05-capas-y-ajustes.md)); con **Automático** el grabado puede ir antes que el corte aunque estén en otro orden en la lista. Lo que sí garantiza esta opción es que cada capa queda junta, así que su recorrido es corto.
+- Si todas las piezas son de la misma capa, la opción no cambia nada y la ventana lo avisa.
 
 ### Varias hojas
 

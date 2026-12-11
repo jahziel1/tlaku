@@ -4,6 +4,7 @@ import { useJobPlacement } from '@/features/machine/hooks';
 import { fetchLinkWarning } from '@/features/machine/useLinkWarning';
 import { useMaterials } from '@/features/materials/state';
 import { useReview } from '@/features/review/useReview';
+import { hasLayerVars } from '@/features/variables/layerVars';
 import { selectActiveDevice, usePref, useStore } from '@/store';
 import { selectJobOptions } from '@/store/selectors';
 import { fullReason, makeSnapshot, type FullReason, type StartChecks } from './model';
@@ -54,7 +55,7 @@ export function useProductionStart(fromUser: boolean): { mode: StartMode; reason
     [connection, device.id, doc, jobOptions, cutSelectionOnly, selectedIds, library.presets, factory.presets],
   );
   const baseline = verifiedBaseline();
-  const base = { enabled, fromUser, deviceKind: device.kind, connected: connection.connected, baseline, now, positionDoubtful, repeating };
+  const base = { enabled, fromUser, deviceKind: device.kind, connected: connection.connected, baseline, now, positionDoubtful, repeating, variableLayers: hasLayerVars(doc) };
 
   // Lo barato primero: si ya hay una causa, no se pide nada al motor. `pending` = solo faltan las comprobaciones.
   const cheap = fullReason({ ...base, checks: null });

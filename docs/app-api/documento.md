@@ -76,7 +76,11 @@ interface VariableText {          // Document.variable_text (opcional)
   csv_row: number;                // fila actual de la fuente principal (0 = la primera de datos)
   advance_after_job: boolean;
   sources: DataSource[];          // fuentes con nombre; la primera es la principal. Vacía = documento antiguo
+  row_filter: string;             // filas que salen: "5-20", "3, 7, 9-12", "5-", "-20" (desde 1); "" = todas
+  skip_empty: string;             // columna (nombre o número) cuyas filas vacías se saltan; "" = ninguna
+  layer_vars: LayerVariable[];    // potencia y velocidad de capa desde el CSV, una entrada por color
 }
+interface LayerVariable { color: string; power: string; speed: string }   // plantillas; "" = el valor fijo de la capa
 interface DataSource { name: string; path: string; on_short: "repeat" | "block" }
 // name: letras, números, _ y -; único sin distinguir mayúsculas. path: absoluta en memoria; en el
 // archivo es relativa a la carpeta del .tlaku si el CSV queda ahí o hasta 3 niveles arriba.
@@ -90,6 +94,10 @@ interface VariableCode { kind: string; data: string; ecc: string; size_mm: numbe
 - `Document::from_json` normaliza `variable_text` (`VariableText::normalize`): sin `sources` y con
   `csv_path` crea la fuente principal con el nombre del archivo; limpia y desduplica nombres; y deja
   `csv_path` igual a la ruta de la principal. Es idempotente.
+- `row_filter`/`skip_empty` eligen qué filas del CSV principal salen; `csv_row` sigue siendo una fila real y,
+  con una selección, `{csv:X@N}` toma la fila N lugares después en la lista. `layer_vars` se resuelve al
+  enviar, previsualizar o exportar: una celda vacía, que no es un número o fuera de los límites de los campos
+  de la capa (potencia 0-100 %, velocidad 1-60 000 mm/min) bloquea el envío.
 - `source` de una imagen variable y `data` de un código son plantillas (`{csv:Logo}`,
   `{csv.productos:Sku}`) que la interfaz resuelve antes de calcular el trabajo (`resolveDocForOutput`):
   la imagen pasa a apuntar al archivo de su fila (ajustado a su caja) y el código se regenera con

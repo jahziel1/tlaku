@@ -97,9 +97,22 @@ En el pie del diálogo:
 - **Copiar desglose**: texto listo para pegar en un mensaje, una cotización o una nota, con el trabajo, el costo por línea, el precio y el lote.
 - **Copiar CSV** y **Guardar CSV…**: las mismas filas como `Sección,Concepto,Valor,Unidad`, en el idioma de la interfaz. Los números llevan **punto decimal y sin separador de miles** para que cualquier hoja de cálculo los lea; el archivo lleva la marca UTF-8 para que Excel muestre bien los acentos. Si tu hoja de cálculo espera punto y coma (algunas configuraciones regionales), usa **Datos > Texto en columnas** y elige la coma.
 
+## Cotización para el cliente
+
+El botón **Cotización…** (abajo en el diálogo) arma una hoja para dar o mandar al cliente: pasarla a papel o a PDF toma un paso.
+
+- **Qué lleva:** el nombre y el contacto de tu taller (opcionales), la fecha, la validez, una miniatura del diseño, la pieza, la cantidad, el precio unitario, el total y tus notas. La cantidad y el precio por pieza salen de la calculadora: si quieres otros, cámbialos allá y vuelve.
+- **Qué NO lleva:** tus costos ni tu margen. La hoja solo muestra el precio. Si quieres enseñar el desglose (por ejemplo a un cliente que lo pidió), marca **Incluir el desglose de costos y ganancia**: entonces sale, por pieza, el costo de cada línea, el costo total y la ganancia. Un aviso te recuerda que el cliente lo verá.
+- **Pieza:** se propone el nombre del archivo; escribe el que prefieras. **Validez** son los días, desde hoy, en que mantienes el precio (0 quita la fecha).
+- **Datos del taller:** se guardan en las preferencias de esta computadora al salir del campo, y se usan en la siguiente cotización. No se envían a ningún lado.
+- **Imprimir o guardar en PDF…:** abre el diálogo de impresión del sistema, el mismo que usa el tablero de calibración de la cámara. Elige tu impresora o, para un archivo, «Guardar como PDF». La vista previa de la derecha es lo que saldrá en la página.
+- Si la calculadora no tiene un precio posible (por ejemplo, comisión e impuestos suman 100 % o más), no hay nada que cotizar y el botón queda desactivado.
+
+La cotización es una ayuda para presentar tu precio, no un documento fiscal.
+
 ## Qué se recuerda
 
-En `localStorage` de esta computadora (clave `tlaku.costs`), sin salir de ella: los valores de cada máquina, los perfiles de material, la moneda, las tarifas, el margen, la comisión, los impuestos, el redondeo, la cantidad y la fuente de tiempo. **No** viajan en el proyecto ni en los paquetes de preferencias.
+En `localStorage` de esta computadora (clave `tlaku.costs`), sin salir de ella: los valores de cada máquina, los perfiles de material, la moneda, las tarifas, el margen, la comisión, los impuestos, el redondeo, la cantidad y la fuente de tiempo. **No** viajan en el proyecto ni en los paquetes de preferencias. Los datos del taller de la cotización sí son una preferencia (`quoteShop`, en `preferences.json`): viajan en un paquete `.tlakuprefs` y en el respaldo de ajustes, así que revisa lo que compartes.
 
 ## Lo que no hace
 

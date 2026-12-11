@@ -91,6 +91,31 @@ In **Tools > Insert code…** the **Content** can contain variables: `https://sh
 - **Check data.** The **Check all rows** button goes through the CSV with what the design uses and **lists the rows with missing data**: empty cells, images that do not exist or have an empty path, codes without content and rows past the end of a source set to "block". A click on a row makes it the current row so you can see it. A column or source that does not exist is reported only once.
 - **When sending.** The rows of that job are always checked: missing image files and codes that cannot be generated block sending; empty cells in a text do not block it but you are warned with the row.
 
+## Rows to engrave
+
+In the **Variable text** dialog, the **Rows to engrave** group chooses which rows of the main CSV go out:
+
+- **Rows:** a range or a list, counting from 1. `5-20` (row 5 to 20), `3, 7, 9-12` (these rows), `5-` (row 5 to the end) or `-20` (up to row 20). Empty = all.
+- **Skip rows that are empty in column:** leaves out the rows where that column has nothing (handy for a CSV with gaps).
+
+The dialog table dims the rows that will not go out. **Previous row** and **Next row** walk only the chosen rows, **Start at the first chosen row** moves the current row to the start of the range, and after a job ends well the row moves along the list; when it runs out, the dialog tells you the range is finished. "One copy per row" suggests one copy for each chosen row that is left, and each copy takes the next row of the list (not the next row of the CSV).
+
+A range that cannot be read, a row that does not exist in the CSV or a column that is not there **block sending** and say why: nothing is silently cut. If the job asks for more rows than are left in the range, sending is blocked too.
+
+**How many pieces go out.** The start dialog (the usual one, with its checklist) has a **Variable data** section that says how many pieces that job engraves, from which CSV rows, and how many chosen rows are still left. Choosing rows never sends anything: starting still goes through the start dialog and its checklist, and with production mode on, a project with layer settings from the CSV always shows the full list.
+
+**"Only the ones not done yet".** Tlaku does not mark rows as done; moving along the list (the current row advances after each job) plays that role as long as you do not change the row by hand. To repeat only some, write them in **Rows**.
+
+## Layer settings from the CSV
+
+The **Layer settings from the CSV** group lets a layer **power** or **speed** come from a column: in the layer field write a template such as `{csv:Power}` (or use **Insert a column**) and you will see the current row value below. If the field is empty, the layer keeps its usual fixed value.
+
+- Power goes from 0 to 100 % and speed is in mm/min (1 to 60,000), the same limits as the layer fields. A decimal comma works (`35,5`).
+- An **empty** cell, a value that is **not a number** or **out of range** (and a power below the layer minimum) **blocks sending** and names the row, the layer and the value. It is never clamped or fixed silently.
+- A job carries **one value per layer**. If the job joins several rows (for example with "One copy per row") and the value changes between them, sending is blocked: engrave one row at a time or make that data equal. A different power for each copy of the same job is not available.
+- **Check all rows** also checks these values.
+- The values apply when sending, in the preview and when exporting; the project keeps the templates and the layer keeps its fixed value.
+
 ## In the project
 
 Sources are saved in the `.tlaku` with a **path relative** to the project's folder when the CSV is in that folder or near it (up to three levels up), so you can move the whole folder; if it is far away the absolute path is saved. When the project is opened the paths become absolute again. A project from an earlier version, with a single CSV, opens with that file as the main source. Image paths in cells are resolved against the CSV's folder, so they travel with it.
@@ -112,8 +137,8 @@ Sources are saved in the `.tlaku` with a **path relative** to the project's fold
 - Variables work in **texts**, in **images** (the file path) and in **QR and barcodes** (the content). Not in shape fills or in vectors.
 - On the canvas, a variable image or code shows those of **the current row** (like the text), as long as the CSV is loaded and the file exists; otherwise you see the sample. This is only what you see: the project keeps the sample, and selecting or editing the object works on it. **Show the template on the canvas** shows the sample again. The job preview and what is sent use the same row data. Check the row in the preview before engraving.
 - Secondary sources are read with the same row number as the main one; there is no row of their own per source and no key-based join (as in a database).
-- There is no row selection (range, filter) or bulk find and replace; nor QR codes with their own numbering (use `{serial}` in the content for that).
-- There is no variable mode for layer settings (speed, power) and no "baking" the text into fixed values; to fix a text, convert it to paths.
+- There is no bulk find and replace of text, no marking rows as "done" by hand, and no QR codes with their own numbering (use `{serial}` in the content for that).
+- There is no different power or speed for each copy of the same job (a layer carries one value per job), and no "baking" the text into fixed values; to fix a text, convert it to paths.
 - Tlaku's syntax is its own: LightBurn files with variable text are not translated automatically.
 - Variable text advancing in real jobs has not been tested on a real machine yet; it was tested with the emulator and the virtual machine.
 

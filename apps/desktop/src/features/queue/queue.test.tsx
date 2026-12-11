@@ -30,7 +30,7 @@ import {
 import { QueueBody } from './QueueDialog';
 import { QueueStepDialog, stepChecks } from './QueueStepDialog';
 import { CHECKLIST_ALL, CHECKLIST_ITEMS } from '@/features/machine/checklist';
-import { currentItem } from './queueModel';
+import { currentItem, resumedQueue } from './queueModel';
 import { loadQueue, saveQueue } from './queuePersist';
 import { resetQueue, useQueue } from './queueStore';
 
@@ -447,6 +447,33 @@ describe('dependencias de la interfaz', () => {
     expect(stepChecks(0).map((c) => c.id)).toEqual(['queue-material', 'queue-area']);
   });
 
+  it('una cola retomada tras un cierre sigue pidiendo el paso y el diálogo de inicio: no envía nada sola', async () => {
+    const startJob = vi.spyOn(api, 'startJob');
+    const a = openDoc('a');
+    const b = openDoc('b');
+    addTab(a);
+    addTab(b);
+    // Como si la app se hubiera cerrado con la primera copia de A hecha: vuelve pausada en el paso donde iba.
+    const items = q().items.map((i, n) => (n === 0 ? { ...i, copies: 2, done: 1 } : i));
+    useQueue.getState().update(() => resumedQueue(items, items[0]!.id));
+    expect(q().run).toBe('paused');
+    resumeQueue();
+    expect(q().run).toBe('awaiting');
+    expect(useQueue.getState().stepOpen).toBe(true);
+    await settle();
+    expect(startJob).not.toHaveBeenCalled();
+    expect(q().run).toBe('awaiting');
+    // Confirmar el paso solo abre el diálogo de inicio de siempre; el trabajo sale cuando se confirma ahí.
+    expect(await confirmStep()).toBe(true);
+    expect(s().dialog?.kind).toBe('start');
+    expect(startJob).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(s().previewStatus).toBe('ready'));
+    await s().confirmStart();
+    await vi.waitFor(() => expect(startJob).toHaveBeenCalledTimes(1));
+    expect(q().run).toBe('running');
+    expect(currentItem(q())!.tabId).toBe(a);
+  });
+
   it('la definición se recuerda (solo archivos) y se restaura detenida y sin copias hechas', () => {
     const memory = new Map<string, string>();
     vi.stubGlobal('localStorage', {
@@ -460,9 +487,9 @@ describe('dependencias de la interfaz', () => {
       addFile('/p/uno.tlaku');
       addFile('/p/dos.tlaku');
       setItemCopies(q().items.find((i) => i.path === '/p/dos.tlaku')!.id, 4);
-      saveQueue(q().items);
+      saveQueue(q());
       const loaded = loadQueue();
-      expect(loaded.map((i) => [i.path, i.copies])).toEqual([['/p/uno.tlaku', 1], ['/p/dos.tlaku', 4]]);
+      expect(loaded!.items.map((i) => [i.path, i.copies])).toEqual([['/p/uno.tlaku', 1], ['/p/dos.tlaku', 4]]);
       resetQueue();
       const stop = startQueuePersistence();
       expect(q().run).toBe('idle');
@@ -470,7 +497,7 @@ describe('dependencias de la interfaz', () => {
       expect(q().items.every((i) => i.done === 0 && i.status === 'pending')).toBe(true);
       stop();
       memory.set('tlaku.queue', '{no es json');
-      expect(loadQueue()).toEqual([]);
+      expect(loadQueue()).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

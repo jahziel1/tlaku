@@ -97,4 +97,19 @@ export const queue: { [K in keyof typeof Source]?: string } = {
   'queue.step.continue': 'Continue to the start dialog…',
   'queue.step.afterContinue': 'Continuing sends nothing: it opens the regular start dialog, with its pre-flight review and checklist. The job goes out when you confirm there.',
   'queue.step.remote': 'You can also confirm from the phone: tick the checklist there (including the material box) and frame on this computer first.',
+
+  // ---- resuming a half-done queue when the app opens --------------------------------------------
+  'queue.resume.title': 'A queue was left half done',
+  'queue.resume.subtitle': 'You were at {done} of {total} jobs when Tlaku was closed.',
+  'queue.resume.next': 'It was on "{name}" (copy {copy} of {copies}).',
+  'queue.resume.interrupted': 'A job was on the machine when Tlaku was closed. That copy does not count as done and will be asked for again: check the part and the material before repeating it.',
+  'queue.resume.missing': 'These files no longer exist or cannot be opened, so they will be skipped: {names}.',
+  'queue.resume.changed': 'These files changed since the queue last moved on: {names}. Check that the design is the one you want.',
+  'queue.resume.more': 'and {n} more',
+  'queue.resume.dropped': '{n} job(s) from unsaved tabs could not be remembered.',
+  'queue.resume.safety': 'Resuming sends nothing: the queue asks again to confirm the material and the area, and the job goes out only when you confirm it in the regular start dialog.',
+  'queue.resume.resume': 'Resume where it left off',
+  'queue.resume.later': 'Later',
+  'queue.resume.restart': 'Start over',
+  'queue.resume.discard': 'Discard the queue',
 };

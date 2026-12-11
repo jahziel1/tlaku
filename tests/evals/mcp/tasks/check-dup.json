@@ -1,0 +1,15 @@
+{
+  "id": "check-dup",
+  "split": "tune",
+  "prompt": "Is dup.svg ready to cut or are there problems?",
+  "fixture": [
+    "dup.svg"
+  ],
+  "max_turns": 8,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "twice|duplicate|overlap|shared|coincid|same line|identical|doble|dos veces|duplicad|sobrepuest|compart"
+    }
+  ]
+}

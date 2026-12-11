@@ -1,4 +1,4 @@
-import { getApiKind } from '@/api';
+import { getApi, getApiKind } from '@/api';
 import { useJobLog } from '@/features/help/jobLog';
 import { openProject } from '@/features/history/files';
 import { pickPath } from '@/features/history/dialogs';
@@ -27,7 +27,8 @@ import {
   type QueueItem,
   type QueueState,
 } from './queueModel';
-import { loadQueue, saveQueue } from './queuePersist';
+import { isResumable, loadQueue, restoreItems, saveQueue } from './queuePersist';
+import { applyChoice, fingerprint, prepareOffer, queuePrints, type ResumeChoice } from './queueResume';
 import { useQueue } from './queueStore';
 
 /**
@@ -259,20 +260,80 @@ export function startQueueWatcher(): () => void {
   });
 }
 
-// ---- recordar la definición ------------------------------------------------------------------------
+// ---- recordar la cola y retomarla ------------------------------------------------------------------
 
-/**
- * Al abrir la app recupera la definición de la cola de la sesión anterior (solo archivos, copias y avisos; sin
- * copias hechas y detenida) y la va guardando cada vez que cambia la lista. Devuelve cómo dejar de guardar.
- */
-export function startQueuePersistence(): () => void {
-  if (queue().q.items.length === 0) {
-    for (const saved of loadQueue()) {
-      const tabId = saved.path ? findTabByPath(app(), saved.path) : null;
-      apply((q) => addItem(q, { ...saved, tabId }));
+/** Cuánto se espera tras un cambio de la cola para releer sus archivos y actualizar las huellas. */
+const PRINT_DEBOUNCE_MS = 600;
+
+/** Relee los archivos de la cola y, si alguno cambió desde la última huella, vuelve a guardar. */
+async function refreshPrints(): Promise<void> {
+  let changed = false;
+  for (const item of queue().q.items) {
+    if (!item.path) continue;
+    try {
+      const fp = fingerprint(await getApi().loadProject({ path: item.path }));
+      if (queuePrints.get(item.path) !== fp) {
+        queuePrints.set(item.path, fp);
+        changed = true;
+      }
+    } catch {
+      /* un archivo que no se abre conserva su última huella: así, al retomar, se avisa que cambió o ya no está */
     }
   }
-  return useQueue.subscribe((s, prev) => {
-    if (s.q.items !== prev.q.items) saveQueue(s.q.items);
+  if (changed && !queue().offer) saveQueue(queue().q, queuePrints);
+}
+
+/**
+ * Al abrir la app recupera la cola de la sesión anterior y la va guardando cada vez que cambia.
+ *
+ * - Si solo era una lista (o estaba recién empezada, sin copias hechas), vuelve como siempre: detenida y con 0 copias.
+ * - Si quedó A MEDIAS (alguna copia hecha o un trabajo en la máquina al cerrar), NO se restaura sola: se revisan sus
+ *   archivos y se deja una oferta (`offer`) que `QueueResumeDialog` le muestra a la persona. Retomar nunca envía nada
+ *   (ver `queueResume.ts`).
+ *
+ * Devuelve cómo dejar de guardar.
+ */
+export function startQueuePersistence(): () => void {
+  let disposed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  if (queue().q.items.length === 0) {
+    const saved = loadQueue();
+    if (saved && isResumable(saved)) {
+      void prepareOffer()
+        .then((offer) => {
+          // Si mientras se revisaban los archivos la cola ya se tocó, no se pisa lo que la persona hizo.
+          if (!disposed && offer && queue().q.items.length === 0) useQueue.setState({ offer });
+        })
+        .catch(() => undefined);
+    } else if (saved) {
+      for (const item of restoreItems(saved, false)) {
+        const tabId = item.path ? findTabByPath(app(), item.path) : null;
+        apply((q) => addItem(q, { ...item, tabId }));
+      }
+      for (const i of saved.items) if (i.fp) queuePrints.set(i.path, i.fp);
+    }
+  }
+  const unsubscribe = useQueue.subscribe((s, prev) => {
+    // Con una oferta pendiente se conserva lo guardado: nada lo pisa hasta que la persona decida.
+    if (s.offer || s.q === prev.q) return;
+    saveQueue(s.q, queuePrints);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => void refreshPrints(), PRINT_DEBOUNCE_MS);
   });
+  return () => {
+    disposed = true;
+    if (timer) clearTimeout(timer);
+    unsubscribe();
+  };
+}
+
+/**
+ * La persona decidió qué hacer con la cola a medias. Retomar la deja en el paso donde iba y pide su confirmación
+ * (el paso de siempre); NO inicia nada.
+ */
+export function resolveResume(choice: ResumeChoice): void {
+  const offer = queue().offer;
+  if (!offer) return;
+  applyChoice(offer, choice);
+  if (choice === 'resume') resumeQueue();
 }

@@ -1,0 +1,28 @@
+{
+  "id": "arrange-copies",
+  "split": "holdout",
+  "prompt": "I need 12 identical 30 x 20 mm rectangles to cut from a 120 x 100 mm sheet, 3 mm between them. Set it up and save it as sheet.tlaku.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "sheet.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "sheet.tlaku",
+      "checks": {
+        "arranged": {
+          "sheet": [
+            120,
+            100
+          ],
+          "min_gap": 2.9,
+          "count_min": 12,
+          "count_max": 12
+        }
+      }
+    }
+  ]
+}

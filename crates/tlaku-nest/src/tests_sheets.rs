@@ -11,6 +11,7 @@ fn pieces_of(list: Vec<(Vec<Polyline>, u32, PieceRotation)>) -> Vec<NestPiece> {
             region,
             copies,
             rotation,
+            group: 0,
         })
         .collect()
 }

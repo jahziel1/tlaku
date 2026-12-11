@@ -1,0 +1,29 @@
+{
+  "id": "nametag",
+  "split": "tune",
+  "prompt": "Make a name tag, 80 x 40 mm with rounded corners, and engrave the word MARIA centered on it. Save it as tag.tlaku.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "tag.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "tag.tlaku",
+      "checks": {
+        "bbox": [
+          80,
+          40
+        ],
+        "text": {
+          "value": "MARIA",
+          "inside_largest": true,
+          "other_layer": true
+        },
+        "check_ok": true
+      }
+    }
+  ]
+}

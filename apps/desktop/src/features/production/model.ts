@@ -96,6 +96,7 @@ export type FullReason =
   | 'material'
   | 'positionLost'
   | 'repeat'
+  | 'variableLayers'
   | 'preview'
   | 'warnings'
   | 'review'
@@ -131,6 +132,8 @@ export interface SkipInput {
   now: StartSnapshot;
   /** Posición de la máquina dudosa (reinicio de la placa, alarma en pleno trabajo). */
   positionDoubtful: boolean;
+  /** Alguna capa toma su potencia o velocidad del CSV (cambia de una fila a otra): se ve siempre la lista completa. */
+  variableLayers?: boolean;
   /** «Repetir con el alimentador» tiene su propio lanzamiento. */
   repeating: boolean;
   checks: StartChecks | null;
@@ -151,6 +154,7 @@ export function fullReason(i: SkipInput): FullReason | null {
   if (b.material !== i.now.material) return 'material';
   if (i.positionDoubtful) return 'positionLost';
   if (i.repeating) return 'repeat';
+  if (i.variableLayers) return 'variableLayers';
   const c = i.checks;
   if (!c) return 'pending';
   if (c.failed) return 'review';

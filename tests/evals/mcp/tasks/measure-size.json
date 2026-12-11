@@ -1,0 +1,19 @@
+{
+  "id": "measure-size",
+  "split": "tune",
+  "prompt": "How wide and how tall is part.svg, in millimeters?",
+  "fixture": [
+    "part.svg"
+  ],
+  "max_turns": 8,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "87[.,]5"
+    },
+    {
+      "type": "answer",
+      "regex": "\\b42(\\.0+)?\\b"
+    }
+  ]
+}

@@ -16,6 +16,9 @@
 //!   sin giro). [`nest_sheets`] reparte las piezas en varias hojas (primero una lista de retazos
 //!   y luego hojas nuevas) y [`leftover`] calcula el sobrante de una hoja para guardarlo como
 //!   retazo.
+//! - Las piezas pueden llevar un **grupo de corte** ([`NestPiece::group`]): la hoja se acomoda un
+//!   grupo a la vez y cada uno llena lo que dejó libre el anterior, de modo que las piezas de una
+//!   misma capa quedan juntas y los grupos siguen el orden de los números.
 //!
 //! # Referencias (solo ideas; no se copió código)
 //! Bennell y Oliveira, "The geometry of nesting problems: a tutorial" (2008); SVGnest (MIT) y
@@ -29,6 +32,7 @@
 mod convex;
 mod engine;
 mod geom;
+mod grouped;
 mod leftover;
 mod ops;
 mod prep;
@@ -61,6 +65,12 @@ pub struct NestPiece {
     pub copies: u32,
     /// Giros permitidos a esta pieza (la veta o «sin giro»).
     pub rotation: PieceRotation,
+    /// Grupo de corte (por ejemplo, la capa de la pieza). Si hay piezas de más de un grupo, cada
+    /// hoja se acomoda **un grupo a la vez, de menor a mayor**: el primero se acomoda como si
+    /// estuviera solo y los siguientes llenan lo que queda libre (separación y margen incluidos),
+    /// así que cada grupo forma un bloque y los bloques siguen el orden de los números. Con un
+    /// solo grupo no cambia nada.
+    pub group: u32,
 }
 
 /// Giros permitidos a una pieza concreta. Sirve para la veta de la madera (solo 0° y 180°) y
@@ -240,8 +250,9 @@ pub fn nest(
     check_options(o)?;
     let prepared = solve::prepare(&input.pieces, o)?;
     let genes = solve::all_genes(&input.pieces);
-    solve::solve_sheet(
+    grouped::solve_grouped(
         &prepared,
+        &input.pieces,
         &genes,
         &input.container,
         o,
@@ -265,5 +276,7 @@ pub(crate) fn check_options(o: &NestOptions) -> Result<(), NestError> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_groups;
 #[cfg(test)]
 mod tests_sheets;

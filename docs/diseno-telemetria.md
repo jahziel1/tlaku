@@ -1,6 +1,7 @@
 # Diseño: telemetría de uso y errores
 
-Estado: **propuesta** (diciembre de 2026). Nada de esto está implementado.
+Estado: **propuesta** (diciembre de 2026). **T-1 (el servidor) está hecho y probado, pero sin desplegar**
+(`telemetry/`, ver su `README.md`). La app (T-2 a T-5) no está implementada.
 
 Objetivo: saber **qué se usa, cómo, con qué máquinas y qué falla**, para decidir qué mejorar, sin
 recoger nada del trabajo ni de la persona. Servidor propio en Cloudflare (subdominio del proyecto),
@@ -15,7 +16,8 @@ dentro del plan gratis, sin SDKs de terceros (código propio, licencia MIT).
 | Identificador | **Sin identificador fijo por instalación.** Un id de sesión al azar por arranque y un id **diario** al azar que se tira a medianoche. Cuenta instalaciones activas por día sin seguir a nadie de un día a otro |
 | Contenido | Lista cerrada de campos (sección 2). Nunca diseños, nombres de archivo, rutas, textos, IPs, puertos, números de serie ni nombres de perfil escritos por el usuario |
 | Quién envía | El proceso Rust de la app con `reqwest` (ya es dependencia), en segundo plano, en lotes. La interfaz solo anota eventos con un comando Tauri. No se toca la CSP |
-| Servidor | Un Worker en `telemetria.<dominio>` (pendiente: el subdominio exacto). **Analytics Engine** para conteos de uso y **D1** para errores agrupados. Sin guardar IPs |
+| Servidor | Un Worker `telemetria` en `https://tlaku-telemetria.xolotlworks.com` (no hay dominio propio). **Analytics Engine** para conteos de uso y **D1** para errores agrupados. Sin guardar IPs |
+| Dirección | La app **no la fija al compilar**: la lee de `site/telemetria.json` (publicado en GitHub Pages), así se puede mover el servidor sin sacar una versión (sección 4) |
 | Máquina | La telemetría nunca bloquea ni retrasa nada: si el envío falla, se descarta. No corre en el hilo de la máquina ni durante el envío de un trabajo |
 | Tablet y MCP | No mandan nada (la tablet usa el transporte remoto y no tiene el comando; el servidor MCP no lleva telemetría) |
 
@@ -74,7 +76,8 @@ dentro del plan gratis, sin SDKs de terceros (código propio, licencia MIT).
 | `job.min` / `job.layers` | intervalos: `<1`, `1-5`, `5-15`, `15-60`, `>60`; `1`, `2-3`, `4-8`, `>8` | Intervalos, no valores exactos |
 | `error.code` | código estable (sección 2.3) | |
 | `error.where` | id de comando o módulo | |
-| `crash.src` / `at` | `rust`/`ui`; módulo y línea **de nuestro código** | Sin el mensaje (puede llevar rutas o textos) |
+| `crash.src` / `at` | `rust`/`ui`; módulo y línea **de nuestro código** | Sin el mensaje (puede llevar rutas o textos). Formato `tlaku_raster::scan:196` o `Panel.tsx:12`: el servidor rechaza cualquier `/` o `\`, así que la app debe mandar el nombre del módulo o del archivo, nunca la ruta |
+| `error.code` / `where`, `machine.err` | `[a-z0-9_]{1,48}`; `where` con puntos (`machine.start`) | El servidor no tiene la lista de ids de comandos: cualquier id con esa forma pasa. Normalizar a `other` los ids desconocidos es cosa de la app |
 
 ### 2.3 Errores sin datos personales
 
@@ -99,7 +102,13 @@ El servidor no guarda la IP de quien manda.
 
 - Los eventos se acumulan en memoria y se **agregan** (un `feature` por id con su conteo).
 - Se manda un lote al cerrar la app, cada 4 horas de uso y al arrancar (lo que quedó pendiente).
-  Es un solo `POST https://telemetria.<dominio>/v1/batch` con JSON, de 64 KiB como máximo y 200 eventos.
+  Es un solo `POST https://tlaku-telemetria.xolotlworks.com/v1/batch` (la dirección sale de `site/telemetria.json`,
+  sección 4) con JSON, de 64 KiB como máximo y 200 eventos.
+- **User-Agent obligatorio en la práctica:** el servidor vive en el dominio propio `xolotlworks.com` (también responde en
+  `workers.dev`, que tiene Browser Integrity Check y no se puede apagar). Una
+  petición sin un User-Agent de cliente reconocible puede recibir el error 1010 antes de llegar al Worker. La app
+  manda `User-Agent: Tlaku/<versión>` (con `reqwest`, `.user_agent(...)` en el cliente). El Worker no lo exige ni lo
+  guarda.
 - Si falla, el lote va a `telemetry-queue.jsonl` en `app_data_dir` (como mucho 20 lotes o 512 KiB; se
   tiran los más viejos) y se reintenta al siguiente arranque. Sin reintentos en bucle.
 - Tiempo de espera de 5 s; corre en una tarea aparte con prioridad baja. Mientras hay un trabajo en
@@ -108,12 +117,27 @@ El servidor no guarda la IP de quien manda.
 
 ## 4. Dónde se enciende
 
-- La dirección del servidor entra **al compilar**: `option_env!("TLAKU_TELEMETRY_URL")`, que pone el
-  flujo de publicación (`release.yml`) como hace `configure-updater.sh` con el actualizador. Sin esa
-  variable (compilación propia, desarrollo, CI, forks) el módulo no hace nada.
+- **La app no fija la dirección del servidor.** La lee de un archivo estable del sitio del proyecto,
+  [`site/telemetria.json`](../site/telemetria.json), que GitHub Pages publica en
+  `https://jahziel1.github.io/tlaku/telemetria.json`:
+
+  ```json
+  {"v":1,"endpoint":"https://tlaku-telemetria.xolotlworks.com/v1/batch"}
+  ```
+
+  La app lo pide una vez por arranque (tiempo de espera de 5 s, sin reintentos; si falla o no cumple `v: 1` y
+  una dirección `https://`, ese arranque no manda nada y los lotes se quedan en la cola). Cambiar de servidor es
+  editar ese archivo, sin sacar una versión. El archivo no lleva nada del usuario, y el pedido es un GET sin
+  cuerpo ni identificadores.
+- **El interruptor sigue siendo de compilación.** Lo que entra al compilar es la dirección **del archivo de
+  configuración** (`option_env!("TLAKU_TELEMETRY_CONFIG_URL")`), que pone el flujo de publicación (`release.yml`)
+  como hace `configure-updater.sh` con el actualizador. Sin esa variable (compilación propia, desarrollo, CI,
+  forks) el módulo no hace nada. *(Esto es una propuesta para T-2/T-5: la decisión dice que la app lee el archivo,
+  no dice cómo se apagan las compilaciones propias; si se prefiere otra cosa, cambia solo esta sección.)*
 - No hay preferencia ni interruptor en la interfaz. Distribuciones o forks que no la quieran compilan sin
   la variable (o con el módulo quitado); eso se dice en el `README` y en la página pública.
-- Pruebas y desarrollo: `TLAKU_TELEMETRY_URL` apuntando a `wrangler dev`/`cf dev` local.
+- Pruebas y desarrollo: `TLAKU_TELEMETRY_CONFIG_URL` apuntando a un archivo local o de prueba cuyo `endpoint` sea
+  `cf dev` (`http://localhost:8787/v1/batch`; en pruebas se admite `http://` solo hacia `localhost`).
 
 ## 5. Avisar sin pedir permiso
 
@@ -129,32 +153,45 @@ El servidor no guarda la IP de quien manda.
 ## 6. Servidor (Cloudflare, plan gratis)
 
 ```
-app ──POST /v1/batch──▶ Worker (telemetria.<dominio>)
+app ──POST /v1/batch──▶ Worker (tlaku-telemetria.xolotlworks.com)
                           ├─ valida el esquema v1 (lista cerrada, tamaños, enumeraciones)
                           ├─ Analytics Engine: un punto por (tipo, id) del lote
                           └─ D1: errores y cierres agrupados por día (upsert con contador)
 ```
 
-- **Repositorio:** carpeta `telemetry/` en este repo (Worker en TypeScript, `wrangler.jsonc`, esquema,
-  pruebas con Vitest). Se despliega con Wrangler, porque el proyecto tendrá su configuración.
+- **Repositorio:** carpeta `telemetry/` en este repo (Worker en TypeScript, `cloudflare.config.ts`, esquema
+  en `schema/v1.json`, pruebas con Vitest). Proyecto npm **aparte** de la app (su propio `package.json`). Se
+  despliega con el CLI `cf`, que lee `cloudflare.config.ts` (no hay `wrangler.jsonc`); la cuenta va fijada en la
+  configuración porque la sesión de `cf` tiene varias organizaciones. Comandos exactos en `telemetry/README.md`.
 - **Analytics Engine** (dataset `tlaku_usage`): `indexes = [tipo]`, `blobs = [tipo, id, versión, os,
   arch, locale, install, ui, kind, fw, result, mode, …]`, `doubles = [conteo]`. Guarda 3 meses solo.
   Para contar instalaciones activas, cada `session_start` lleva `did` en un blob (`COUNT(DISTINCT)` por
   día); no se cruza con nada más.
-- **D1** (`tlaku_errors`): tabla `errors(day, code, where, version, os, count)` con clave primaria
+- **D1** (`tlaku_errors`): tabla `errors(day, code, place, version, os, count)` con clave primaria
   compuesta y `INSERT … ON CONFLICT DO UPDATE SET count = count + ?`. Un error repetido mil veces es una
-  fila. `crashes(day, src, at, version, os, count)`, igual.
-- **Retención:** un Cron Trigger diario borra filas de D1 con más de 180 días.
+  fila. `crashes(day, src, at, version, os, count)`, igual. (`place` es el `where` del diseño original:
+  `WHERE` es palabra reservada de SQL.) `day` es la fecha UTC que pone el servidor.
+- **Posición de los blobs de Analytics Engine** (la fija `telemetry/src/store.ts` y la usan las consultas):
+  1 tipo, 2 id (`feature.id`, `error.code`, `crash.at`, `machine.err`), 3 versión, 4 os, 5 os_major, 6 arch,
+  7 locale, 8 install, 9 ui, 10 kind (`crash.src` en los cierres), 11 fw, 12 result (`job.result`; en `machine`,
+  `ok` o `fail`), 13 mode, 14 `error.where`, 15 bed, 16 min, 17 layers, 18 `did` (solo en `session_start`).
+  `double1` es el conteo (`feature.n`, 1 en lo demás) y `double2` el peso de muestreo (`1 / SAMPLE_RATE`).
+- **Retención:** un Cron Trigger diario (03:17 UTC) borra filas de D1 con más de 180 días.
 - **Abuso:** cualquiera puede mandar datos falsos. Se acepta (son agregados), pero se limita: tamaño
-  máximo, esquema estricto, máximo 250 puntos por petición (el límite de Analytics Engine) y, si hace
-  falta, límite por IP con el limitador de Workers (la IP se usa para limitar y no se guarda).
-- **Respuesta:** `204` sin cuerpo; `400` con el campo que falló. La app no reintenta un `400`.
+  máximo, esquema estricto, máximo 250 puntos por petición (el límite de Analytics Engine; con 200 eventos
+  por lote no se alcanza) y, si hace falta, límite por IP con el limitador de Workers (la IP se usa para
+  limitar y no se guarda). **Por ahora no hay límite por IP:** el Worker nunca lee la IP; si hace falta, se
+  añade después con una regla de Cloudflare o con el limitador, que no la expone al código.
+- **Respuesta:** `204` sin cuerpo; `400` con el campo que falló (`{"error":"invalid","field":…,"reason":…}`);
+  `405` otro método, `404` otra ruta, `413` más de 64 KiB, `415` si no es JSON, `500` si falla D1. La app no
+  reintenta un `4xx`; sí reintenta un `5xx` al siguiente arranque.
 
 ## 7. Cómo verlo
 
 - Consultas SQL guardadas en `telemetry/queries/` para la API SQL de Analytics Engine: activos por día,
   versiones, sistemas, controladores y firmware, funciones más y menos usadas, resultado de trabajos.
-- Errores: `wrangler d1 execute tlaku_errors --remote --command "…"` o las mismas consultas.
+- Errores y cierres: las consultas `08` a `11` con `cf d1 query <id> --sql "…"`; las de Analytics Engine
+  (`01` a `07`) con `cf analytics-engine sql query --file …`. Ver `telemetry/README.md`.
 - Más adelante, si hace falta: una página privada (Cloudflare Access) que dibuje esas consultas.
 
 ## 8. ¿Cabe en el plan gratis?
@@ -187,17 +224,19 @@ consultas multiplican. Pasar al plan de pago de Workers (5 USD al mes) sube los 
 
 ## 10. Fases
 
-1. **T-1 Servidor:** `telemetry/` con Worker, esquema v1, Analytics Engine, D1, cron, pruebas y consultas.
-   Despliegue en el subdominio.
-2. **T-2 App, base:** módulo `telemetry` en `src-tauri` (cola, lotes, envío, `did`/`sid`, variable de
-   compilación), comando `telemetry_record` (en `api/`, mock sin efecto y fuera de la lista blanca de la
+1. **T-1 Servidor: hecho (sin desplegar).** `telemetry/` con Worker, esquema v1, Analytics Engine, D1, cron,
+   pruebas y consultas, más `site/telemetria.json` y un trabajo de CI. Falta el despliegue en
+   `tlaku-telemetria.xolotlworks.com` (pasos en `telemetry/README.md`).
+2. **T-2 App, base:** módulo `telemetry` en `src-tauri` (cola, lotes, envío con `User-Agent: Tlaku/<versión>`,
+   lectura de `site/telemetria.json`, `did`/`sid`, variable de compilación), comando `telemetry_record` (en `api/`, mock sin efecto y fuera de la lista blanca de la
    tablet), `session_start`, versión, sistema e instalador. Prueba con un servidor local.
 3. **T-3 Eventos:** conteo de comandos desde el registro, conexión de máquina, trabajos, errores
    codificados, ganchos de cierre (Rust e interfaz).
 4. **T-4 Aviso y transparencia:** tarjeta del primer arranque, Ayuda > «Qué datos manda Tlaku», página
    del sitio, manual y `README`.
-5. **T-5 Publicación:** `TLAKU_TELEMETRY_URL` en `release.yml`, notas de la versión.
+5. **T-5 Publicación:** `TLAKU_TELEMETRY_CONFIG_URL` en `release.yml`, notas de la versión.
 
-Pruebas: el esquema v1 vive en un JSON compartido; Rust comprueba que todo lote que arma lo cumple, el
+Pruebas: el esquema v1 vive en un JSON compartido (`telemetry/schema/v1.json`; sus patrones usan solo la sintaxis
+común de JavaScript y de la crate `regex`, y una prueba del Worker lo vigila); Rust comprueba que todo lote que arma lo cumple, el
 Worker que rechaza lo que no; una prueba revisa que ningún lote lleve rutas (busca `/`, `\\`, `:` fuera de
 `crash.at`) ni textos del documento.
