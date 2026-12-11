@@ -197,7 +197,7 @@ Por omisión el agente trabaja en **modo archivo**: sobre copias en memoria y ar
 
 ## Las herramientas
 
-El agente ve estas 22 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
+El agente ve estas 23 herramientas (todas empiezan con `tlaku_`). Las que devuelven datos los entregan como texto y como datos estructurados.
 
 | Grupo | Herramienta | Qué hace |
 |---|---|---|
@@ -209,6 +209,7 @@ El agente ve estas 22 herramientas (todas empiezan con `tlaku_`). Las que devuel
 | Ver | `list_objects`, `get_object` | Lista paginada de objetos (con filtros) y el detalle de uno: caja, contornos, nodos, geometría simplificada. |
 | | `render_view` | Imagen PNG pequeña del diseño o de una región, con cada capa en su color y una cuadrícula. Las imágenes raster se dibujan como su recuadro. |
 | Editar | `apply_ops` | Un lote **atómico** de operaciones (todas o ninguna): `add_shape` (rectángulo, redondeado, círculo, elipse, polígono, trayecto SVG), `add_text`, `import_svg`, `transform` (mover, escalar, girar, espejo, ajustar a un recuadro), `boolean` (unión, diferencia, intersección, xor), `offset`, `close`, `delete`, `duplicate` y `set_layer`. Admite `dry_run` y `base_revision`. |
+| | `arrange` | **Acomoda** piezas en una hoja con el mismo motor que la herramienta Acomodar de la app. Cada objeto (o grupo completo) es una pieza y puede girar (`allow_rotation`: ninguno, cuartos de vuelta, solo la veta, a pasos o libre); queda a `spacing_mm` de las demás. Solo formas cerradas. Lo que no cabe se queda donde estaba y sale en `unplaced_ids`; `max_sheets` permite más hojas (a la derecha de la primera, a 20 mm), `copies` pone N copias de cada pieza (objetos nuevos) y `ids` elige qué acomodar. Devuelve cuántas cupieron, las hojas usadas, el aprovechamiento en % y la nueva caja, en **un solo paso de deshacer**. Admite `sheet_mm` (por omisión, la cama), `dry_run` y `base_revision`. No esquiva los objetos que no acomoda: pasa `ids` o acomoda todo. |
 | | `set_layer` | Nombre, modo (línea, relleno, imagen), velocidad en mm/min, potencia en % y pasadas de una capa. Es un ajuste del diseño; no se envía a ninguna máquina. |
 | | `list_part_generators`, `generate_part` | Los [generadores de piezas](03g-generadores-de-piezas.md) (cajas con dientes, bisagras, etc.) con sus parámetros. |
 | | `list_fonts` | Las fuentes disponibles para `add_text`. |
@@ -292,7 +293,6 @@ Calcar o importar una imagen necesita su tamaño real en mm. Si el agente no lo 
 ## Límites conocidos
 
 - **Modo archivo por omisión.** Sin la [conexión en vivo](#conexión-en-vivo-que-el-agente-trabaje-en-el-diseño-que-tienes-abierto), el agente edita copias en memoria; no ve ni cambia el proyecto que tienes abierto en la app. Para trabajar juntos, guarda el `.tlaku` y ábrelo en Tlaku, o enciende la conexión en vivo.
-- **Falta una herramienta prevista:** `arrange` (acomodar en la hoja).
 - **Calco:** solo `png`, `jpg`, `jpeg` y `bmp`; hasta 8192 px por lado y 16 megapíxeles; hasta 2000 formas por calco. Una foto o una imagen con mucho ruido da demasiadas formas: usa `import_image`. No dice qué tan fiel es el calco con un número (IoU).
 - **`check_design` halla cuellos angostos hasta unos 0,1 mm**, y cuenta las puntas muy agudas (menos de unos 50 grados) como angostas; necesita `min_width_mm`, `material_thickness_mm` o `kerf_mm` para correr. Los agujeros y las piezas pequeñas se siguen revisando por su caja. No revisa autointersecciones en textos ni en contornos de más de 800 segmentos. Con capas enormes (más de 150 000 puntos para duplicados o 4000 contornos cerrados para islas y tamaños) salta esa parte y lo dice en `limitations`.
 - **Tiempo estimado:** perfil genérico, no el de tu máquina, y sin imágenes raster.
@@ -320,7 +320,7 @@ Con Tlaku abierto y la **conexión en vivo** encendida (**Ayuda > Conectar un ag
 
 **Qué pasa con cada lote**
 
-- `apply_ops`, `generate_part`, `trace_image`, `import_image` y `set_layer` se aplican en la copia del agente y, si la app los acepta, quedan en la pestaña como **una sola entrada de historial** llamada «Agente: …» (con la etiqueta del lote). **Deshacer** en Tlaku quita el lote entero.
+- `apply_ops`, `arrange`, `generate_part`, `trace_image`, `import_image` y `set_layer` se aplican en la copia del agente y, si la app los acepta, quedan en la pestaña como **una sola entrada de historial** llamada «Agente: …» (con la etiqueta del lote). **Deshacer** en Tlaku quita el lote entero.
 - Si **cambiaste el diseño mientras el agente trabajaba**, el lote se rechaza: la app dice que hay un conflicto, el cambio **no** queda en ninguna parte y el agente recibe un error que lo explica. Su copia se vuelve a leer de la app, así que ve tus cambios antes de reintentar. Nada se sobrescribe a ciegas.
 - Si la pestaña es el origen de un **trabajo en curso**, no se puede cambiar: el agente recibe un error y no se toca nada.
 - `undo` en un documento vinculado envía el estado anterior como un lote nuevo (en la app aparece como «Agente: undo: …», y también se puede deshacer). Si cambiaste algo en medio, da conflicto en vez de pisarlo. Tú también puedes deshacer en la app cuando quieras.

@@ -359,6 +359,29 @@ async fn every_reply_matches_its_output_schema() {
     check("tlaku_propose_in_app", &r);
     assert_eq!(r.structured()["decision"], "applied");
 
+    // Acomodo, en un documento propio para no alterar las revisiones del resto del escenario.
+    let r = c
+        .call("tlaku_open_document", json!({"bed_mm": [200, 100]}))
+        .await;
+    let arr_doc = r.structured()["doc_id"].as_str().unwrap().to_string();
+    let r = c
+        .call(
+            "tlaku_apply_ops",
+            json!({"doc_id": arr_doc, "ops": [
+                {"op": "add_shape", "id": "pieza", "shape": "rect", "w_mm": 30, "h_mm": 20}
+            ]}),
+        )
+        .await;
+    assert!(!r.is_error(), "{}", r.text());
+    let r = c
+        .call(
+            "tlaku_arrange",
+            json!({"doc_id": arr_doc, "copies": 3, "time_limit_s": 1}),
+        )
+        .await;
+    check("tlaku_arrange", &r);
+    assert_eq!(r.structured()["placed"], 3);
+
     let mut missing: Vec<&String> = schemas.keys().filter(|n| !covered.contains(n)).collect();
     missing.sort();
     assert!(

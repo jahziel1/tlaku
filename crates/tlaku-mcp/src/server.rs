@@ -62,7 +62,8 @@ and tlaku_list_objects. If the user gives an image, run tlaku_inspect_image firs
 silhouette to cut, line art, or a photo to engrave, with the reason in numbers). If you lack the real size, ask for it in mm before building.\n\
 2. Build with primitives and generators: tlaku_apply_ops (atomic batches: add_shape, add_text, boolean, offset, transform...) and \
 tlaku_list_part_generators / tlaku_generate_part for boxes, trays, hinges, gears and joints. They come out cleaner than a trace. \
-Circles, rectangles and text are rebuilt with primitives, not traced.\n\
+Circles, rectangles and text are rebuilt with primitives, not traced. To lay several closed pieces on a sheet (or make N copies \
+of a part) use tlaku_arrange instead of computing positions by hand: it nests them with rotations, reports what did not fit, and is one undo step.\n\
 3. Trace only what is organic: tlaku_trace_image turns a bitmap (an allowed file or an image object) into vector shapes at a \
 real size in mm, using the threshold and invert that tlaku_inspect_image suggested. tlaku_import_image puts a photo as a raster to engrave; \
 never trace a photo.\n\
@@ -120,6 +121,7 @@ impl TlakuServer {
             tool_router: Self::document_router()
                 + Self::objects_router()
                 + Self::edit_router()
+                + Self::arrange_router()
                 + Self::parts_router()
                 + Self::render_router()
                 + Self::fonts_router()

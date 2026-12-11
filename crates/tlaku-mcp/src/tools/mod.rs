@@ -6,6 +6,7 @@
 //! | `document.rs` | `tlaku_open_document`, `tlaku_doc_info`, `tlaku_save_as`, `tlaku_export`, `tlaku_undo` |
 //! | `objects.rs`  | `tlaku_list_objects`, `tlaku_get_object`                                   |
 //! | `edit.rs`     | `tlaku_apply_ops`, `tlaku_set_layer`                                       |
+//! | `arrange.rs`  | `tlaku_arrange` (acomodo con `tlaku-nest`)                                 |
 //! | `parts.rs`    | `tlaku_list_part_generators`, `tlaku_generate_part`                        |
 //! | `render.rs`   | `tlaku_render_view`                                                        |
 //! | `fonts.rs`    | `tlaku_list_fonts`                                                         |
@@ -18,6 +19,7 @@
 //! Ninguna controla una máquina, ejecuta código ni lee o escribe fuera de las carpetas
 //! permitidas; una prueba (`tests/contract.rs`) lo vigila.
 
+mod arrange;
 mod compare;
 mod document;
 mod edit;

@@ -945,6 +945,334 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Arrange pieces on a sheet"
+    },
+    "description": "Nest pieces on a sheet so they fit with little waste, using the same engine as the app's Arrange tool. Each object, or each whole group, is one piece; it may be rotated (allow_rotation: none, quarter, grain, step, free) and is kept spacing_mm apart from the others. Closed shapes only. Pieces that do not fit stay where they were and are listed in unplaced_ids: raise max_sheets, enlarge sheet_mm or shrink them. copies places N copies of every piece (new objects). Other objects of the document are not avoided, so pass ids or arrange everything. The reply gives how many fit, sheets used, utilization in percent and the new box in mm. ONE undo step (tlaku_undo); pass base_revision to detect concurrent changes and dry_run to preview. Units mm, origin bottom-left, Y up.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_rotation": {
+          "description": "Rotations the pieces may use: none, quarter (default), grain, step or free.",
+          "oneOf": [
+            {
+              "const": "none",
+              "description": "Pieces keep their orientation.",
+              "type": "string"
+            },
+            {
+              "const": "quarter",
+              "description": "0, 90, 180 and 270 degrees (default).",
+              "type": "string"
+            },
+            {
+              "const": "grain",
+              "description": "Only 0 and 180 degrees: keeps a wood grain horizontal.",
+              "type": "string"
+            },
+            {
+              "const": "step",
+              "description": "Every `rotation_step_deg` degrees (default 15).",
+              "type": "string"
+            },
+            {
+              "const": "free",
+              "description": "Fine steps of 5 degrees (slower).",
+              "type": "string"
+            }
+          ]
+        },
+        "base_revision": {
+          "description": "Revision you based the call on (from tlaku_doc_info or a previous reply). If the document moved\non, the call fails with a conflict that lists what changed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "copies": {
+          "description": "Copies of EACH piece to place (1 to 2000 in total, original included). Default 1.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_id": {
+          "description": "Document id from tlaku_open_document.",
+          "type": "string"
+        },
+        "dry_run": {
+          "description": "Compute and report the result without changing the document. Default false.",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "Objects or groups to arrange. A group (or any object of it) moves as one piece. Default: every\nvisible, unlocked object of the document.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "Short description (used by tlaku_undo and the change history). Default \"Agent: arrange\".",
+          "type": "string"
+        },
+        "margin_mm": {
+          "description": "Minimum gap between pieces and the sheet edge in mm. Default 0.",
+          "type": "number"
+        },
+        "max_sheets": {
+          "description": "Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out\nto the right of the first with a 20 mm gap. Default 1.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rotation_step_deg": {
+          "description": "Angle step in degrees (1 to 180) for allow_rotation `step`. Default 15.",
+          "type": "number"
+        },
+        "sheet_mm": {
+          "description": "Sheet size `[width, height]` in mm, from the origin (0, 0). Default: the document's bed.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "spacing_mm": {
+          "description": "Minimum gap between pieces in mm. Default 1.",
+          "type": "number"
+        },
+        "time_limit_s": {
+          "description": "Longest the search runs, in seconds (1 to 120). It stops earlier when it stops improving.\nDefault 10.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_arrange",
+    "outputSchema": {
+      "properties": {
+        "applied": {
+          "description": "`true` if the document changed.",
+          "type": "boolean"
+        },
+        "bbox_mm": {
+          "description": "Box of everything that was arranged, `[x_min, y_min, x_max, y_max]` in mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "changed": {
+          "description": "Ids of the original objects that moved.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created": {
+          "description": "Ids of the new objects (copies beyond the first).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "document_bbox_mm": {
+          "description": "Box of the whole document after the change.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "objects": {
+          "description": "Boxes of the created and changed objects (at most 40).",
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "layer"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "pieces": {
+          "description": "Pieces arranged (each object or group is one piece).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "placed": {
+          "description": "How many fit.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "requested": {
+          "description": "Copies asked for in total (pieces x copies).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "description": "Revision after the call (unchanged for dry_run or when nothing was placed).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets": {
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` of the sheet in mm, where its pieces ended up.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "index": {
+                "description": "Position among the sheets used (0 is the first).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "placed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "utilization_pct": {
+                "description": "Percent of the sheet covered by pieces.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "index",
+              "bbox_mm",
+              "placed",
+              "utilization_pct"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "sheets_used": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skipped": {
+          "description": "Objects left out because they are locked or hidden.",
+          "items": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "description": "`locked` or `hidden`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "unplaced": {
+          "description": "How many did not fit.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unplaced_ids": {
+          "description": "Which ones did not fit. Their originals stay where they were.",
+          "items": {
+            "properties": {
+              "copy": {
+                "description": "0 is the original piece; 1 and up are extra copies that were requested.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "description": "Id of the piece (its object, or the first object of its group).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "copy"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "utilization_pct": {
+          "description": "Percent of the area of the sheets used that the pieces cover.",
+          "type": "number"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "applied",
+        "dry_run",
+        "label",
+        "pieces",
+        "requested",
+        "placed",
+        "unplaced",
+        "unplaced_ids",
+        "sheets_used",
+        "sheets",
+        "utilization_pct",
+        "created",
+        "changed",
+        "objects",
+        "skipped",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
