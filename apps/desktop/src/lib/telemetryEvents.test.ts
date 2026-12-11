@@ -54,6 +54,12 @@ describe('errores sin datos personales', () => {
     expect(errorCodeOf(`[${'a'.repeat(60)}] largo`)).toBe('uncoded');
   });
 
+  it('«no hay nada que enviar» es un estado normal (lienzo vacío al abrir), no un error: no se anota', () => {
+    expect(errorEvent('[nothing_to_send] No hay nada que enviar.', 'compute_job')).toBeNull();
+    expect(errorEvent(new Error('[nothing_to_send] vacío'), 'machine.start')).toBeNull();
+    expect(errorEvent('[bed_overflow] se sale', 'compute_job')).toEqual({ t: 'error', code: 'bed_overflow', where: 'compute_job' });
+  });
+
   it('el lugar tiene forma de id; uno que no la tiene no se anota', () => {
     expect(errorEvent('x', '/ruta/privada')).toBeNull();
     expect(errorEvent('x', 'Con Espacios')).toBeNull();
