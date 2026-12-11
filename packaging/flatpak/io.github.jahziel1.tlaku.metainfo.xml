@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.7" date="2026-12-11">
+      <description>
+        <p>AI agents can now turn complex images into laser designs: importing SVG, DXF or PDF files into the open design, tracing by tones into matching layers, automatic stencil bridges, simplifying traces, splitting a shape into pieces, and photo crop and engraving settings.</p>
+        <p xml:lang="es">Los agentes de IA ya convierten imágenes complejas en diseños para láser: importan SVG, DXF o PDF al diseño abierto, vectorizan por tonos en capas que encajan, ponen puentes de plantilla solos, simplifican trazos, separan una forma en piezas y recortan y ajustan fotos para grabar.</p>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-11">
       <description>
         <p>Sandboxed JavaScript design scripts with a preview you approve, a printable customer quote, nesting grouped by layer, resuming the job queue after a crash, CSV row ranges and per-layer power or speed from a column, faster canvas and startup, and anonymous usage and error data (see the privacy page).</p>
