@@ -226,6 +226,35 @@ export interface McpLaunchInfo {
   note: 'flatpak_folders' | 'dev_build' | null;
 }
 
+/** Lo que un script declara con `tlaku.script({...})` (`script_inspect`, `src-tauri/src/script/`). */
+export interface ScriptMeta {
+  api: number;
+  name: string;
+  description: string;
+}
+
+/** Un fallo de un script: el texto ya viene en el idioma de la interfaz; `line`/`column` cuentan desde 1. */
+export interface ScriptFailure {
+  message: string;
+  line: number | null;
+  column: number | null;
+}
+
+/** Cuántos objetos crea, cambia y borra el lote del script (netos) y cuántas operaciones registró. */
+export interface ScriptSummary {
+  created: number;
+  changed: number;
+  deleted: number;
+  ops: number;
+}
+
+export type ScriptInspectReply = { status: 'ok'; meta: ScriptMeta } | { status: 'error'; error: ScriptFailure };
+
+/** Respuesta de `script_run`: la propuesta (el diseño abierto no se toca) o el fallo. */
+export type ScriptRunReply =
+  | { status: 'ok'; name: string; document: Document; summary: ScriptSummary; notes: string[]; stats: { ms: number; ops: number } }
+  | { status: 'error'; error: ScriptFailure };
+
 /** Estado del puente del MCP en vivo (`mcp_bridge_configure`, `src-tauri/src/mcp_bridge/`). */
 export interface McpBridgeStatus {
   running: boolean;

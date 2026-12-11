@@ -37,6 +37,8 @@ tlaku-text = { version = "0.1.0", path = "../../../crates/tlaku-text" }
 tlaku-trace = { version = "0.1.0", path = "../../../crates/tlaku-trace" }
 # Servidor MCP: `<ejecutable> mcp` lo atiende el mismo binario de la app (src/main.rs), sin ventana.
 tlaku-mcp = { version = "0.1.0", path = "../../../crates/tlaku-mcp" }
+# Scripts en JavaScript dentro de un motor aislado (QuickJS): solo proponen operaciones de diseño.
+tlaku-script = { version = "0.1.0", path = "../../../crates/tlaku-script" }
 tlaku-camera = { version = "0.1.0", path = "../../../crates/tlaku-camera" }
 tlaku-codes = { version = "0.1.0", path = "../../../crates/tlaku-codes" }
 tlaku-export = { version = "0.1.0", path = "../../../crates/tlaku-export" }

@@ -412,6 +412,28 @@ Un script **no puede** arrancar, mover ni conectar la máquina, por construcció
 
 ### S1: motor, API mínima y diálogo
 
+**Resultado S1-0 y S1 (hecho).**
+
+- `rquickjs` 0.15 compila y pasa `cargo deny check licenses sources`. `rquickjs-sys` empaqueta **quickjs-ng 0.18.0** (MIT).
+  En macOS aarch64 (esta máquina) compila y pasa todas las pruebas; **no se pudo verificar aquí** Windows MSVC, Linux
+  ARM64, el universal de macOS ni el Flatpak: los cubre la CI del PR (si alguno falla, el fallback es Boa detrás del
+  mismo trait).
+- **Tamaño medido** (binario de prueba en `release`, perfil por omisión, con `tlaku-mcp` en ambos): 10,91 MB sin motor
+  y 12,30 MB con `tlaku-script` (**+1,38 MB**; sin símbolos, 9,14 MB frente a 10,36 MB, **+1,23 MB**). El instalador
+  crece algo menos por la compresión.
+- Intrínsecos que se cargan: `Eval`, `RegExpCompiler`, `RegExp`, `Json`, `MapSet`, `TypedArrays` y `Promise`. **`Eval` y
+  `Promise` hay que cargarlos** (el anfitrión usa `JS_Eval` y la sintaxis `async` exige `Promise`); el preludio los
+  neutraliza: borra `eval`, `Function`, `Promise` y reemplaza `constructor` en los cuatro prototipos de función. Una
+  prueba (`no_dynamic_code`) lo comprueba.
+- Cada corrida usa un `Runtime` y un `Context` nuevos en su propio hilo (pila de 8 MiB). El tiempo (también el de una
+  expresión regular) y la cancelación salen del manejador de interrupción y **no se pueden atrapar con `try/catch`**.
+- Diferencias con el diseño: (1) la prueba «sin máquina» comprueba las dependencias **directas**, porque `tlaku-mcp`
+  trae `tlaku-pipeline` y este arrastra crates de máquina de forma transitiva (pendiente: extraer `tlaku-ops` para que
+  sea también transitivo); (2) un error de memoria o de pila **sí** se puede atrapar con `try/catch` dentro del
+  script (el motor deja de ejecutar igual); (3) la línea de un bucle que se corta por tiempo es aproximada; (4) `import()`
+  no hace nada; (5) `params` y `values` no están en S1 (`run` recibe `{}`); (6) `script_run` recibe
+  `{ source, document, selection }`.
+
 - **S1-0:** el paso previo de la sección 2 (compilar en los cinco objetivos, medir tamaño, `cargo deny`, nombres de intrínsecos,
   `cargo bloat`). Resultado escrito en este documento. Sin pasar esto no se escribe más.
 - Crate `tlaku-script`: trait `ScriptEngine`, implementación con `rquickjs`, límites, `tlaku.script` (sin `params`

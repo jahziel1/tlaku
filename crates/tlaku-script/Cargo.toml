@@ -1,0 +1,19 @@
+[package]
+name = "tlaku-script"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Scripts de Tlaku en JavaScript dentro de un motor aislado: solo proponen operaciones de diseño"
+
+[dependencies]
+# QuickJS (MIT; el `rquickjs-sys` empaqueta quickjs-ng, también MIT). Trae el límite de tiempo
+# (gancho de interrupción), el de memoria y el de pila que pide el diseño (docs/diseno-scripts.md).
+rquickjs = "0.15"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# El MISMO lenguaje de operaciones que `tlaku_apply_ops` (enum `Op`, `parse_op`, `Batch`).
+tlaku-mcp = { version = "0.1.0", path = "../tlaku-mcp" }
+tlaku-doc = { version = "0.1.0", path = "../tlaku-doc" }
+
+# Ojo: aquí NO va ningún crate de máquina (grbl, ruida, lhymicro, galvo, emu), de red ni tauri.
+# La prueba `deps_have_no_machine_crates` lo vigila.

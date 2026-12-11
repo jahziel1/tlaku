@@ -15,13 +15,13 @@ pub const MAX_BYTES: usize = 256 * 1024;
 
 fn has_valid_extension(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["tlakuset", "tlakuruida", "txt", "csv"]
+        ["tlakuset", "tlakuruida", "tlakuscript", "txt", "csv"]
             .iter()
             .any(|ok| e.eq_ignore_ascii_case(ok))
     })
 }
 
-/// Guarda `text` de forma atómica. Exige la extensión `.tlakuset`, `.tlakuruida`, `.txt` o `.csv` y un tamaño razonable.
+/// Guarda `text` de forma atómica. Exige la extensión `.tlakuset`, `.tlakuruida`, `.tlakuscript` (scripts), `.txt` o `.csv` y un tamaño razonable.
 pub fn write_backup(path: &Path, text: &str) -> Result<(), String> {
     if !has_valid_extension(path) {
         return Err(tr!(
