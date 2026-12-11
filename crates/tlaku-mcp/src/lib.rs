@@ -73,8 +73,8 @@ pub mod design_ops {
     pub use crate::describe::{LayerInfo, ObjectInfo, doc_bbox, layer_infos, object_info};
     pub use crate::error::ToolError;
     pub use crate::ops::{
-        Batch, BatchFailure, Effects, MAX_OBJECTS, MAX_OPS, Op, op_names, parse_op, parse_ops,
-        parse_ops_limit,
+        Batch, BatchFailure, Effects, MAX_OBJECTS, MAX_OPS, MeasureText, Op, measure_text,
+        op_names, parse_op, parse_ops, parse_ops_limit,
     };
     pub use crate::paths::AllowedDirs;
 }

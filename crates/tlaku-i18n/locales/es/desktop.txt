@@ -721,6 +721,7 @@ desktop.script.api_too_new = Este script pide la versión {api} de la interfaz d
 desktop.script.no_script = El archivo no llama a tlaku.script({{ ... }}), así que no define ningún script.
 desktop.script.script_twice = tlaku.script se llamó más de una vez: un archivo define un solo script.
 desktop.script.bad_script = La definición del script no es válida: {detail}
+desktop.script.bad_param = Un valor del formulario del script no sirve: {detail}
 desktop.script.bad_op = Operación no válida: {detail}
 desktop.script.batch = No se pudo aplicar una operación: {detail}
 desktop.script.batch_timeout = Aplicar las operaciones tardó más de {secs} s y se detuvo. Tu diseño no cambió.

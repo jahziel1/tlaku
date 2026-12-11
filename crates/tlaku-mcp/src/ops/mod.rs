@@ -37,6 +37,8 @@ pub mod stencil;
 mod svg;
 mod text;
 
+pub use text::{MeasureText, measure_text};
+
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
 use crate::paths::AllowedDirs;

@@ -4,6 +4,7 @@ import { normalizeLayers } from '@/lib/layers';
 import { diffDocuments } from '@/features/versions/diff';
 import { tabDoc, tabLabel, tabViews, useStore } from '@/store';
 import { Modal } from '@/ui/Modal';
+import { requestAdjust } from '@/features/scripts/scriptsStore';
 import { decideProposal, isJobOrigin } from './handlers';
 import { ProposalPreview } from './ProposalPreview';
 import { useProposals, type Proposal } from './proposalStore';
@@ -81,6 +82,19 @@ function ProposalDialog({ proposal }: { proposal: Proposal }) {
         <button type="button" className="btn mcp-prop__btn" data-autofocus="" onClick={discard}>
           {t('help.mcp.proposal.discard')}
         </button>
+        {script && (
+          <button
+            type="button"
+            className="btn mcp-prop__btn"
+            onClick={() => {
+              // Descarta y vuelve al diálogo con los valores del formulario conservados y el foco en él.
+              requestAdjust();
+              discard();
+            }}
+          >
+            {t('scripts.proposal.adjust')}
+          </button>
+        )}
         <button type="button" className="btn btn--accent mcp-prop__btn" disabled={blocked} onClick={() => decideProposal(proposal.id, 'applied')}>
           {t('help.mcp.proposal.apply')}
         </button>

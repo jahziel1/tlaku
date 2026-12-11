@@ -454,6 +454,39 @@ Un script **no puede** arrancar, mover ni conectar la máquina, por construcció
 
 ### S2: parámetros, ayudas y ejemplos
 
+**Resultado S2 (hecho).** Decisiones y diferencias con lo escrito arriba:
+
+- **Declaración validada en Rust al llamar a `tlaku.script`:** el preludio pasa `params` a una función nativa
+  (`params::parse_decls`), así un parámetro mal declarado falla **en la línea de `tlaku.script`** y sale con columna. Rechaza
+  campos desconocidos, tipos ajenos, `min > max`, `default` fuera de rango y más de 24 parámetros.
+- **Valores:** `script_run` gana `values` (opcional); `params::resolve_values` los valida y acota (número recortado, entero
+  redondeado, texto y lista cortados, lista sin líneas vacías —también acepta un texto con una línea por elemento—, capa vacía
+  = `default`, clave no declarada ignorada). Un tipo equivocado o una opción desconocida es `ErrorKind::BadParam` (sin línea).
+  `run(p)` recibe el objeto congelado.
+- **Etiquetas en inglés:** `label_en` por parámetro y por opción, y además `name_en` y `description_en` en `tlaku.script`
+  (no estaban en el diseño: sin ellos el historial y el formulario salían siempre en el idioma del autor).
+- **Ayudas** como en 3.5, con detalles que 3.5 no fijaba: `grid` numera `i` por filas desde abajo; `range` copia a Python
+  (`range(n)`, `range(a, b)`, `range(a, b, paso)`); `lerp` también interpola puntos; `rng(semilla)` es `mulberry32` y devuelve una
+  función con `.int`, `.range`, `.pick` y `.shuffle` (valores fijados por una prueba). `measure.text` devuelve la caja de los
+  contornos (`w_mm`, `h_mm`) con `tlaku_mcp::design_ops::measure_text`, que comparte `to_spec` con `add_text`; una prueba
+  comprueba que coincide con el ancho real a 0,01 mm. `doc.byLayer` no distingue mayúsculas.
+- **La declaración no se lee sola en un archivo ajeno.** `script_inspect` evalúa el archivo (sin llamar a `run`) en el motor
+  aislado; para no contradecir «abrir nunca ejecuta», un `.tlakuscript` abierto desde el disco espera a que la persona pulse
+  «Leer parámetros» (o «Vista previa»). El código escrito en el editor o cargado de un ejemplo se lee solo, con retardo de 350 ms.
+- **Valores recordados:** por nombre de script, en memoria, mientras la app esté abierta (`scriptsStore.remembered`). Al releer
+  la declaración se conservan los que aún sirven (mismo tipo, opción existente).
+- **«Ajustar»:** descarta la propuesta y devuelve el foco al formulario; «Descartar» sigue volviendo al diálogo con el código.
+  Los dos conservan los valores, porque el diálogo solo se esconde mientras decides.
+- **Ejemplos:** son archivos `apps/desktop/src/features/scripts/examples/*.tlakuscript` (una sola fuente: la interfaz los importa
+  con `?raw` y `crates/tlaku-script/tests/examples.rs` los incluye). Cargar uno sobre un código con cambios pide una segunda pulsación.
+- **Resaltado:** `highlight.ts` (una pasada, ~90 líneas) pinta una capa decorativa `aria-hidden` detrás del `textarea`, que queda
+  nativo con el texto transparente; en modo de contraste forzado la capa se oculta y el campo se ve normal.
+- **Modo simulado:** `api/mock/scriptDecl.ts` lee `params` como un literal (no ejecuta JavaScript) y valida como Rust.
+- Pendiente de S2 que no se pudo verificar aquí: probar el formulario y el editor con un lector de pantalla real y en una
+  tablet (S3); `axe` corre en jsdom sin contraste (los colores del resaltado usan tokens ya medidos en `contrast.test.ts`).
+
+Alcance original de S2:
+
 - `params` completo (7 tipos, validación y acotado en Rust, formulario en la interfaz, valores recordados por script en la sesión).
 - `tlaku.geo`, `tlaku.measure.text`, `tlaku.rng`, `tlaku.doc.find/byLayer/selectionBounds`; el botón «Ajustar».
 - Los tres ejemplos incluidos, resaltado mínimo del editor, columna en los errores si el motor la da.

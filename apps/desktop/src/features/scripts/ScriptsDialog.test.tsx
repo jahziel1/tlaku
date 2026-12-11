@@ -15,7 +15,7 @@ import { emptyDocument } from '@/store/document';
 import { audit, cleanup, click, describeViolations, mount } from '@/test/dom';
 import { ScriptsDialog } from './ScriptsDialog';
 import { openScriptFile } from './scriptFiles';
-import { setScriptSource, useScripts } from './scriptsStore';
+import { initialScripts, setScriptSource, useScripts } from './scriptsStore';
 
 HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement['getContext'];
 
@@ -36,7 +36,7 @@ beforeEach(() => {
   s().replaceDocument(doc(1), null);
   useStore.setState({ jobState: 'idle', jobOrigin: null, notices: [] });
   useProposals.setState({ open: [] });
-  useScripts.setState({ open: false, source: '', fileName: null, running: false, error: null, result: null, fromFile: false });
+  useScripts.setState({ ...initialScripts(), open: false });
 });
 afterEach(async () => {
   await cleanup();
@@ -64,7 +64,7 @@ describe('diálogo de scripts', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(text()).toContain('Scripts de diseño');
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toContain('tlaku.script(');
-    expect(api.script).toEqual({ inspects: 0, runs: 0 });
+    expect(api.script).toMatchObject({ inspects: 0, runs: 0 });
     expect(describeViolations(await audit())).toEqual([]);
   });
 
@@ -129,7 +129,7 @@ describe('diálogo de scripts', () => {
     setScriptSource("tlaku.script({\n  api: 1,\n  name: 'x',\n  run() {\n    nope();\n  },\n});\n");
     await flush();
     await preview();
-    expect(text()).toContain('Línea 5');
+    expect(text()).toContain('Línea 5, columna 1');
     expect(document.querySelector('[data-testid="script-error-band"]')).not.toBeNull();
     expect(document.querySelector('.script-editor__no--error')?.textContent).toBe('5');
     expect(document.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true');
@@ -153,7 +153,7 @@ describe('diálogo de scripts', () => {
     await flush();
     expect((document.querySelector('textarea') as HTMLTextAreaElement).value).toContain('Ajeno');
     expect(text()).toContain('Revisa el código antes de ejecutarlo');
-    expect(api.script).toEqual({ inspects: 0, runs: 0 });
+    expect(api.script).toMatchObject({ inspects: 0, runs: 0 });
     expect(s().doc.objects).toHaveLength(1);
     expect(s().past).toHaveLength(0);
   });

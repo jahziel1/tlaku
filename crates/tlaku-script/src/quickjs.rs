@@ -16,6 +16,7 @@
 use crate::engine::{EngineInput, EngineOutput, RegisteredOp, ScriptEngine, ScriptMeta};
 use crate::error::{ErrorKind, ScriptError};
 use crate::limits::Limits;
+use crate::params::{self, ParamDecl};
 use rquickjs::context::{EvalOptions, intrinsic};
 use rquickjs::{Context, Ctx, Exception, Function, Object, Runtime, Value};
 use serde_json::{Value as Json, json};
@@ -25,7 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use tlaku_mcp::design_ops::parse_op;
+use tlaku_mcp::design_ops::{MeasureText, measure_text, parse_op};
 
 const PRELUDE: &str = include_str!("prelude.js");
 /// Nombre con el que el motor conoce el código del usuario (sale en las pilas de error).
@@ -33,6 +34,9 @@ const SCRIPT_FILE: &str = "script.js";
 const PRELUDE_FILE: &str = "tlaku-prelude.js";
 /// Pila nativa del hilo del motor (la del motor, `Limits::stack_bytes`, es mucho menor).
 const THREAD_STACK: usize = 8 * 1024 * 1024;
+/// Llamadas a `tlaku.measure.text` por corrida y largo del texto que se mide.
+const MAX_MEASURES: usize = 500;
+const MAX_MEASURE_CHARS: usize = 2000;
 
 /// QuickJS detrás del trait [`ScriptEngine`].
 #[derive(Debug, Default, Clone, Copy)]
@@ -51,6 +55,7 @@ impl ScriptEngine for QuickJsEngine {
                 .to_string(),
             object_ids: HashSet::new(),
             group_ids: HashSet::new(),
+            values: serde_json::Map::new(),
         };
         execute(Mode::Inspect, source, &input, limits).map(|o| o.meta)
     }
@@ -109,6 +114,9 @@ struct State {
     bytes: usize,
     max_ops: usize,
     max_bytes: usize,
+    /// Los `params` que el script declaró (los valida `params::parse_decls` al llamar a `tlaku.script`).
+    params: Option<Vec<ParamDecl>>,
+    measures: usize,
 }
 
 impl State {
@@ -269,6 +277,8 @@ fn in_thread(
         bytes: 0,
         max_ops: limits.max_ops,
         max_bytes: limits.max_ops_bytes,
+        params: None,
+        measures: 0,
     }));
 
     let meta = ctx.with(|ctx| {
@@ -305,6 +315,20 @@ fn drive<'js>(
         )?;
         let doc_json = input.doc_json.clone();
         native.set("doc", Function::new(ctx.clone(), move || doc_json.clone())?)?;
+        let st = state.clone();
+        native.set(
+            "params",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, json: String| {
+                register_params(&ctx, &st, &json)
+            })?,
+        )?;
+        let st = state.clone();
+        native.set(
+            "measure",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, json: String| {
+                measure(&ctx, &st, &json)
+            })?,
+        )?;
     }
 
     let mut opts = EvalOptions::default();
@@ -327,11 +351,106 @@ fn drive<'js>(
             "The file does not call tlaku.script({ ... }).",
         )));
     };
-    let meta: ScriptMeta = serde_json::from_str(&def).map_err(|e| Failure::Script(internal(e)))?;
+    let raw: RawDef = serde_json::from_str(&def).map_err(|e| Failure::Script(internal(e)))?;
+    let meta = ScriptMeta {
+        api: raw.api,
+        name: raw.name,
+        description: raw.description,
+        name_en: raw.name_en,
+        description_en: raw.description_en,
+        params: state.borrow_mut().params.take().unwrap_or_default(),
+    };
     if mode == Mode::Run {
-        internals.get::<_, Function>("run")?.call::<_, ()>(())?;
+        // Rust valida y acota los valores del formulario: `run` nunca ve algo fuera de lo declarado.
+        let values =
+            params::resolve_values(&meta.params, &input.values).map_err(Failure::Script)?;
+        let json = Json::Object(values).to_string();
+        internals
+            .get::<_, Function>("run")?
+            .call::<_, ()>((json,))?;
     }
     Ok(meta)
+}
+
+/// Lo que el preludio devuelve de `def()` (los `params` los guarda `register_params`).
+#[derive(serde::Deserialize)]
+struct RawDef {
+    api: u64,
+    name: String,
+    description: String,
+    #[serde(default)]
+    name_en: Option<String>,
+    #[serde(default)]
+    description_en: Option<String>,
+}
+
+/// `native.params(json)`: valida la declaración de `params` al llamar a `tlaku.script` (el error sale en
+/// la línea de esa llamada) y la guarda para armar el formulario y acotar los valores.
+fn register_params<'js>(
+    ctx: &Ctx<'js>,
+    state: &Rc<RefCell<State>>,
+    json: &str,
+) -> rquickjs::Result<()> {
+    let value: Json = serde_json::from_str(json).map_err(|e| {
+        throw_coded(
+            ctx,
+            "bad_script",
+            &format!("`params` is not valid: {e}."),
+            None,
+        )
+    })?;
+    let decls = params::parse_decls(&value)
+        .map_err(|e| throw_coded(ctx, "bad_script", &e.message, None))?;
+    state.borrow_mut().params = Some(decls);
+    Ok(())
+}
+
+/// `native.measure(json)`: `tlaku.measure.text`. Solo lee: mide con el mismo motor de texto que `add_text`.
+fn measure<'js>(
+    ctx: &Ctx<'js>,
+    state: &Rc<RefCell<State>>,
+    json: &str,
+) -> rquickjs::Result<String> {
+    let mut st = state.borrow_mut();
+    st.measures += 1;
+    if st.measures > MAX_MEASURES {
+        return Err(throw_coded(
+            ctx,
+            "measure",
+            &format!("tlaku.measure.text was called more than {MAX_MEASURES} times."),
+            None,
+        ));
+    }
+    drop(st);
+    let v: Json = serde_json::from_str(json)
+        .map_err(|e| throw_coded(ctx, "measure", &format!("tlaku.measure.text: {e}."), None))?;
+    let text = v.get("text").and_then(Json::as_str).unwrap_or_default();
+    if text.chars().count() > MAX_MEASURE_CHARS {
+        return Err(throw_coded(
+            ctx,
+            "measure",
+            &format!("tlaku.measure.text: the text is longer than {MAX_MEASURE_CHARS} characters."),
+            None,
+        ));
+    }
+    let num = |k: &str| v.get(k).and_then(Json::as_f64);
+    let m = MeasureText {
+        text: text.to_string(),
+        font: v.get("font").and_then(Json::as_str).map(String::from),
+        size_mm: num("size_mm").unwrap_or(f64::NAN),
+        bold: v.get("bold").and_then(Json::as_bool).unwrap_or(false),
+        italic: v.get("italic").and_then(Json::as_bool).unwrap_or(false),
+        letter_spacing_mm: num("letter_spacing_mm").unwrap_or(0.0),
+    };
+    let (w, h) = measure_text(&m).map_err(|e| {
+        throw_coded(
+            ctx,
+            "measure",
+            &format!("tlaku.measure.text: {}", e.message()),
+            None,
+        )
+    })?;
+    Ok(json!({ "w_mm": w, "h_mm": h }).to_string())
 }
 
 /// `native.op(name, json, stack)`: registra una operación del script (ver `State::assign_ids`).

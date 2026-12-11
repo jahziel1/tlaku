@@ -234,7 +234,35 @@ export interface ScriptMeta {
   api: number;
   name: string;
   description: string;
+  /** Nombre y descripción en inglés, si el script los trae (la interfaz usa los de su idioma). */
+  name_en?: string;
+  description_en?: string;
+  /** El formulario: los parámetros en el orden en que el script los declaró (máximo 24). */
+  params: ScriptParam[];
 }
+
+/** Una opción de un parámetro `choice`. */
+export interface ScriptChoiceOption {
+  value: string;
+  label: string;
+  label_en?: string;
+}
+
+/** Lo propio de cada tipo de parámetro (`tlaku.script({ params })`); el contrato está en `docs/diseno-scripts.md` §3.4. */
+export type ScriptParamSpec =
+  | { type: 'number'; default: number; min?: number; max?: number; step?: number; unit?: string }
+  | { type: 'integer'; default: number; min?: number; max?: number }
+  | { type: 'text'; default: string; max_length: number }
+  | { type: 'list'; default: string[]; max_items: number; max_length: number }
+  | { type: 'bool'; default: boolean }
+  | { type: 'choice'; default: string; options: ScriptChoiceOption[] }
+  | { type: 'layer'; default: string };
+
+/** Un parámetro declarado: `key` es su nombre en `p`; `label_en` es el rótulo en inglés (opcional). */
+export type ScriptParam = { key: string; label: string; label_en?: string } & ScriptParamSpec;
+
+/** Valor de un parámetro en el formulario (los mismos tipos que recibe `run`, y la lista como arreglo de textos). */
+export type ScriptValue = number | string | boolean | string[];
 
 /** Un fallo de un script: el texto ya viene en el idioma de la interfaz; `line`/`column` cuentan desde 1. */
 export interface ScriptFailure {

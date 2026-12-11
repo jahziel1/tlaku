@@ -4,19 +4,27 @@
 
 use crate::error::ScriptError;
 use crate::limits::Limits;
+use crate::params::ParamDecl;
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::time::Duration;
 use tlaku_doc::Document;
 use tlaku_mcp::design_ops::{MAX_OBJECTS, Op, doc_bbox, layer_infos, object_info};
 
 /// Lo que un script declara con `tlaku.script({...})`.
-#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ScriptMeta {
     pub api: u64,
     pub name: String,
     pub description: String,
+    /// Nombre y descripción en inglés (opcionales; la interfaz usa los que correspondan a su idioma).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_en: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description_en: Option<String>,
+    /// El formulario: los parámetros en el orden en que el script los declaró.
+    pub params: Vec<ParamDecl>,
 }
 
 /// Lo que el script ve del diseño: **solo lectura** y sin rutas del disco (`tlaku.doc`).
@@ -28,6 +36,9 @@ pub struct EngineInput {
     pub object_ids: HashSet<String>,
     /// Ids de grupos del diseño (un id de grupo no es un objeto simple).
     pub group_ids: HashSet<String>,
+    /// Valores de `params` que mandó la interfaz (sin validar: el motor los valida y acota contra lo
+    /// que el script declaró). Vacío = todos los `default`.
+    pub values: Map<String, Value>,
 }
 
 impl EngineInput {
@@ -50,7 +61,14 @@ impl EngineInput {
             doc_json: value.to_string(),
             object_ids: doc.objects.iter().map(|o| o.id.clone()).collect(),
             group_ids: doc.objects.iter().filter_map(|o| o.group.clone()).collect(),
+            values: Map::new(),
         }
+    }
+
+    /// Los valores del formulario (`params`) con los que se llamará a `run`.
+    pub fn with_values(mut self, values: Map<String, Value>) -> Self {
+        self.values = values;
+        self
     }
 }
 

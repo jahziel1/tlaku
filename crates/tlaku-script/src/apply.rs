@@ -8,6 +8,7 @@ use crate::engine::{EngineInput, RegisteredOp, ScriptEngine, ScriptMeta};
 use crate::error::{ErrorKind, ScriptError};
 use crate::limits::Limits;
 use serde::Serialize;
+use serde_json::{Map, Value};
 use std::time::{Duration, Instant};
 use tlaku_doc::Document;
 use tlaku_mcp::design_ops::{AllowedDirs, Batch, Effects};
@@ -35,7 +36,7 @@ pub struct ScriptRun {
     pub elapsed: Duration,
 }
 
-/// Corre un script contra `doc` y devuelve el documento propuesto. No modifica `doc`.
+/// Corre un script contra `doc` con los valores por omisión de sus parámetros. No modifica `doc`.
 pub fn run_script(
     engine: &dyn ScriptEngine,
     source: &str,
@@ -43,8 +44,20 @@ pub fn run_script(
     selection: &[String],
     limits: &Limits,
 ) -> Result<ScriptRun, ScriptError> {
+    run_script_with(engine, source, doc, selection, &Map::new(), limits)
+}
+
+/// Como [`run_script`], con los valores del formulario de `params` (el motor los valida y acota).
+pub fn run_script_with(
+    engine: &dyn ScriptEngine,
+    source: &str,
+    doc: &Document,
+    selection: &[String],
+    values: &Map<String, Value>,
+    limits: &Limits,
+) -> Result<ScriptRun, ScriptError> {
     let started = Instant::now();
-    let input = EngineInput::from_document(doc, selection);
+    let input = EngineInput::from_document(doc, selection).with_values(values.clone());
     let out = engine.run(source, &input, limits)?;
     let (document, summary, notes) = apply_ops(doc, &out.ops, limits)?;
     Ok(ScriptRun {

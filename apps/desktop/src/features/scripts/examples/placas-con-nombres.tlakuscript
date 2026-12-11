@@ -1,0 +1,31 @@
+tlaku.script({
+  api: 1,
+  name: 'Placas con nombres',
+  name_en: 'Name plates',
+  description: 'Una placa por nombre, tan ancha como lo pida el texto, con un agujero a la izquierda.',
+  description_en: 'One plate per name, as wide as the text needs, with a hole on the left.',
+  params: {
+    names:   { type: 'list', label: 'Nombres (uno por línea)', label_en: 'Names (one per line)', default: ['Ana', 'Luis', 'Marta'], max_items: 40 },
+    height:  { type: 'number', label: 'Alto de la placa', label_en: 'Plate height', unit: 'mm', default: 18, min: 8, max: 80 },
+    text:    { type: 'number', label: 'Altura del texto', label_en: 'Text height', unit: 'mm', default: 7, min: 2, max: 40 },
+    margin:  { type: 'number', label: 'Margen', label_en: 'Margin', unit: 'mm', default: 4, min: 1, max: 20 },
+    gap:     { type: 'number', label: 'Separación', label_en: 'Gap', unit: 'mm', default: 3, min: 0, max: 30 },
+    cut:     { type: 'layer', label: 'Capa de corte', label_en: 'Cut layer', default: 'Corte' },
+    engrave: { type: 'layer', label: 'Capa del texto', label_en: 'Text layer', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, measure } = tlaku;
+    const hole = 3.5;                                   // diámetro del agujero, mm
+    let y = 0;
+    for (const name of p.names) {
+      const tw = measure.text(name, { size_mm: p.text }).w_mm;
+      const w = tw + 3 * p.margin + hole;
+      ops.addShape({ shape: 'rounded_rect', at: [0, y], w_mm: w, h_mm: p.height,
+                     r_mm: Math.min(3, p.height / 3), layer: p.cut });
+      ops.addShape({ shape: 'circle', at: [p.margin + hole / 2, y + p.height / 2], d_mm: hole, layer: p.cut });
+      ops.addText({ text: name, size_mm: p.text, at: [2 * p.margin + hole, y + p.height / 2],
+                    valign: 'middle', layer: p.engrave });
+      y += p.height + p.gap;
+    }
+  },
+});

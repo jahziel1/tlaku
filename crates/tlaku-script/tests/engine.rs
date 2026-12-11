@@ -313,3 +313,23 @@ fn the_dialog_example_script_runs() {
     assert_eq!(r.summary.created, 2);
     assert_eq!(r.summary.ops, 3);
 }
+
+#[test]
+fn errors_report_the_column_of_the_failing_call() {
+    // Línea 5, `nope()` empieza en la columna 5.
+    let src = "tlaku.script({\n  name: 'a',\n  run() {\n    const y = 1;\n    nope();\n  },\n});";
+    let e = run_on(src, &Document::default(), &[], &Limits::default()).unwrap_err();
+    assert_eq!((e.line, e.column), (Some(5), Some(5)), "{e:?}");
+    assert!(e.to_string().starts_with("line 5, column 5:"), "{e}");
+    // Una operación inválida: la columna cae dentro de la llamada (después de la sangría).
+    let src = "tlaku.script({\n  name: 'a',\n  run() {\n        tlaku.ops.addShape({ shape: 'rect', ancho: 3 });\n  },\n});";
+    let e = run_on(src, &Document::default(), &[], &Limits::default()).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::BadOp);
+    assert_eq!(e.line, Some(4));
+    assert!(e.column.is_some_and(|c| c >= 9), "{e:?}");
+    // Un fallo de `params` sale en la línea de `tlaku.script`.
+    let src = "\ntlaku.script({ name: 'a', params: { n: { type: 'nada' } }, run() {} });";
+    let e = run_on(src, &Document::default(), &[], &Limits::default()).unwrap_err();
+    assert_eq!((e.line, e.kind), (Some(2), ErrorKind::BadScript));
+    assert!(e.column.is_some());
+}

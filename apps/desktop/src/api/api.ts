@@ -26,6 +26,7 @@ import type {
   McpLaunchInfo,
   ScriptInspectReply,
   ScriptRunReply,
+  ScriptValue,
   ProbeTouch,
   RealtimeCommand,
   RuidaApplyReport,
@@ -534,9 +535,10 @@ export interface LaserApi {
   scriptInspect(args: { source: string }): Promise<ScriptInspectReply>;
   /**
    * Corre el script sobre `document` (con `selection` como ids) y devuelve el diseño propuesto; el abierto no se
-   * toca. Un fallo del script vuelve como `status: 'error'` con su línea.
+   * toca. Un fallo del script vuelve como `status: 'error'` con su línea. `values` son los valores del formulario de
+   * `params` (el motor los valida y acota; sin ellos, los `default`).
    */
-  scriptRun(args: { source: string; document: Document; selection: string[] }): Promise<ScriptRunReply>;
+  scriptRun(args: { source: string; document: Document; selection: string[]; values?: Record<string, ScriptValue> }): Promise<ScriptRunReply>;
   /** Archivos con los que se lanzó la app (o que llegaron antes de estar lista); desde aquí llegan por `app://open-files`. */
   openRequestsTake(): Promise<string[]>;
 

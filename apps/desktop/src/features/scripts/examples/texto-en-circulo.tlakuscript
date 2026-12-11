@@ -1,0 +1,30 @@
+tlaku.script({
+  api: 1,
+  name: 'Texto en círculo',
+  name_en: 'Text on a circle',
+  description: 'Reparte las letras sobre un arco, de izquierda a derecha por la parte de arriba.',
+  description_en: 'Spreads the letters along an arc, left to right across the top.',
+  params: {
+    text:   { type: 'text', label: 'Texto', label_en: 'Text', default: 'GRACIAS POR VENIR', max_length: 100 },
+    radius: { type: 'number', label: 'Radio', label_en: 'Radius', unit: 'mm', default: 30, min: 5, max: 300 },
+    size:   { type: 'number', label: 'Altura de letra', label_en: 'Letter height', unit: 'mm', default: 6, min: 1, max: 60 },
+    arc:    { type: 'number', label: 'Arco', label_en: 'Arc', unit: '°', default: 240, min: 20, max: 360 },
+    ring:   { type: 'bool', label: 'Dibujar el aro', label_en: 'Draw the ring', default: true },
+    layer:  { type: 'layer', label: 'Capa', label_en: 'Layer', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, geo } = tlaku;
+    const chars = Array.from(p.text);
+    const step = chars.length > 1 ? p.arc / (chars.length - 1) : 0;
+    const first = 90 + p.arc / 2;                       // arranca a la izquierda de la cima
+    chars.forEach((ch, i) => {
+      if (ch.trim() === '') return;
+      const a = first - i * step;
+      const [x, y] = geo.polar(0, 0, p.radius, a);
+      const id = ops.addText({ text: ch, size_mm: p.size, at: [x, y], align: 'center',
+                               valign: 'bottom', layer: p.layer });
+      ops.transform({ ids: id, rotate_deg: a - 90, pivot_mm: [x, y] });
+    });
+    if (p.ring) ops.addShape({ shape: 'circle', at: [0, 0], d_mm: 2 * (p.radius - 3), layer: p.layer });
+  },
+});

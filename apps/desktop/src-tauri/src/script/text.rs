@@ -45,6 +45,7 @@ pub fn view(e: &ScriptError) -> ErrorView {
         ErrorKind::NoScript => tr!("desktop.script.no_script"),
         ErrorKind::ScriptTwice => tr!("desktop.script.script_twice"),
         ErrorKind::BadScript => tr!("desktop.script.bad_script", detail = &e.message),
+        ErrorKind::BadParam { .. } => tr!("desktop.script.bad_param", detail = &e.message),
         ErrorKind::BadOp => tr!("desktop.script.bad_op", detail = &e.message),
         ErrorKind::Batch => tr!("desktop.script.batch", detail = &e.message),
         ErrorKind::BatchTimeout { limit_ms } => {
