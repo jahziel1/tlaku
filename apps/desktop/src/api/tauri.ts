@@ -22,6 +22,8 @@ export function createTauriApi(): LaserApi {
     mcpBridgeConfigure: (a) => call('mcpBridgeConfigure', a),
     mcpBridgeReply: (a) => call('mcpBridgeReply', a),
     openRequestsTake: () => call('openRequestsTake'),
+    scriptInspect: (a) => call('scriptInspect', a),
+    scriptRun: (a) => call('scriptRun', a),
     importFile: (a) => call('importFile', a),
     saveProject: (a) => call('saveProject', a),
     loadProject: (a) => call('loadProject', a),

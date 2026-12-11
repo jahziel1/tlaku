@@ -486,7 +486,12 @@ usa un ajuste en su láser (primero la Falcon2 con ajustes ya conocidos).
 
 ## 6. Scripts / plugins con JavaScript en sandbox
 
-**(a) Estado: No existe.** Hay tres piezas cercanas: la **automatización UDP** (M54: `PING`, `LOAD`, `START`,
+**Avance (S1 hecho):** el motor (`crates/tlaku-script`, `rquickjs`), la API mínima (`tlaku.script`, `tlaku.doc`,
+`tlaku.ops.*`) y el diálogo «Herramientas > Scripts de diseño…» con vista previa y un solo paso de Deshacer
+existen; faltan S2 (parámetros, ayudas, ejemplos) y S3 (tablet, proceso hijo, «Mis scripts»). Ver
+`docs/diseno-scripts.md`, `docs/app-api/scripts.md` y `docs/manual/06d-scripts.md`.
+
+**(a) Estado (antes de S1): No existía.** Hay tres piezas cercanas: la **automatización UDP** (M54: `PING`, `LOAD`, `START`,
 `STATUS`, `STOP`; `START` abre el diálogo y no arranca solo), el **control remoto por celular** (M56) y el
 registro de comandos de la interfaz (`CommandDef`, `ALL_COMMANDS`). **La lista permitida de la ola 7 (IA) no
 está implementada:** la ola 7 es solo el plan de `docs/plan-completo.md` (sección «Ola 7»); no hay código con
@@ -1005,7 +1010,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 | 3. Calculadora de costos | **Hecho**, con cotización imprimible para el cliente | Alta | Media-alta (30 y 27 votos) | S-M |
 | 4. Cola e historial | **Hecho** (historial en archivo con ajustes, cola guiada, retomar tras un cierre) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |
 | 5. Biblioteca comunitaria | **Hecho en lo técnico (Ola D)**: catálogo publicado, navegador y caché sin conexión; faltan aportes reales (0) y firma | Alta técnicamente; depende de la masa crítica | Media implícita (foros) | M |
-| 6. Scripts en sandbox | No existe | Media (Boa o rquickjs; depende de la lista permitida de la ola 7) | Alta en votos (114, 79, 40), usuarios avanzados | L |
+| 6. Scripts en sandbox | **Parcial (S1 hecho):** motor `rquickjs`, API mínima y diálogo con vista previa; faltan parámetros, ayudas y tablet (S2, S3) | Media-alta (`rquickjs` compila y pasa `cargo deny`; usa las operaciones del MCP) | Alta en votos (114, 79, 40), usuarios avanzados | L |
 | 7. Nesting | **Hecho** (`tlaku-nest`, con varias hojas, retazos, veta y agrupación por capa; medido contra ESICUP) | Alta | Alta, ya cubierta (113 votos; LightBurn lo cobra en Pro) | L solo si se cambia de motor |
 | 8. Vista previa realista | **Hecho en su versión reducida (Ola D, 2026-10-15): vista «por tonos» aproximada, calibrable; sin texturas** (antes: Parcial, tono por potencia en trazos) | Media-baja si es "realista"; media si es tonal | Baja (4 y 5 votos) | M (tonal), L (texturas) |
 | 10. Historial de versiones | **Hecho (Ola C, 2026-10-15)**; antes: Parcial (deshacer y recuperación; no tras guardar) | Alta | Baja-media (12, 11, 14 votos) | M |

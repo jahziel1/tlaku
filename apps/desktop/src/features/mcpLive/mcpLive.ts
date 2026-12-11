@@ -61,9 +61,10 @@ export function startMcpLive(): () => void {
   sync();
   const unsubscribe = useStore.subscribe((s, prev) => {
     if (s.prefs.mcpLive !== prev.prefs.mcpLive) sync();
-    // Con el interruptor apagado no queda nada esperando; si cambió el diseño, las propuestas caducan.
+    // Con el interruptor apagado no queda nada esperando del agente; si cambió el diseño, las propuestas
+    // (del agente y de un script, que no dependen del interruptor) caducan.
     if (!s.prefs.mcpLive) closeProposals();
-    else if (useProposals.getState().open.length > 0) expireStaleProposals();
+    if (useProposals.getState().open.length > 0) expireStaleProposals();
   });
   return () => {
     stopped = true;

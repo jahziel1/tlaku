@@ -1,0 +1,87 @@
+import { roundedRectBez } from '@/lib/bezpath';
+import { translation } from '@/lib/geometry';
+import type { LaserApi } from '../api';
+import type { DesignObject, ScriptFailure } from '../types';
+
+type Lag = <T>(value: () => T) => Promise<T>;
+
+/** Lo que el motor de scripts simulado vio (para las pruebas). */
+export interface MockScript {
+  inspects: number;
+  runs: number;
+}
+
+const fail = (message: string, line: number | null = null): { status: 'error'; error: ScriptFailure } => ({
+  status: 'error',
+  error: { message, line, column: line === null ? null : 1 },
+});
+
+/** Número de línea (desde 1) del primer texto que cumple `re`, o `null`. */
+function lineOf(source: string, re: RegExp): number | null {
+  const at = source.search(re);
+  return at < 0 ? null : source.slice(0, at).split('\n').length;
+}
+
+function declared(source: string): { name: string; description: string } | null {
+  if (!/tlaku\.script\s*\(/.test(source)) return null;
+  const name = /name\s*:\s*(['"`])(.*?)\1/.exec(source)?.[2] ?? 'Script';
+  const description = /description\s*:\s*(['"`])(.*?)\1/.exec(source)?.[2] ?? '';
+  return { name, description };
+}
+
+/**
+ * Motor de scripts simulado (modo mock): **no ejecuta JavaScript**. Lee el nombre y la descripción con
+ * expresiones regulares y, por cada `tlaku.ops.addShape(` / `addText(` del texto, agrega un rectángulo
+ * al documento; un `while (true)` da el error de tiempo y un `throw` o `nope(` uno de ejecución, con su
+ * línea. Sirve para ver el diálogo y la vista previa sin Tauri; el comportamiento real está en Rust.
+ */
+export function mockScript(lag: Lag): Pick<LaserApi, 'scriptInspect' | 'scriptRun'> & { script: MockScript } {
+  const script: MockScript = { inspects: 0, runs: 0 };
+  return {
+    script,
+    scriptInspect: ({ source }) =>
+      lag(() => {
+        script.inspects++;
+        const meta = declared(source);
+        if (!meta) return fail('El archivo no llama a tlaku.script({ ... }), así que no define ningún script.');
+        return { status: 'ok' as const, meta: { api: 1, ...meta } };
+      }),
+    scriptRun: ({ source, document, selection }) =>
+      lag(() => {
+        script.runs++;
+        const meta = declared(source);
+        if (!meta) return fail('El archivo no llama a tlaku.script({ ... }), así que no define ningún script.');
+        const loop = lineOf(source, /while\s*\(\s*true\s*\)/);
+        if (loop !== null) return fail('El script tardó más de 2 s y se detuvo. Tu diseño no cambió.', loop);
+        const thrown = lineOf(source, /\bthrow\b|\bnope\s*\(/);
+        if (thrown !== null) return fail('ReferenceError: nope is not defined', thrown);
+        const count = Math.min(1000, (source.match(/\bops\.(addShape|addText)\s*\(/g) ?? []).length);
+        const layer = document.layers[0]?.color ?? '#ff0000';
+        const taken = new Set(document.objects.map((o) => o.id));
+        const added: DesignObject[] = [];
+        for (let i = 0, n = 0; i < count; i++) {
+          let id = `s_${++n}`;
+          while (taken.has(id)) id = `s_${++n}`;
+          taken.add(id);
+          added.push({
+            id,
+            layer,
+            transform: translation(10 + 30 * i, 10),
+            kind: { type: 'vector', paths: [roundedRectBez(0, 0, 20, 12, 2)] },
+            locked: false,
+            hidden: false,
+            group: null,
+          } as DesignObject);
+        }
+        void selection;
+        return {
+          status: 'ok' as const,
+          name: meta.name,
+          document: { ...document, objects: [...document.objects, ...added] },
+          summary: { created: added.length, changed: 0, deleted: 0, ops: count },
+          notes: [],
+          stats: { ms: 3, ops: count },
+        };
+      }),
+  };
+}

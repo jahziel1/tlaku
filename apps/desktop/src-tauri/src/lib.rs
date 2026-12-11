@@ -29,6 +29,7 @@ mod open_files;
 mod prefs;
 mod probe;
 mod remote;
+mod script;
 mod settings_backup;
 pub mod smoke;
 mod templates;
@@ -322,6 +323,8 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             edit::trace::trace_image,
             edit::trace::trace_image_bytes,
             edit::cut_preview::design_cut_preview,
+            script::run::script_inspect,
+            script::run::script_run,
             edit::trace::vectors_to_bitmap,
             edit::trace::save_processed_image,
             edit::imaging::preview_image,

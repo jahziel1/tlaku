@@ -41,19 +41,20 @@ function ProposalDialog({ proposal }: { proposal: Proposal }) {
     };
   }, [current, proposal.document]);
 
+  const script = proposal.source === 'script';
   const discard = () => decideProposal(proposal.id, 'discarded');
   return (
     <Modal labelId={titleId} onClose={discard} backdropClassName="modal" cardClassName="modal__card mcp-prop" initialFocus="[data-autofocus]" guardOutside>
       <div className="modal__head">
         <div className="mcp-prop__head">
           <h2 id={titleId} className="modal__title">
-            {t('help.mcp.proposal.title')}
+            {t(script ? 'scripts.proposal.title' : 'help.mcp.proposal.title')}
           </h2>
-          <span className="hint mcp-prop__from">{t('help.mcp.proposal.from', { name, label: proposal.label })}</span>
+          <span className="hint mcp-prop__from">{t(script ? 'scripts.proposal.from' : 'help.mcp.proposal.from', { name, label: proposal.label })}</span>
         </div>
       </div>
       <div className="modal__body mcp-prop__body">
-        <p className="hint">{t('help.mcp.proposal.intro')}</p>
+        <p className="hint">{t(script ? 'scripts.proposal.intro' : 'help.mcp.proposal.intro')}</p>
         {compare && (
           <div className="mcp-prop__panes">
             <figure className="mcp-prop__pane">
@@ -62,14 +63,14 @@ function ProposalDialog({ proposal }: { proposal: Proposal }) {
             </figure>
             <figure className="mcp-prop__pane">
               <figcaption>{t('help.mcp.proposal.proposed')}</figcaption>
-              <ProposalPreview doc={compare.next} highlight={compare.add} alt={t('help.mcp.proposal.proposedAlt')} />
+              <ProposalPreview doc={compare.next} highlight={compare.add} alt={t(script ? 'scripts.proposal.proposedAlt' : 'help.mcp.proposal.proposedAlt')} />
             </figure>
           </div>
         )}
         <p className="mcp-prop__summary" role="status">
           {compare ? summarizeDiff(compare.diff.added.length, compare.diff.changed.length, compare.diff.removed.length) : ''}
         </p>
-        <p className="hint">{t('help.mcp.proposal.expires', { min: Math.max(1, Math.ceil(proposal.timeoutS / 60)) })}</p>
+        {!script && <p className="hint">{t('help.mcp.proposal.expires', { min: Math.max(1, Math.ceil(proposal.timeoutS / 60)) })}</p>}
         {blocked && (
           <p className="hint hint--danger" role="alert">
             {t('help.mcp.proposal.jobBlocked')}
@@ -89,7 +90,7 @@ function ProposalDialog({ proposal }: { proposal: Proposal }) {
 }
 
 /**
- * Ventana de una propuesta del agente (modo propuesta del MCP en vivo): muestra el diseño actual y el
+ * Ventana de una propuesta del agente (modo propuesta del MCP en vivo) o de un script (diálogo «Scripts»): muestra el diseño actual y el
  * propuesto lado a lado, con Aplicar y Descartar. Va una a la vez (la más antigua primero). Nada de
  * esto toca la máquina.
  */

@@ -96,8 +96,17 @@ function looksLikeDocument(d: unknown): d is Document {
 }
 
 /** Quién aplica el documento: cambia la etiqueta del historial y el aviso. */
+export type ApplySource = 'agent' | 'tablet' | 'script';
+
+/** Textos por quién aplica: etiqueta por omisión (si no trae una) y aviso al terminar. */
+const SOURCE_TEXT = {
+  agent: { label: 'help.mcp.live.defaultLabel', applied: 'help.mcp.live.applied' },
+  tablet: { label: 'tablet.sync.defaultLabel', applied: 'tablet.sync.applied' },
+  script: { label: 'scripts.defaultLabel', applied: 'scripts.applied' },
+} as const;
+
 export interface ApplyOptions {
-  source: 'agent' | 'tablet';
+  source: ApplySource;
   /**
    * Ajusta el documento que llega antes de aplicarlo (recibe el actual de la pestaña). Si lanza un
    * `BridgeFault`, no se aplica nada. La tablet lo usa para devolverle las rutas del disco que no vio.
@@ -141,14 +150,14 @@ export function applyToTab(params: ApplyParams, options: ApplyOptions): { revisi
     if (!now) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
     document = options.prepare(document, now);
   }
-  const label = params.label.trim() || t(options.source === 'tablet' ? 'tablet.sync.defaultLabel' : 'help.mcp.live.defaultLabel');
+  const label = params.label.trim() || t(SOURCE_TEXT[options.source].label);
   const changed = s.runInTab(params.tab_id, () => state().applyAgentDocument(document, label, options.source));
   if (changed === undefined) throw new BridgeFault('not_found', `There is no tab "${params.tab_id}".`);
   const after = state();
   const revision = tabRevision(after, params.tab_id) ?? current;
   if (changed) {
     const name = tabLabel(tabViews(after).find((v) => v.id === params.tab_id) ?? view, after.tabs.length > 1);
-    after.notify('info', t(options.source === 'tablet' ? 'tablet.sync.applied' : 'help.mcp.live.applied', { name, label }));
+    after.notify('info', t(SOURCE_TEXT[options.source].applied, { name, label }));
   }
   return { revision };
 }
@@ -182,7 +191,10 @@ function settleProposal(p: Proposal, reply: McpBridgeReply): void {
 export function expireProposal(p: Proposal, why: 'change' | 'time'): void {
   const open = useProposals.getState().open.some((o) => o.id === p.id);
   settleProposal(p, { result: { decision: 'expired' satisfies Decision } });
-  if (open) state().notify('info', t(why === 'time' ? 'help.mcp.proposal.expiredTime' : 'help.mcp.proposal.expiredChange'));
+  if (open) {
+    const key = p.source === 'script' ? 'scripts.proposal.expiredChange' : why === 'time' ? 'help.mcp.proposal.expiredTime' : 'help.mcp.proposal.expiredChange';
+    state().notify('info', t(key));
+  }
 }
 
 /** `propose_document`: muestra el diseño propuesto y espera la decisión del usuario (Aplicar / Descartar). */
@@ -209,6 +221,7 @@ export function proposeDocumentResult(params: ApplyParams & { timeout_s?: number
   return new Promise<McpBridgeReply>((settle) => {
     const proposal: Proposal = {
       id: ++nextProposal,
+      source: 'agent',
       tabId: params.tab_id,
       label: params.label.trim() || t('help.mcp.live.defaultLabel'),
       baseRevision: params.base_revision,
@@ -218,6 +231,34 @@ export function proposeDocumentResult(params: ApplyParams & { timeout_s?: number
     };
     useProposals.setState((st) => ({ open: [...st.open, proposal] }));
     timers.set(proposal.id, setTimeout(() => expireProposal(proposal, 'time'), timeoutS * 1000));
+  });
+}
+
+/**
+ * Propuesta de un **script** (diálogo «Scripts»): la misma ventana Antes/Propuesta que la del agente, abierta en
+ * local. No hay puente ni plazo (la persona está en la pantalla): solo caduca si el diseño cambia o se cierra la
+ * pestaña. Aplicar es una sola entrada de historial («Script: {nombre}»); Descartar no cambia nada.
+ * Devuelve `null` si no se pudo abrir (la pestaña no existe, hay un trabajo en curso desde ella o ya hay otra
+ * propuesta abierta en ella).
+ */
+export function proposeScriptResult(params: { tabId: string; name: string; document: Document }): Promise<'applied' | 'discarded' | 'expired'> | null {
+  const s = state();
+  if (!tabViews(s).some((v) => v.id === params.tabId)) return null;
+  if (isJobOrigin(s, params.tabId)) return null;
+  if (hasOpenProposal(params.tabId) || !looksLikeDocument(params.document)) return null;
+  const baseRevision = tabRevision(s, params.tabId) ?? 0;
+  return new Promise((resolve) => {
+    const proposal: Proposal = {
+      id: ++nextProposal,
+      source: 'script',
+      tabId: params.tabId,
+      label: params.name.trim() || t('scripts.defaultLabel'),
+      baseRevision,
+      document: normalizeLayers(params.document),
+      timeoutS: 0,
+      settle: (reply) => resolve(reply.error ? 'discarded' : ((reply.result as { decision: 'applied' | 'discarded' | 'expired' }).decision ?? 'discarded')),
+    };
+    useProposals.setState((st) => ({ open: [...st.open, proposal] }));
   });
 }
 
@@ -234,7 +275,7 @@ function resolveProposal(p: Proposal, decision: 'applied' | 'discarded'): McpBri
   }
   try {
     deciding = true;
-    const { revision } = applyDocumentResult({ tab_id: p.tabId, base_revision: p.baseRevision, label: p.label, document: p.document }, true) as { revision: number };
+    const { revision } = applyToTab({ tab_id: p.tabId, base_revision: p.baseRevision, label: p.label, document: p.document }, { source: p.source === 'script' ? 'script' : 'agent', fromProposal: true });
     deciding = false;
     const reply: McpBridgeReply = { result: { decision: 'applied' satisfies Decision, revision } };
     settleProposal(p, reply);
@@ -265,7 +306,8 @@ export function decideProposal(id: number, decision: 'applied' | 'discarded'): v
  * pestaña: Aplicar está desactivado; la propuesta sigue abierta) y `conflict` (ya caducó porque el usuario editó).
  */
 export function decideProposalResult(params: { tab_id: string; decision: 'apply' | 'discard' }): { decision: 'applied' | 'discarded'; revision?: number } {
-  const p = useProposals.getState().open.find((o) => o.tabId === params.tab_id);
+  // Solo las del agente: una propuesta de un script la decide la persona en la ventana, nunca el chat.
+  const p = useProposals.getState().open.find((o) => o.tabId === params.tab_id && o.source === 'agent');
   if (!p) throw new BridgeFault('no_proposal', `There is no proposal waiting for the user in tab "${params.tab_id}" (it may already have been decided or expired).`);
   if (params.decision === 'apply' && isJobOrigin(state(), p.tabId)) {
     throw new BridgeFault('busy', 'A job is running from this tab, so Apply is disabled. The proposal is still open; the user can apply it when the job finishes.');
@@ -279,9 +321,10 @@ export function decideProposalResult(params: { tab_id: string; decision: 'apply'
   return out as { decision: 'applied' | 'discarded'; revision?: number };
 }
 
-/** Cierra todas las propuestas con un error (se apagó la conexión en vivo o la interfaz se desmonta). */
+/** Cierra las propuestas del agente con un error (se apagó la conexión en vivo o la interfaz se desmonta). */
 export function closeProposals(): void {
-  for (const p of useProposals.getState().open) {
+  // Las de un script no dependen de la conexión en vivo: se quedan hasta que la persona decida o caduquen.
+  for (const p of useProposals.getState().open.filter((o) => o.source === 'agent')) {
     settleProposal(p, { error: { code: 'live_disabled', message: 'Live connection was turned off in Tlaku before the user decided. Nothing was changed.' } });
   }
 }

@@ -64,6 +64,19 @@ pub use http::{
 };
 pub use server::TlakuServer;
 
+/// Lo que reutilizan los scripts (`tlaku-script`): el **mismo** lenguaje de operaciones que
+/// `tlaku_apply_ops` y las mismas descripciones de objetos y capas. Una sola lista de operaciones:
+/// la del enum `Op`.
+pub mod design_ops {
+    pub use crate::describe::{LayerInfo, ObjectInfo, doc_bbox, layer_infos, object_info};
+    pub use crate::error::ToolError;
+    pub use crate::ops::{
+        Batch, BatchFailure, Effects, MAX_OBJECTS, MAX_OPS, Op, op_names, parse_op, parse_ops,
+        parse_ops_limit,
+    };
+    pub use crate::paths::AllowedDirs;
+}
+
 use rmcp::ServiceExt;
 
 /// Atiende un cliente MCP por la entrada y salida estándar hasta que se cierre.

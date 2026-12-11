@@ -24,6 +24,8 @@ import type {
   McpBridgeReply,
   McpBridgeStatus,
   McpLaunchInfo,
+  ScriptInspectReply,
+  ScriptRunReply,
   ProbeTouch,
   RealtimeCommand,
   RuidaApplyReport,
@@ -523,6 +525,16 @@ export interface LaserApi {
   mcpBridgeConfigure(args: { enabled: boolean }): Promise<McpBridgeStatus>;
   /** Contesta una petición `mcp://request`. `false` si ya nadie la esperaba (venció). */
   mcpBridgeReply(args: { req: number; reply: McpBridgeReply }): Promise<boolean>;
+  /**
+   * Scripts en un motor aislado (`src-tauri/src/script/`, `docs/app-api/scripts.md`): lee lo que el archivo declara
+   * (sin ejecutar `run`). Nunca toca el diseño ni la máquina.
+   */
+  scriptInspect(args: { source: string }): Promise<ScriptInspectReply>;
+  /**
+   * Corre el script sobre `document` (con `selection` como ids) y devuelve el diseño propuesto; el abierto no se
+   * toca. Un fallo del script vuelve como `status: 'error'` con su línea.
+   */
+  scriptRun(args: { source: string; document: Document; selection: string[] }): Promise<ScriptRunReply>;
   /** Archivos con los que se lanzó la app (o que llegaron antes de estar lista); desde aquí llegan por `app://open-files`. */
   openRequestsTake(): Promise<string[]>;
 
@@ -1124,6 +1136,8 @@ export const COMMAND_NAMES = {
   mcpBridgeConfigure: 'mcp_bridge_configure',
   mcpBridgeReply: 'mcp_bridge_reply',
   openRequestsTake: 'open_requests_take',
+  scriptInspect: 'script_inspect',
+  scriptRun: 'script_run',
   importFile: 'import_file',
   saveProject: 'save_project',
   loadProject: 'load_project',

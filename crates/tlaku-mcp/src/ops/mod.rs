@@ -135,66 +135,71 @@ fn known_fields() -> &'static HashMap<String, HashSet<String>> {
 
 /// Lee los `ops` crudos del JSON. Los errores dicen el índice de la operación y qué corregir.
 pub fn parse_ops(values: &[Value]) -> ToolResult<Vec<Op>> {
+    parse_ops_limit(values, MAX_OPS)
+}
+
+/// Como [`parse_ops`] con otro tope de operaciones por lote (los scripts usan uno mayor).
+pub fn parse_ops_limit(values: &[Value], max_ops: usize) -> ToolResult<Vec<Op>> {
     if values.is_empty() {
         fail!("ops is empty: send at least one operation.");
     }
-    if values.len() > MAX_OPS {
+    if values.len() > max_ops {
         fail!(
-            "Too many operations ({}): the limit is {MAX_OPS} per batch. Split the batch.",
+            "Too many operations ({}): the limit is {max_ops} per batch. Split the batch.",
             values.len()
         );
     }
-    let mut out = Vec::with_capacity(values.len());
-    for (i, v) in values.iter().enumerate() {
-        let Some(obj) = v.as_object() else {
-            fail!("ops[{i}] must be an object like {{\"op\": \"add_shape\", ...}}.");
-        };
-        let name = obj.get("op").and_then(Value::as_str).unwrap_or("");
-        if let Some(allowed) = known_fields().get(name) {
-            let mut unknown: Vec<&str> = obj
-                .keys()
-                .map(String::as_str)
-                .filter(|k| !allowed.contains(*k))
-                .collect();
-            unknown.sort_unstable();
-            if !unknown.is_empty() {
-                let mut valid: Vec<&str> = allowed.iter().map(String::as_str).collect();
-                valid.sort_unstable();
-                fail!(
-                    "ops[{i}] ({name}): unknown field(s) {}. Valid fields: {}.",
-                    unknown.join(", "),
-                    valid.join(", ")
-                );
-            }
-        }
-        match serde_json::from_value::<Op>(v.clone()) {
-            Ok(op) => out.push(op),
-            Err(e) => {
-                let valid: Vec<&String> = {
-                    let mut k: Vec<&String> = known_fields().keys().collect();
-                    k.sort();
-                    k
-                };
-                let hint = if name.is_empty() || !known_fields().contains_key(name) {
-                    format!(
-                        " Valid ops: {}.",
-                        valid
-                            .iter()
-                            .map(|s| s.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )
-                } else {
-                    String::new()
-                };
-                fail!(
-                    "ops[{i}] ({}): {e}.{hint}",
-                    if name.is_empty() { "?" } else { name }
-                );
-            }
+    values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| parse_op(i, v))
+        .collect()
+}
+
+/// Nombres (`op`) de todas las operaciones del lenguaje, en orden alfabético.
+pub fn op_names() -> Vec<String> {
+    let mut v: Vec<String> = known_fields().keys().cloned().collect();
+    v.sort();
+    v
+}
+
+/// Lee una sola operación cruda; `i` es su posición en el lote (solo para el mensaje).
+pub fn parse_op(i: usize, v: &Value) -> ToolResult<Op> {
+    let Some(obj) = v.as_object() else {
+        fail!("ops[{i}] must be an object like {{\"op\": \"add_shape\", ...}}.");
+    };
+    let name = obj.get("op").and_then(Value::as_str).unwrap_or("");
+    if let Some(allowed) = known_fields().get(name) {
+        let mut unknown: Vec<&str> = obj
+            .keys()
+            .map(String::as_str)
+            .filter(|k| !allowed.contains(*k))
+            .collect();
+        unknown.sort_unstable();
+        if !unknown.is_empty() {
+            let mut valid: Vec<&str> = allowed.iter().map(String::as_str).collect();
+            valid.sort_unstable();
+            fail!(
+                "ops[{i}] ({name}): unknown field(s) {}. Valid fields: {}.",
+                unknown.join(", "),
+                valid.join(", ")
+            );
         }
     }
-    Ok(out)
+    match serde_json::from_value::<Op>(v.clone()) {
+        Ok(op) => Ok(op),
+        Err(e) => {
+            let hint = if name.is_empty() || !known_fields().contains_key(name) {
+                format!(" Valid ops: {}.", op_names().join(", "))
+            } else {
+                String::new()
+            };
+            fail!(
+                "ops[{i}] ({}): {e}.{hint}",
+                if name.is_empty() { "?" } else { name }
+            );
+        }
+    }
 }
 
 /// Lo que una operación creó, cambió o borró.
@@ -205,6 +210,14 @@ pub struct Effects {
     pub deleted: Vec<String>,
     /// Avisos y datos útiles (hueco de un contorno que no se pudo cerrar, avisos del importador).
     pub notes: Vec<String>,
+}
+
+/// La operación que hizo fallar un lote (`index` cuenta desde 0) y por qué.
+#[derive(Debug, Clone)]
+pub struct BatchFailure {
+    pub index: usize,
+    pub op: &'static str,
+    pub message: String,
 }
 
 /// Lote en ejecución sobre una copia del documento.
@@ -222,8 +235,29 @@ impl<'a> Batch<'a> {
 
     /// Ejecuta las operaciones en orden; la primera que falla aborta todo el lote.
     pub fn run(&mut self, ops: &[Op]) -> ToolResult<Vec<(&'static str, Effects)>> {
+        self.run_steps(ops, |_| Ok(())).map_err(|f| {
+            ToolError::new(format!(
+                "ops[{}] ({}): {} No changes were applied.",
+                f.index, f.op, f.message
+            ))
+        })
+    }
+
+    /// Como [`Batch::run`], pero llama a `before(i)` antes de cada operación (un `Err` aborta el
+    /// lote: los scripts lo usan para el tope de tiempo) y dice **cuál** operación falló.
+    pub fn run_steps(
+        &mut self,
+        ops: &[Op],
+        mut before: impl FnMut(usize) -> Result<(), String>,
+    ) -> Result<Vec<(&'static str, Effects)>, BatchFailure> {
         let mut out = Vec::with_capacity(ops.len());
         for (i, op) in ops.iter().enumerate() {
+            let fail_at = |message: String| BatchFailure {
+                index: i,
+                op: op.name(),
+                message,
+            };
+            before(i).map_err(fail_at)?;
             let effects = match op {
                 Op::AddShape(p) => shapes::add_shape(self, p),
                 Op::AddText(p) => text::add_text(self, p),
@@ -236,18 +270,11 @@ impl<'a> Batch<'a> {
                 Op::Duplicate(p) => modify::duplicate(self, p),
                 Op::SetLayer(p) => modify::set_layer(self, p),
             }
-            .map_err(|e| {
-                ToolError::new(format!(
-                    "ops[{i}] ({}): {} No changes were applied.",
-                    op.name(),
-                    e.message()
-                ))
-            })?;
+            .map_err(|e| fail_at(e.message().to_string()))?;
             if self.doc.objects.len() > MAX_OBJECTS {
-                fail!(
-                    "ops[{i}] ({}): the document would exceed {MAX_OBJECTS} objects. No changes were applied.",
-                    op.name()
-                );
+                return Err(fail_at(format!(
+                    "the document would exceed {MAX_OBJECTS} objects."
+                )));
             }
             out.push((op.name(), effects));
         }

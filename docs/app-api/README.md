@@ -29,6 +29,7 @@ Este contrato se partió por área (antes era un solo archivo de 55 KB). Busca e
 | [control-remoto.md](control-remoto.md) | Servidor HTTP, seguridad, API, vista en vivo y aviso al terminar. | 9 |
 | [diseno-tablet.md](diseno-tablet.md) | Diseñar desde una tablet por la red local (T2a y T2b-1): servidor, emparejamiento, WebSocket con lista blanca de comandos de edición, sincronización del documento, calco por bytes y vista previa del corte (`get_device`, `design_cut_preview`). | 4 |
 | [camara.md](camara.md) | Comandos de la cámara (ola 4). | 3 |
+| [scripts.md](scripts.md) | Scripts de diseño en JavaScript (sandbox QuickJS): `script_inspect` y `script_run`; los errores vuelven como datos con línea y columna; no tocan la máquina ni están en la lista de la tablet. | 2 |
 | [mcp-puente.md](mcp-puente.md) | Puente del MCP en vivo (un agente de IA ve y edita el diseño abierto): socket local, protocolo de líneas JSON, métodos, errores; instancia única y asociación de `.tlaku`. | 3 |
 | [versiones.md](versiones.md) | Historial de versiones del proyecto (mejora 10): almacén, retención, instantáneas, restaurar. | 10 |
 
@@ -52,5 +53,6 @@ Los nombres salen de la primera columna de las tablas de comandos de cada archiv
 | [control-remoto.md](control-remoto.md) | `remote_configure`, `remote_status`, `remote_regenerate`, `remote_kick`, `remote_update`, `remote_set_route`, `remote_set_live`, `remote_camera_frame`, `remote_start_result` |
 | [diseno-tablet.md](diseno-tablet.md) | `design_remote_status`, `design_remote_configure`, `design_remote_tls_regenerate`, `design_remote_setup_open`, `design_remote_setup_close`, `design_remote_save_root`, `design_remote_new_code`, `design_remote_kick`, `design_remote_reply`, `design_remote_document_changed` |
 | [camara.md](camara.md) | `calibrate_lens`, `compose_bed_image`, `detect_circle_in_image`, `fetch_camera_frame` |
+| [scripts.md](scripts.md) | `script_inspect`, `script_run` |
 | [mcp-puente.md](mcp-puente.md) | `mcp_bridge_configure`, `mcp_bridge_reply`, `open_requests_take` |
 | [versiones.md](versiones.md) | `versions_list`, `versions_thumb`, `versions_read`, `versions_capture`, `versions_snapshot`, `versions_delete`, `versions_clear`, `versions_projects`, `versions_config_get`, `versions_config_set` |

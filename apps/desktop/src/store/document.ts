@@ -106,9 +106,9 @@ export interface DocumentSlice {
   /**
    * Reemplaza el documento con el que armó un agente (MCP en vivo) como UNA entrada de historial
    * («Agente: {label}»): un deshacer quita el lote entero. Devuelve `false` si no cambió nada (no hay
-   * entrada ni sube la revisión). Con `source: 'tablet'` la etiqueta es «Tablet: {label}».
+   * entrada ni sube la revisión). Con `source: 'tablet'` la etiqueta es «Tablet: {label}» y con `'script'`, «Script: {label}».
    */
-  applyAgentDocument: (doc: Document, label: string, source?: 'agent' | 'tablet') => boolean;
+  applyAgentDocument: (doc: Document, label: string, source?: 'agent' | 'tablet' | 'script') => boolean;
   /**
    * Cambio SIN paso de deshacer y sin marcar `dirty`, para datos derivados que se regeneran solos
    * (el contorno de un texto). Aplica el mismo `change` al documento actual, a `savedDoc` y a los
@@ -489,7 +489,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
     applyAgentDocument: (next, label, source = 'agent') => {
       const before = get().revision;
       // Mismas normalizaciones que al abrir un proyecto (capas con sus campos al día).
-      commit(source === 'tablet' ? 'history.tablet' : 'history.agent', () => normalizeLayers(next), undefined, { label });
+      commit(source === 'tablet' ? 'history.tablet' : source === 'script' ? 'history.script' : 'history.agent', () => normalizeLayers(next), undefined, { label });
       if (get().revision === before) return false;
       get().pruneSelection();
       return true;

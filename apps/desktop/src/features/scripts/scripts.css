@@ -1,0 +1,107 @@
+/* ---- diálogo «Scripts de diseño» --------------------------------------------------------- */
+
+.mc-modal.scripts-modal {
+  width: min(860px, 100%);
+}
+.mc-modal__body.scripts__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  overflow: auto;
+}
+.scripts__file {
+  margin-left: auto;
+}
+.scripts__spacer {
+  flex: 1;
+}
+.mc-modal__foot.scripts__foot {
+  align-items: center;
+}
+.scripts__error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-3) var(--s-4);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-subtle);
+}
+.scripts__result {
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+
+/* Editor: números de línea, texto y la banda de la línea con error. */
+.script-editor {
+  display: flex;
+  height: 320px;
+  min-height: 160px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  overflow: hidden;
+  font-family: var(--font-num);
+  font-size: 13px;
+}
+.script-editor:focus-within {
+  border-color: var(--accent);
+}
+.script-editor__gutter {
+  flex: none;
+  min-width: 3.2em;
+  overflow: hidden;
+  padding: 8px 0;
+  text-align: right;
+  color: var(--text);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+.script-editor__no {
+  height: 20px;
+  line-height: 20px;
+  padding: 0 var(--s-3);
+}
+.script-editor__no--error {
+  color: var(--danger);
+  font-weight: 700;
+}
+.script-editor__body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.script-editor__bandclip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.script-editor__band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--danger-subtle);
+  border-top: 1px solid var(--danger);
+  border-bottom: 1px solid var(--danger);
+}
+.script-editor__text {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding-left: var(--s-3);
+  padding-right: var(--s-3);
+  resize: none;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}

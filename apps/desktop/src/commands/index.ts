@@ -23,6 +23,7 @@ import { panelCommands } from './definitions/panels';
 import { prefsCommands } from './definitions/prefs';
 import { printcutCommands } from './definitions/printcut';
 import { queueCommands } from './definitions/queue';
+import { scriptsCommands } from './definitions/scripts';
 import { reviewCommands } from './definitions/review';
 import { shapeCommands } from './definitions/shapes';
 import { tabCommands } from './definitions/tabs';
@@ -66,6 +67,7 @@ export const ALL_COMMANDS: CommandDef[] = [
   ...costsCommands,
   ...versionsCommands,
   ...partsCommands,
+  ...scriptsCommands,
   ...arrangeCommands,
   ...designAdvancedCommands,
   ...shapeCommands,

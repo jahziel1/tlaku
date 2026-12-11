@@ -44,6 +44,7 @@ import { parts } from './en/parts';
 import { costs } from './en/costs';
 import { versions } from './en/versions';
 import { queue } from './en/queue';
+import { scripts } from './en/scripts';
 import { tablet } from './en/tablet';
 
 export const en: { [K in I18nKey]?: string } = {
@@ -88,5 +89,6 @@ export const en: { [K in I18nKey]?: string } = {
   ...costs,
   ...versions,
   ...queue,
+  ...scripts,
   ...tablet,
 };

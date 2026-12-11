@@ -22,6 +22,7 @@ import { ExternalOpenHost } from '@/features/history/externalOpen';
 import { CostDialog } from '@/features/costs';
 import { VersionsHost } from '@/features/versions';
 import { PartsDialog } from '@/features/parts';
+import { ScriptsDialog } from '@/features/scripts';
 import { HelpDialogHost } from '@/features/help';
 import { AlarmBanner, MachineDialogHost } from '@/features/machine';
 import { TextPanel } from '@/features/text';
@@ -146,6 +147,7 @@ function ShellBody() {
       <ShortcutsDialog />
       <CostDialog />
       <PartsDialog />
+      <ScriptsDialog />
       <MachineDialogHost />
       <ArrangeDialogHost />
       <DesignDialogHost />

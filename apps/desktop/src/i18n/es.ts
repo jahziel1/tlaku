@@ -7,6 +7,7 @@ import { arrange } from './es/arrange';
 import { costs } from './es/costs';
 import { versions } from './es/versions';
 import { queue } from './es/queue';
+import { scripts } from './es/scripts';
 import { tablet } from './es/tablet';
 import { design } from './es/design';
 import { art } from './es/art';
@@ -322,5 +323,6 @@ export const es = {
   ...costs,
   ...versions,
   ...queue,
+  ...scripts,
   ...tablet,
 };

@@ -396,6 +396,8 @@ fn solve(plan: &Plan, doc: &Document, pieces: &[Piece]) -> ToolResult<Solution> 
             } else {
                 PieceRotation::Inherit
             },
+            // `tlaku_arrange` todavía no agrupa por capa: un solo grupo, como antes.
+            group: 0,
         });
     }
     let input = SheetsInput {

@@ -1,18 +1,23 @@
 import { useEffect } from 'react';
 import { getApi } from '@/api';
 import { isMainWindow, whenTabsReady } from '@/features/tabs/TabsHost';
+import { isScriptPath, openScriptFile } from '@/features/scripts';
 import { openPathInTab } from './files';
 
 /**
  * Archivos que llegan a la app desde fuera: doble clic en un `.tlaku` («Abrir con»), el archivo con el
  * que se lanzó Tlaku, o un segundo Tlaku lanzado con un archivo mientras ya había uno abierto (el
  * motor, con instancia única, se los pasa a este y se cierra). Cada archivo se abre con el flujo normal
- * de la app, sin diálogos, en una pestaña (ver `openPathInTab`). El motor trae la ventana al frente.
+ * de la app, sin diálogos, en una pestaña (ver `openPathInTab`); un `.tlakuscript` se carga en el diálogo de scripts. El motor trae la ventana al frente.
  */
 
 /** Abre las rutas una tras otra (las que fallan avisan por su cuenta). */
 export async function openExternalPaths(paths: string[], open: (path: string) => Promise<boolean> = openPathInTab): Promise<void> {
-  for (const path of paths) await open(path);
+  for (const path of paths) {
+    // Un script nunca se ejecuta al abrirlo: se carga en el diálogo «Scripts» con el aviso de revisar el código.
+    if (isScriptPath(path)) await openScriptFile(path);
+    else await open(path);
+  }
 }
 
 /**

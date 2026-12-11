@@ -16,6 +16,7 @@ import { mockPrefs } from './prefs';
 import { mockVersions } from './versions';
 import { mockJobHistory } from './jobHistory';
 import { mockSettingsBackup } from './settingsBackup';
+import { mockScript, type MockScript } from './script';
 import { mockAutomation } from './automation';
 import { mockMcpBridge, type MockMcpBridge } from './mcpBridge';
 import { mockRemote, type MockRemote } from './remote';
@@ -52,6 +53,8 @@ export interface MockApi extends LaserApi {
   readonly remote: MockRemote;
   /** Para pruebas: lo que el puente del MCP en vivo simulado recibió de la ventana. */
   readonly mcpBridge: MockMcpBridge;
+  /** Cuántas veces se inspeccionó y corrió un script (el motor de scripts simulado). */
+  readonly script: MockScript;
   /** Para pruebas: el servidor de diseño para tablets simulado. */
   readonly designRemote: MockDesignRemote;
   /** Para pruebas y capturas: la carpeta de respaldo simulada (unidad ausente, respaldo de otra computadora). */
@@ -86,6 +89,7 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
   const { onLive, ...liveWindowApi } = mockLiveWindow(lag);
   const remoteApi = mockRemote(lag);
   const bridgeApi = mockMcpBridge(lag);
+  const scriptApi = mockScript(lag);
   const { designRemote, ...designRemoteApi } = mockDesignRemote(lag);
   const ruidaApi = mockRuida(lag, machine);
   const resumeApi = mockResume(lag, machine);
@@ -303,6 +307,7 @@ export function createMockApi(options: Partial<MockMachineOptions> = {}): MockAp
     ...mockAutomation(lag),
     ...remoteApi,
     ...bridgeApi,
+    ...scriptApi,
     designRemote,
     ...designRemoteApi,
     ...mockDevices(lag),
