@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getTabletTransport, type LinkState } from '@/api/remote';
+import { getTabletTransport, readPairCode, type LinkState } from '@/api/remote';
 import { detectLanguage, setLanguage, t } from '@/i18n';
 import { bootTablet } from './boot';
 import { TabletEditor } from './TabletEditor';
@@ -76,9 +76,18 @@ export function TabletApp() {
     const off = getTabletTransport().onState(setLink);
     let alive = true;
     void bootTablet().then((r) => alive && setPairError(r.pairError));
+    // Un enlace del QR nuevo sobre la misma pestaña (`https://<ip>:<puerto>/#pair=...`) solo cambia el
+    // fragmento y no recarga: se vuelve a arrancar para canjear el código.
+    const onHash = () => {
+      if (!readPairCode(window.location.hash)) return;
+      setPairError(null);
+      void bootTablet().then((r) => alive && setPairError(r.pairError));
+    };
+    window.addEventListener('hashchange', onHash);
     return () => {
       alive = false;
       off();
+      window.removeEventListener('hashchange', onHash);
     };
   }, []);
 

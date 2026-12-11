@@ -379,6 +379,30 @@ Mientras no haya dispositivos, las etapas T3-1 a T3-5 se validan con `rustls-web
 certificado y la cadena la respeta) y con el servidor real en pruebas automáticas. La tabla de resultados de la
 página `/diag` se guarda en `docs/` cuando se prueben los dispositivos.
 
+### 7.1 Resultado en el simulador de iPad (2026-12-10)
+
+Simulador «iPad Pro 11-inch (M5)», iPadOS 27.2, Safari, con la app real (compilación de depuración) en HTTPS.
+La raíz se instaló con `xcrun simctl keychain <dispositivo> add-root-cert`, que equivale a instalarla con
+confianza total; el perfil `.mobileconfig` y sus pantallas de ajustes **no** se probaron. Se usaron hojas de prueba
+firmadas con la misma raíz y servidas con `openssl s_server`.
+
+| Prueba | Resultado |
+|---|---|
+| Hoja de la app (`192.168.68.57`, dentro de las `nameConstraints`) | Abre sin aviso |
+| Hoja firmada por la misma raíz para `127.0.0.1` (fuera de las restricciones) | **Rechazada**: «Esta conexión no es privada» |
+| Control: hoja para `127.0.0.1` firmada por otra raíz **sin** restricciones, también instalada | Abre: el rechazo anterior se debe a las `nameConstraints`, no a la dirección |
+| `/diag.html`: `isSecureContext` | sí |
+| `/diag.html`: `getCoalescedEvents` / `pointerrawupdate` | sí / no |
+| Emparejar con el enlace del QR, editor y `wss` | Funciona: «Al día con la computadora». Un trazo con el dedo («Dibujar con el dedo») llega a la ventana de la PC |
+
+**Conclusión:** Safari de iPadOS **aplica** las `nameConstraints` de una raíz instalada por el usuario, así que la
+opción recomendada (sección 4) es segura en iPad. Siguen pendientes en un iPad real el perfil y la confianza total
+desde Ajustes, el lápiz (presión, inclinación, puntos coalescidos), las cookies de la PWA y Chrome en Android.
+
+Detalle visto y corregido: si la pestaña ya estaba en `https://<ip>:47803/` y se abría el enlace con `#pair=…`,
+Safari solo cambiaba el fragmento y la página seguía diciendo «no está emparejada» hasta pulsar «Reintentar». Ahora
+`TabletApp.tsx` escucha `hashchange` y canjea el código nuevo.
+
 ## 8. Pendientes de decisión
 
 1. ¿`.local` en las restricciones ahora? (Recomendación: no; ver sección 3.)
