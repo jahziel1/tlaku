@@ -745,6 +745,16 @@ suya aunque la app no esté firmada por Apple o Microsoft):
 4. **Probar con dos versiones consecutivas** antes de anunciarlo: instala la anterior, publica la
    siguiente y comprueba Ayuda > Buscar actualizaciones….
 
+## Telemetría
+
+Los instaladores publicados con etiqueta mandan datos anónimos de uso y errores (diseño:
+[diseno-telemetria.md](diseno-telemetria.md); servidor: `telemetry/README.md`). Lo enciende
+`TLAKU_TELEMETRY_CONFIG_URL` en el paso «Compilar y empaquetar» de `release.yml`, que apunta a
+`site/telemetria.json`; para mover el servidor se edita ese archivo, sin sacar versión. Lanzado a mano
+(`workflow_dispatch`) la variable queda vacía y no se manda nada. Para quitarla de una versión, borra esa
+línea del flujo. El cuerpo del Release lleva una sección «Privacidad / Privacy» con el enlace a la página
+pública.
+
 ## Sitio web y donaciones
 
 - **Sitio** (`site/`): HTML y CSS estáticos, sin framework ni recursos externos, en español y en
