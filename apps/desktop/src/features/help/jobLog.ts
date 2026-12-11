@@ -5,6 +5,7 @@ import { getPref } from '@/store';
 import { readPref } from '@/lib/platform';
 import { trackJob } from '@/lib/telemetry';
 import type { DeviceKind } from '@/bindings/DeviceKind';
+import { DEVICE_KINDS } from '@/lib/device';
 
 /**
  * Historial de trabajos (M51 + mejora 4 del plan de usuarios): lo que se envió a una máquina, con fecha,
@@ -71,6 +72,11 @@ export interface JobLogEntry {
   message: string;
   /** Solo si quedó punto de control para continuarlo. */
   interrupted?: JobInterruption;
+  /**
+   * Tipo de máquina (sin él, máquina virtual o entradas viejas). Solo sirve para contar en la telemetría un
+   * trabajo que la app dejó a medias: al reabrir ya no se sabe con qué máquina era.
+   */
+  kind?: DeviceKind;
   /** Capas que salieron, con sus ajustes. */
   layers?: JobLayerLog[];
   /** Materiales de la biblioteca reconocidos en las capas (nombres, sin repetir). */
@@ -154,6 +160,7 @@ export function sanitizeJobLog(raw: unknown, max = JOB_LOG_MAX): JobLogEntry[] {
     const thumb = sanitizeThumb(r.thumb);
     const notes = str(r.notes, 2000);
     const material = r.material === null ? null : str(r.material, 300);
+    const kind = DEVICE_KINDS.find((k) => k === r.kind);
     out.push({
       id: typeof r.id === 'string' && r.id ? r.id.slice(0, 120) : `${r.at}`,
       at: r.at,
@@ -166,6 +173,7 @@ export function sanitizeJobLog(raw: unknown, max = JOB_LOG_MAX): JobLogEntry[] {
       result: r.result as JobResult,
       message: typeof r.message === 'string' ? r.message.slice(0, 500) : '',
       ...(interrupted ? { interrupted } : {}),
+      ...(kind ? { kind } : {}),
       ...(layers ? { layers } : {}),
       ...(material !== undefined ? { material } : {}),
       ...(num(r.areaMm2) ? { areaMm2: Math.max(0, r.areaMm2) } : r.areaMm2 === null ? { areaMm2: null } : {}),
@@ -210,6 +218,28 @@ function clearLive(): void {
   } catch {
     /* sin almacenamiento */
   }
+}
+
+/** Último latido guardado del trabajo `id` (ms desde 1970), si el que quedó guardado es el suyo. */
+function lastBeatOf(id: string): number | null {
+  try {
+    const raw = localStorage.getItem(LIVE_KEY);
+    const v = raw ? (JSON.parse(raw) as { id?: unknown; beat?: unknown }) : null;
+    return v && v.id === id && num(v.beat) ? v.beat : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Telemetría de un trabajo que la app dejó a medias (`interrupted`). Solo si la entrada guardó el tipo de
+ * máquina. La duración va del inicio al último latido (cuenta las pausas; es solo un intervalo); sin latido, 0.
+ */
+function trackInterrupted(e: JobLogEntry): void {
+  if (!e.kind) return;
+  const beat = lastBeatOf(e.id);
+  const seconds = beat !== null && beat > e.at ? (beat - e.at) / 1000 : 0;
+  trackJob({ kind: e.kind, layerModes: (e.layers ?? []).map((l) => l.mode), result: 'interrupted', seconds });
 }
 
 /** ¿Hay una ventana que sigue ejecutando el trabajo `id`? (latido reciente en el almacenamiento compartido). */
@@ -293,6 +323,7 @@ export const useJobLog = create<JobLogStore>()((set, get) => ({
       for (const e of stale) {
         e.result = 'interrupted';
         e.message = e.message || t('help.jobLog.appClosed');
+        trackInterrupted(e);
         persist(() => getApi().jobHistoryUpdate({ id: e.id, patch: { result: e.result, message: e.message } }));
       }
       set({ entries, loaded: true, saveError: null });
@@ -410,6 +441,7 @@ function entryOf(p: Pending, extra: Pick<JobLogEntry, 'actualS' | 'result' | 'me
     machine: p.machine,
     document: p.document,
     estimatedS: p.estimatedS,
+    ...(p.kind ? { kind: p.kind } : {}),
     ...extra,
     ...(s
       ? {

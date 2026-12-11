@@ -87,3 +87,41 @@ describe('telemetría del fin de un trabajo (jobLog.finish)', () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe('telemetría de un trabajo que la app dejó a medias (jobLog.load)', () => {
+  /** Empieza un trabajo, «cierra la app» sin final y deja el último latido `beatS` segundos después del inicio. */
+  async function leaveRunning(over: Partial<JobLogContext>, beatS: number | null): Promise<void> {
+    noteJobEvent(false, { state: 'started', message: '' }, ctx({ snapshot: snapshot(['line', 'line']), ...over }));
+    await flushJobLog();
+    const id = useJobLog.getState().entries[0].id;
+    resetJobLogRecorder(); // la app se cerró: ya no hay trabajo en curso en memoria
+    if (beatS !== null) memory.set('tlaku.jobLog.live', JSON.stringify({ id, beat: 1_000 + beatS * 1000 }));
+    useJobLog.setState({ entries: [], loaded: false, saveError: null });
+  }
+
+  it('al reabrir: guarda el tipo de máquina y anota `interrupted` con la duración hasta el último latido', async () => {
+    await leaveRunning({}, 20 * 60);
+    await useJobLog.getState().load();
+    const entry = useJobLog.getState().entries[0];
+    expect(entry).toMatchObject({ result: 'interrupted', kind: 'grbl' });
+    expect(sent).toEqual([{ t: 'job', kind: 'grbl', mode: 'cut', result: 'interrupted', min: '15-60', layers: '2-3' }]);
+    // Ya quedó marcado: volver a leer no lo cuenta dos veces.
+    await flushJobLog();
+    await useJobLog.getState().load();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sin latido guardado la duración cuenta como menos de un minuto', async () => {
+    await leaveRunning({}, null);
+    await useJobLog.getState().load();
+    expect(sent).toEqual([{ t: 'job', kind: 'grbl', mode: 'cut', result: 'interrupted', min: '<1', layers: '2-3' }]);
+  });
+
+  it('sin tipo de máquina (virtual o entrada vieja) no anota nada', async () => {
+    await leaveRunning({ kind: undefined }, 60);
+    await useJobLog.getState().load();
+    expect(useJobLog.getState().entries[0].result).toBe('interrupted');
+    expect(useJobLog.getState().entries[0].kind).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+});
