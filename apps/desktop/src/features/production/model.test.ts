@@ -96,6 +96,11 @@ describe('modo producción: cuándo se puede omitir la lista de comprobación', 
     expect(fullReason(ok({ positionDoubtful: true }))).toBe('positionLost');
   });
 
+  it('con una capa que toma su potencia o velocidad del CSV, siempre se muestra la lista completa', () => {
+    expect(fullReason(ok({ variableLayers: true }))).toBe('variableLayers');
+    expect(fullReason(ok({ variableLayers: false }))).toBeNull();
+  });
+
   it('con «Repetir con el alimentador», se muestra el completo', () => {
     expect(fullReason(ok({ repeating: true }))).toBe('repeat');
   });

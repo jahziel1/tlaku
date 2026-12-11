@@ -98,6 +98,21 @@ impl Default for VariableCode {
     }
 }
 
+/// Potencia y velocidad de una capa tomadas del CSV (por la fila actual). Cada una es una
+/// plantilla que debe dar un número, por ejemplo `{csv:Potencia}`; vacía = se usa el valor fijo
+/// de la capa. La capa se identifica por su color.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", default)]
+#[ts(export)]
+pub struct LayerVariable {
+    /// Color de la capa (`#rrggbb`).
+    pub color: String,
+    /// Plantilla de la potencia (0-100 %); vacía = la de la capa.
+    pub power: String,
+    /// Plantilla de la velocidad (mm/min); vacía = la de la capa.
+    pub speed: String,
+}
+
 /// Nombre de fuente válido: letras, números, `_` y `-`.
 pub fn clean_source_name(raw: &str) -> String {
     raw.trim()

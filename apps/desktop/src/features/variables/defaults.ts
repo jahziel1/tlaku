@@ -9,6 +9,9 @@ export const DEFAULT_VARIABLE_TEXT: VariableText = {
   csv_row: 0,
   advance_after_job: true,
   sources: [],
+  row_filter: '',
+  skip_empty: '',
+  layer_vars: [],
 };
 
 /** Nombre de fuente válido: letras, números, `_` y `-` (igual que `clean_source_name` de tlaku-doc). */

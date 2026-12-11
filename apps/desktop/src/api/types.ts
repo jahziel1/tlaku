@@ -35,6 +35,7 @@ import type { VectorObject } from '@/bindings/VectorObject';
 import type { VariableText } from '@/bindings/VariableText';
 import type { DataSource } from '@/bindings/DataSource';
 import type { ImageFit } from '@/bindings/ImageFit';
+import type { LayerVariable } from '@/bindings/LayerVariable';
 import type { ShortRows } from '@/bindings/ShortRows';
 import type { VariableCode } from '@/bindings/VariableCode';
 import type { VariableImage } from '@/bindings/VariableImage';
@@ -204,6 +205,7 @@ export type {
   VariableText,
   DataSource,
   ImageFit,
+  LayerVariable,
   ShortRows,
 };
 export type DeviceOrigin = Origin;

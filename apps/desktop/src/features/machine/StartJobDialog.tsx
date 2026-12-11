@@ -17,6 +17,7 @@ import { ruidaConfirmKey, RuidaStartNotice } from './RuidaNotice';
 import { useRuidaStartGate } from './ruidaStart';
 import { SelectionOptions } from './SelectionOptions';
 import { ReviewNotice } from '@/features/review';
+import { StartPieces } from '@/features/variables/StartPieces';
 import { launchRepeat } from '@/features/feeder/RepeatPanel';
 import { repeatBlockedReason, useRepeat } from '@/features/feeder/repeat';
 import { RepeatSection } from '@/features/feeder/RepeatSection';
@@ -182,6 +183,7 @@ function FullStartDialog({ fromUser }: { fromUser: boolean }) {
       <TilingOffer />
       <RepeatSection />
       <ReviewNotice />
+      <StartPieces />
 
       {previewStatus === 'computing' && <p className="hint" role="status">{t('machine.start.computing')}</p>}
       {previewStatus === 'error' && (

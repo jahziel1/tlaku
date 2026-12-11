@@ -1,8 +1,10 @@
-import type { DesignObject, Document, VariableText } from '@/api/types';
+import type { CsvTable, DesignObject, Document, VariableText } from '@/api/types';
 import type { StoreApi } from 'zustand';
 import type { AppState } from '@/store';
 import { useVariablesUi } from './context';
 import { variableTextOf } from './defaults';
+import { hasLayerVars } from './layerVars';
+import { rowAt, selectRows } from './rows';
 import { variablesOf } from './syntax';
 import { hasObjectVariables, objectTemplates } from './varObjects';
 
@@ -39,8 +41,11 @@ export function advanceSettings(
   vt: VariableText,
   spans: { serial: number; row: number } = { serial: 1, row: 1 },
   rowCount: number | null = null,
+  /** Filas elegidas (ver `rows.ts`): la fila avanza por la lista y, al acabarla, pasa de la última fila del CSV. */
+  rows: readonly number[] | null = null,
 ): VariableText {
-  const row = vt.csv_path === null ? vt.csv_row : vt.csv_row + spans.row;
+  const stepped = rows ? (rowAt(rows, vt.csv_row, spans.row) ?? Math.max(rowCount ?? 0, vt.csv_row + 1)) : vt.csv_row + spans.row;
+  const row = vt.csv_path === null ? vt.csv_row : stepped;
   return {
     ...vt,
     serial: Number(vt.serial) + Number(vt.serial_step) * spans.serial,
@@ -48,9 +53,22 @@ export function advanceSettings(
   };
 }
 
-/** ¿La fila actual ya pasó la última del CSV? */
-export function atCsvEnd(vt: VariableText, rowCount: number | null): boolean {
-  return vt.csv_path !== null && rowCount !== null && vt.csv_row >= rowCount;
+/** ¿La fila actual ya pasó la última del CSV (o la última de las filas elegidas)? */
+export function atCsvEnd(vt: VariableText, rowCount: number | null, rows: readonly number[] | null = null): boolean {
+  if (vt.csv_path === null || rowCount === null) return false;
+  return vt.csv_row >= rowCount || (rows !== null && rows.length > 0 && vt.csv_row > rows[rows.length - 1]!);
+}
+
+/** Tabla del CSV principal cargada para el documento actual (`null` si no se conoce). */
+export function loadedTable(vt: VariableText): CsvTable | null {
+  const { csv } = useVariablesUi.getState();
+  return vt.csv_path !== null && csv.path === vt.csv_path ? csv.table : null;
+}
+
+/** Filas elegidas del documento con la tabla cargada (`null` = todas o sin tabla). */
+export function loadedSelection(vt: VariableText): number[] | null {
+  const r = selectRows(vt, loadedTable(vt));
+  return r.ok ? r.rows : null;
 }
 
 /** Filas del CSV cargado para el documento actual (`null` si no se conoce). */
@@ -67,10 +85,11 @@ export function loadedRowCount(vt: VariableText): number | null {
 export function advanceAfterJob(store: Pick<StoreApi<AppState>, 'getState'>): boolean {
   const s = store.getState();
   const vt = variableTextOf(s.doc);
-  if (!vt.advance_after_job || variableTexts(s.doc).length === 0) return false;
+  if (!vt.advance_after_job || (variableTexts(s.doc).length === 0 && !hasLayerVars(s.doc))) return false;
   const rows = loadedRowCount(vt);
-  const next = advanceSettings(vt, jobSpans(s.doc), rows);
+  const picked = loadedSelection(vt);
+  const next = advanceSettings(vt, jobSpans(s.doc), rows, picked);
   s.applyDocChange('variables.history.advance', (doc) => ({ ...doc, variable_text: next }));
-  if (atCsvEnd(next, rows)) s.notifyKey('warning', 'variables.csv.endNotice');
+  if (atCsvEnd(next, rows, picked)) s.notifyKey('warning', 'variables.csv.endNotice');
   return true;
 }
