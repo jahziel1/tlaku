@@ -197,7 +197,7 @@ By default the agent works in **file mode**: on in-memory copies and files in it
 
 ## The tools
 
-The agent sees these 22 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
+The agent sees these 23 tools (all prefixed `tlaku_`). Those that return data give it both as text and as structured data.
 
 | Group | Tool | What it does |
 |---|---|---|
@@ -209,6 +209,7 @@ The agent sees these 22 tools (all prefixed `tlaku_`). Those that return data gi
 | Look | `list_objects`, `get_object` | A paged, filterable list of objects, and the detail of one: box, contours, nodes, simplified geometry. |
 | | `render_view` | A small PNG of the design or a region, each layer in its own color, with a grid. Raster images are drawn as their frame. |
 | Edit | `apply_ops` | One **atomic** batch of operations (all or nothing): `add_shape` (rectangle, rounded, circle, ellipse, polygon, SVG path), `add_text`, `import_svg`, `transform` (move, scale, rotate, mirror, fit into a rectangle), `boolean` (union, difference, intersection, xor), `offset`, `close`, `delete`, `duplicate` and `set_layer`. Supports `dry_run` and `base_revision`. |
+| | `arrange` | **Nests** pieces on a sheet with the same engine as the app's Arrange tool. Each object (or whole group) is one piece and may rotate (`allow_rotation`: none, quarter turns, grain only, stepped or free); it stays `spacing_mm` away from the others. Closed shapes only. What does not fit stays where it was and is listed in `unplaced_ids`; `max_sheets` allows more sheets (to the right of the first, 20 mm apart), `copies` places N copies of each piece (new objects) and `ids` chooses what to arrange. It returns how many fit, the sheets used, utilization in % and the new box, as **one undo step**. Supports `sheet_mm` (default: the bed), `dry_run` and `base_revision`. It does not avoid objects it is not arranging: pass `ids` or arrange everything. |
 | | `set_layer` | Name, mode (line, fill, image), speed in mm/min, power in % and passes of a layer. A design setting; nothing is sent to any machine. |
 | | `list_part_generators`, `generate_part` | The [part generators](03g-generadores-de-piezas.md) (finger-joint boxes, hinges...) with their parameters. |
 | | `list_fonts` | The fonts available to `add_text`. |
@@ -292,7 +293,6 @@ Tracing or importing an image needs its real size in mm. If the agent does not g
 ## Known limits
 
 - **File mode by default.** Without the [live connection](#live-connection-let-the-agent-work-on-the-design-you-have-open), the agent edits in-memory copies; it cannot see or change the project you have open in the app. To work together, save the `.tlaku` and open it in Tlaku, or turn the live connection on.
-- **A planned tool that does not exist yet:** `arrange` (lay parts out on the sheet).
 - **Tracing:** only `png`, `jpg`, `jpeg` and `bmp`; up to 8192 px per side and 16 megapixels; up to 2000 shapes per trace. A photo or a noisy image yields too many shapes: use `import_image`. There is no numeric fidelity score (IoU) for a trace.
 - **`check_design` finds narrow necks down to about 0.1 mm**, and counts sharp tips (under about 50 degrees) as narrow; it needs `min_width_mm`, `material_thickness_mm` or `kerf_mm` to run. Holes and small pieces are still checked by their box. It does not check text for self-crossings nor contours with more than 800 segments. On huge layers (over 150,000 points for duplicates, or 4000 closed contours for islands and sizes) that part is skipped and `limitations` says so.
 - **Estimated time:** a generic profile, not your machine's, and without raster images.
@@ -320,7 +320,7 @@ With Tlaku open and the **live connection** on (**Help > Connect an AI Agent (MC
 
 **What happens with each batch**
 
-- `apply_ops`, `generate_part`, `trace_image`, `import_image` and `set_layer` are applied to the agent's copy and, if the app accepts them, land in the tab as **one history entry** called "Agent: ..." (with the batch label). **Undo** in Tlaku removes the whole batch.
+- `apply_ops`, `arrange`, `generate_part`, `trace_image`, `import_image` and `set_layer` are applied to the agent's copy and, if the app accepts them, land in the tab as **one history entry** called "Agent: ..." (with the batch label). **Undo** in Tlaku removes the whole batch.
 - If **you changed the design while the agent was working**, the batch is refused: the app reports a conflict, the change is **not** kept anywhere and the agent gets an error that explains it. Its copy is re-read from the app, so it sees your changes before trying again. Nothing is overwritten blindly.
 - If the tab is the source of a **running job**, it cannot be changed: the agent gets an error and nothing is touched.
 - `undo` on a linked document sends the previous state as a new batch (in the app it shows as "Agent: undo: ...", which can also be undone). If you changed something in between it reports a conflict instead of overwriting it. You can undo in the app yourself whenever you like.

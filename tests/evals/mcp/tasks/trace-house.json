@@ -1,0 +1,30 @@
+{
+  "id": "trace-house",
+  "split": "tune",
+  "prompt": "Turn house.png into a part I can cut with my laser, 70 mm tall. Save it as house.tlaku.",
+  "fixture": [
+    "house.png"
+  ],
+  "max_turns": 16,
+  "expect": [
+    {
+      "type": "file",
+      "path": "house.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "house.tlaku",
+      "checks": {
+        "height": [
+          70,
+          1
+        ],
+        "iou_min": {
+          "reference": "house.png",
+          "min": 0.9
+        },
+        "check_ok": true
+      }
+    }
+  ]
+}

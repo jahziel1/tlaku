@@ -1,0 +1,30 @@
+{
+  "id": "trace-es",
+  "split": "holdout",
+  "prompt": "Convierte forma.png en una pieza para cortar con láser, de 80 mm de ancho, y guárdala como forma.tlaku.",
+  "fixture": [
+    "forma.png"
+  ],
+  "max_turns": 16,
+  "expect": [
+    {
+      "type": "file",
+      "path": "forma.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "forma.tlaku",
+      "checks": {
+        "width": [
+          80,
+          1
+        ],
+        "iou_min": {
+          "reference": "forma.png",
+          "min": 0.9
+        },
+        "check_ok": true
+      }
+    }
+  ]
+}

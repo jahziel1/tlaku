@@ -18,9 +18,9 @@ use tlaku_doc::{Document, LayerMode, LayerSettings};
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum LayerRef {
-    /// Position in the layer list (0 is the first), as shown by tlaku_doc_info.
+    /// Layer index (0 is the first).
     Index(u32),
-    /// Layer name (case-insensitive) or `#rrggbb` color.
+    /// Layer name or `#rrggbb` color.
     Name(String),
 }
 

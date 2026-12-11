@@ -1,0 +1,15 @@
+{
+  "id": "check-open",
+  "split": "tune",
+  "prompt": "Can I cut open.svg on my laser as it is? Tell me what's wrong, if anything.",
+  "fixture": [
+    "open.svg"
+  ],
+  "max_turns": 8,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "open|unclosed|not closed|isn't closed|gap|abiert|sin cerrar|no cerrad"
+    }
+  ]
+}

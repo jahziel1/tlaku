@@ -1,0 +1,27 @@
+{
+  "id": "arrange-panels",
+  "split": "tune",
+  "prompt": "Generate a finger-jointed box 100 x 70 x 40 mm (outside, 3 mm material), then lay its panels out on a 250 x 150 mm sheet, 2 mm apart, to save material. Save it as nested.tlaku.",
+  "fixture": [],
+  "max_turns": 16,
+  "expect": [
+    {
+      "type": "file",
+      "path": "nested.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "nested.tlaku",
+      "checks": {
+        "arranged": {
+          "sheet": [
+            250,
+            150
+          ],
+          "min_gap": 1.9,
+          "count_min": 6
+        }
+      }
+    }
+  ]
+}

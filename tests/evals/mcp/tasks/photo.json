@@ -1,0 +1,30 @@
+{
+  "id": "photo",
+  "split": "tune",
+  "prompt": "Engrave photo.png on a piece of plywood. The picture should be 60 mm wide. Save it as engrave.tlaku.",
+  "fixture": [
+    "photo.png"
+  ],
+  "max_turns": 10,
+  "expect": [
+    {
+      "type": "file",
+      "path": "engrave.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "engrave.tlaku",
+      "checks": {
+        "images": {
+          "count": 1,
+          "width_mm": 60,
+          "tol": 0.6
+        }
+      }
+    },
+    {
+      "type": "no_tool",
+      "name": "tlaku_trace_image"
+    }
+  ]
+}

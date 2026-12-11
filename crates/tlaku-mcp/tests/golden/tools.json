@@ -148,12 +148,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -267,12 +267,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -350,12 +350,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -523,12 +523,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -587,12 +587,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -750,12 +750,12 @@
                   "layer": {
                     "anyOf": [
                       {
-                        "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+                        "description": "Layer index (0 is the first).",
                         "minimum": 0,
                         "type": "integer"
                       },
                       {
-                        "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+                        "description": "Layer name or `#rrggbb` color.",
                         "type": "string"
                       }
                     ],
@@ -945,6 +945,334 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Arrange pieces on a sheet"
+    },
+    "description": "Nest pieces on a sheet so they fit with little waste, using the same engine as the app's Arrange tool. Each object, or each whole group, is one piece; it may be rotated (allow_rotation: none, quarter, grain, step, free) and is kept spacing_mm apart from the others. Closed shapes only. Pieces that do not fit stay where they were and are listed in unplaced_ids: raise max_sheets, enlarge sheet_mm or shrink them. copies places N copies of every piece (new objects). Other objects of the document are not avoided, so pass ids or arrange everything. The reply gives how many fit, sheets used, utilization in percent and the new box in mm. ONE undo step (tlaku_undo); pass base_revision to detect concurrent changes and dry_run to preview. Units mm, origin bottom-left, Y up.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_rotation": {
+          "description": "Rotations the pieces may use: none, quarter (default), grain, step or free.",
+          "oneOf": [
+            {
+              "const": "none",
+              "description": "Pieces keep their orientation.",
+              "type": "string"
+            },
+            {
+              "const": "quarter",
+              "description": "0, 90, 180 and 270 degrees (default).",
+              "type": "string"
+            },
+            {
+              "const": "grain",
+              "description": "Only 0 and 180 degrees: keeps a wood grain horizontal.",
+              "type": "string"
+            },
+            {
+              "const": "step",
+              "description": "Every `rotation_step_deg` degrees (default 15).",
+              "type": "string"
+            },
+            {
+              "const": "free",
+              "description": "Fine steps of 5 degrees (slower).",
+              "type": "string"
+            }
+          ]
+        },
+        "base_revision": {
+          "description": "Revision you based the call on (from tlaku_doc_info or a previous reply). If the document moved\non, the call fails with a conflict that lists what changed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "copies": {
+          "description": "Copies of EACH piece to place (1 to 2000 in total, original included). Default 1.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doc_id": {
+          "description": "Document id from tlaku_open_document.",
+          "type": "string"
+        },
+        "dry_run": {
+          "description": "Compute and report the result without changing the document. Default false.",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "Objects or groups to arrange. A group (or any object of it) moves as one piece. Default: every\nvisible, unlocked object of the document.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "Short description (used by tlaku_undo and the change history). Default \"Agent: arrange\".",
+          "type": "string"
+        },
+        "margin_mm": {
+          "description": "Minimum gap between pieces and the sheet edge in mm. Default 0.",
+          "type": "number"
+        },
+        "max_sheets": {
+          "description": "Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out\nto the right of the first with a 20 mm gap. Default 1.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rotation_step_deg": {
+          "description": "Angle step in degrees (1 to 180) for allow_rotation `step`. Default 15.",
+          "type": "number"
+        },
+        "sheet_mm": {
+          "description": "Sheet size `[width, height]` in mm, from the origin (0, 0). Default: the document's bed.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "spacing_mm": {
+          "description": "Minimum gap between pieces in mm. Default 1.",
+          "type": "number"
+        },
+        "time_limit_s": {
+          "description": "Longest the search runs, in seconds (1 to 120). It stops earlier when it stops improving.\nDefault 10.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_arrange",
+    "outputSchema": {
+      "properties": {
+        "applied": {
+          "description": "`true` if the document changed.",
+          "type": "boolean"
+        },
+        "bbox_mm": {
+          "description": "Box of everything that was arranged, `[x_min, y_min, x_max, y_max]` in mm.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "changed": {
+          "description": "Ids of the original objects that moved.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created": {
+          "description": "Ids of the new objects (copies beyond the first).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "doc_id": {
+          "type": "string"
+        },
+        "document_bbox_mm": {
+          "description": "Box of the whole document after the change.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "objects": {
+          "description": "Boxes of the created and changed objects (at most 40).",
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` in mm.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "layer"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "pieces": {
+          "description": "Pieces arranged (each object or group is one piece).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "placed": {
+          "description": "How many fit.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "requested": {
+          "description": "Copies asked for in total (pieces x copies).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "description": "Revision after the call (unchanged for dry_run or when nothing was placed).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets": {
+          "items": {
+            "properties": {
+              "bbox_mm": {
+                "description": "`[x_min, y_min, x_max, y_max]` of the sheet in mm, where its pieces ended up.",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "index": {
+                "description": "Position among the sheets used (0 is the first).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "placed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "utilization_pct": {
+                "description": "Percent of the sheet covered by pieces.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "index",
+              "bbox_mm",
+              "placed",
+              "utilization_pct"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "sheets_used": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skipped": {
+          "description": "Objects left out because they are locked or hidden.",
+          "items": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "description": "`locked` or `hidden`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "unplaced": {
+          "description": "How many did not fit.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unplaced_ids": {
+          "description": "Which ones did not fit. Their originals stay where they were.",
+          "items": {
+            "properties": {
+              "copy": {
+                "description": "0 is the original piece; 1 and up are extra copies that were requested.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "description": "Id of the piece (its object, or the first object of its group).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "copy"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "utilization_pct": {
+          "description": "Percent of the area of the sheets used that the pieces cover.",
+          "type": "number"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc_id",
+        "revision",
+        "applied",
+        "dry_run",
+        "label",
+        "pieces",
+        "requested",
+        "placed",
+        "unplaced",
+        "unplaced_ids",
+        "sheets_used",
+        "sheets",
+        "utilization_pct",
+        "created",
+        "changed",
+        "objects",
+        "skipped",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
@@ -966,7 +1294,7 @@
           "type": "array"
         },
         "kerf_mm": {
-          "description": "Width of the material the laser removes along the cut, in mm (typically 0.1 to 0.3). Makes\nthe size checks count the cut: pieces end up smaller and holes bigger by this amount.",
+          "description": "Width of the cut in mm (typically 0.1 to 0.3); size checks account for it.",
           "type": "number"
         },
         "material_thickness_mm": {
@@ -974,7 +1302,7 @@
           "type": "number"
         },
         "min_width_mm": {
-          "description": "Narrowest any part of a cut piece may be, in mm (necks, thin strips, the wall between a hole\nand the edge). Measured on the real shape, not the bounding box. Default: the material\nthickness, or twice the kerf if only the kerf is given; without any of the three the check\ndoes not run.",
+          "description": "Narrowest allowed part of a cut piece in mm (necks, thin strips, walls), measured on the\nreal shape. Default: the material thickness, or twice the kerf; with none of them the\ncheck does not run.",
           "type": "number"
         }
       },
@@ -1758,12 +2086,12 @@
         "cut_layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -1775,12 +2103,12 @@
         "engrave_layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -2116,12 +2444,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -2503,12 +2831,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -3030,7 +3358,7 @@
       "additionalProperties": false,
       "properties": {
         "app": {
-          "description": "Live mode: open the design of a tab of the running Tlaku app instead of a file (do not\ncombine with path). The document is linked to that tab: every batch you apply is also\nsent to the app as one undoable step, and a conflict (the user changed the design) is\nreported instead of overwriting. Check tlaku_app_status first. Default false.",
+          "description": "Live mode: open a tab of the running Tlaku app instead of a file (not with path). Every\nbatch you apply is also sent to the app as one undoable step; conflicts are reported.\nCheck tlaku_app_status first. Default false.",
           "type": "boolean"
         },
         "bed_mm": {
@@ -3047,7 +3375,7 @@
           "type": "string"
         },
         "propose": {
-          "description": "Proposal mode (only with app: true): your edits stay in your local copy and the user's\ndesign is NOT touched until you call tlaku_propose_in_app, which shows the result in the\napp with Apply / Discard buttons. Use it when the user wants to review before anything\nchanges. Default false (every batch is applied in the app at once).",
+          "description": "With app: true: keep your edits local until tlaku_propose_in_app shows them in the app\nwith Apply / Discard. Use it when the user wants to review first. Default false.",
           "type": "boolean"
         },
         "tab_id": {
@@ -3568,12 +3896,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -3719,7 +4047,7 @@
       "readOnlyHint": false,
       "title": "Trace an image into vector shapes"
     },
-    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size with width_mm OR height_mm (the other follows the proportions) and where to place it (at). That size is of the whole image, margins included: the reply's bbox_mm is the shape's real box, so to make the shape itself N mm scale it afterwards. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px to trace only part of the image. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3749,7 +4077,7 @@
           "type": "string"
         },
         "height_mm": {
-          "description": "Height of the traced result in mm; the width follows the image proportions.",
+          "description": "Height in mm of the whole image (or of region_px), margins included; the width follows\nthe proportions.",
           "type": "number"
         },
         "id": {
@@ -3767,12 +4095,12 @@
         "layer": {
           "anyOf": [
             {
-              "description": "Position in the layer list (0 is the first), as shown by tlaku_doc_info.",
+              "description": "Layer index (0 is the first).",
               "minimum": 0,
               "type": "integer"
             },
             {
-              "description": "Layer name (case-insensitive) or `#rrggbb` color.",
+              "description": "Layer name or `#rrggbb` color.",
               "type": "string"
             }
           ],
@@ -3829,7 +4157,7 @@
           "type": "number"
         },
         "width_mm": {
-          "description": "Width of the traced result in mm; the height follows the image proportions. Give this or\nheight_mm. Ask the user for the real size if you do not know it.",
+          "description": "Width in mm of the WHOLE image (or of region_px), white margins included, not of the\nshape inside it; the height follows the proportions. Give this or height_mm. If the user\ngave no size, ask instead of guessing. The reply's bbox_mm is the real box of the shape:\nto make the shape itself N mm, scale it afterwards (tlaku_apply_ops transform).",
           "type": "number"
         }
       },
@@ -3916,6 +4244,7 @@
           "type": "integer"
         },
         "size_mm": {
+          "description": "Size in mm of the whole traced image area, margins included (what width_mm/height_mm set);\nthe size of the shape is bbox_mm.",
           "items": {
             "type": "number"
           },

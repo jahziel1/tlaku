@@ -1,0 +1,34 @@
+{
+  "id": "box-inner",
+  "split": "holdout",
+  "prompt": "I have a 90 x 60 x 40 mm gadget and need a snug box for it out of 4 mm plywood, so those are the inside measurements. Save it as case.tlaku, ready to cut.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "case.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "case.tlaku",
+      "checks": {
+        "part_sizes": [
+          [
+            98,
+            48
+          ],
+          [
+            68,
+            48
+          ],
+          [
+            98,
+            68
+          ]
+        ],
+        "check_ok": true
+      }
+    }
+  ]
+}

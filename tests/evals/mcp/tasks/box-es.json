@@ -1,0 +1,31 @@
+{
+  "id": "box-es",
+  "split": "tune",
+  "prompt": "Hazme una caja de 100 x 100 x 40 mm (medidas exteriores) en MDF de 3 mm con uniones de dedos y guárdala como caja.tlaku. Debe pasar la revisión de corte.",
+  "fixture": [],
+  "max_turns": 14,
+  "expect": [
+    {
+      "type": "file",
+      "path": "caja.tlaku"
+    },
+    {
+      "type": "doc",
+      "path": "caja.tlaku",
+      "checks": {
+        "part_sizes": [
+          [
+            100,
+            40
+          ],
+          [
+            100,
+            100
+          ]
+        ],
+        "objects_min": 6,
+        "check_ok": true
+      }
+    }
+  ]
+}

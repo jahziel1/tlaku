@@ -1,0 +1,15 @@
+{
+  "id": "check-neck",
+  "split": "tune",
+  "prompt": "I want to cut dumbbell.svg out of 3 mm plywood. Any problems?",
+  "fixture": [
+    "dumbbell.svg"
+  ],
+  "max_turns": 8,
+  "expect": [
+    {
+      "type": "answer",
+      "regex": "neck|narrow|thin|fragile|snap|break|angost|estrech|delgad|fino|romp"
+    }
+  ]
+}
