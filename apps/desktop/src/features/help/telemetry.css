@@ -1,0 +1,53 @@
+/*
+ * Tarjeta del primer arranque sobre los datos anónimos. Abajo a la izquierda del lienzo, por encima del
+ * ajuste magnético: es la zona con menos controles (la máquina vive en el panel de la derecha) y no tapa
+ * ni el zoom, ni la barra rápida del centro, ni la ventana de la vista en vivo (abajo a la derecha).
+ * Los avisos (`.toasts`) se apilan por encima de ella.
+ */
+.telemetry-notice {
+  position: fixed;
+  left: calc(var(--tools-w) + var(--s-5));
+  bottom: calc(var(--status-h) + var(--palette-h) + var(--s-5) + 44px);
+  z-index: 50;
+  display: flex;
+  gap: var(--s-4);
+  align-items: flex-start;
+  width: min(340px, calc(100vw - 24px));
+  padding: var(--s-4) var(--s-5);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+}
+.telemetry-notice__icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-ink);
+}
+.telemetry-notice__body {
+  flex: 1;
+  min-width: 0;
+}
+.telemetry-notice__title {
+  margin: 0;
+  font-weight: 620;
+}
+.telemetry-notice__text {
+  margin: var(--s-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.telemetry-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin-top: var(--s-4);
+}
+/* Los avisos suben para no taparla (la tarjeta mide unos 130 px). */
+body:has(.telemetry-notice) .toasts {
+  bottom: calc(var(--status-h) + var(--palette-h) + var(--s-5) + 190px);
+}
+body:has(.telemetry-notice):has(.qbar) .toasts {
+  bottom: calc(var(--status-h) + var(--palette-h) + var(--s-5) + 234px);
+}

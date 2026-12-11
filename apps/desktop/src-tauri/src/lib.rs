@@ -32,6 +32,7 @@ mod remote;
 mod script;
 mod settings_backup;
 pub mod smoke;
+mod telemetry;
 mod templates;
 mod updater;
 mod versions;
@@ -60,6 +61,8 @@ pub fn run() {
         RunEvent::Exit => {
             app.state::<AppState>().shutdown();
             app.state::<mcp_bridge::BridgeState>().shutdown();
+            // La telemetría guarda su lote en disco (sin red) y sale en el siguiente arranque.
+            telemetry::shutdown();
         }
         // macOS: doble clic en un `.tlaku` (o «Abrir con»), con la app abierta o recién lanzada.
         #[cfg(target_os = "macos")]
@@ -177,6 +180,8 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
         .setup(|app| {
             // Antes que nada: copia los datos de la carpeta del id anterior (`id_migration.rs`).
             id_migration::run(app.handle());
+            // Tras la migración (lee la cola de `app_data_dir`). Sin la variable de compilación no hace nada.
+            telemetry::start(app.handle());
             updater::setup(app)
         })
         // macOS: el menú por defecto trae «Cerrar ventana» con Cmd+W, que cerraría la ventana entera antes de que la
@@ -408,6 +413,9 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             live_window::live_window_close,
             live_window::live_window_send,
             live_window::live_window_hello,
+            telemetry::telemetry_record,
+            telemetry::telemetry_set_context,
+            telemetry::telemetry_preview,
         ])
         .build(context)
         .expect("no se pudo iniciar la aplicación Tlaku")

@@ -88,7 +88,8 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   FluidNC, Marlin and Smoothie; Ruida (CO2), K40 and galvo are experimental. Only a Creality Falcon2 Pro
   has been tested on real hardware: see [Tlaku for the Creality Falcon2](https://jahziel1.github.io/tlaku/en/falcon2/).
 - **Does it work without internet?** Yes. The internet is used only to open the community settings
-  library and to check for updates (off at startup by default).
+  library, to check for updates (off at startup by default) and, in the official installers, to send
+  anonymous usage and error data (see [Privacy and telemetry](#privacy-and-telemetry)).
 - **Does it update itself?** It tells you when there is a new version and installs it with your
   permission, never during a job.
 - **Why does my system say "unidentified developer"?** The installers are not signed yet. On macOS,
@@ -377,6 +378,15 @@ npm run tauri build     # installers in target/release/bundle/
 ```
 
 For development, `npm run tauri dev`. Details in [apps/desktop/README.md](apps/desktop/README.md).
+
+## Privacy and telemetry
+
+The official installers send **anonymous usage and error data** (counters and error codes from a closed
+list) so the project can decide what to improve. **Never your designs or files**, no paths, names or
+IP addresses, and there is no fixed identifier: a random number per launch and another per day. There is
+no switch in the app: a build without the `TLAKU_TELEMETRY_CONFIG_URL` variable sends nothing, and
+**Help > What data Tlaku sends…** shows the next batch exactly as it would go out. The complete list,
+how long data is kept and the code are on the [privacy page](https://jahziel1.github.io/tlaku/en/privacy/).
 
 ## Contributing
 

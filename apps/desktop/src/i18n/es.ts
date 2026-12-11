@@ -44,6 +44,7 @@ import { simple } from './es/simple';
 import { a11y } from './es/a11y';
 import { tabs } from './es/tabs';
 import { silence } from './es/silence';
+import { telemetry } from './es/telemetry';
 import { parts } from './es/parts';
 
 export const base = {
@@ -325,4 +326,5 @@ export const es = {
   ...queue,
   ...scripts,
   ...tablet,
+  ...telemetry,
 };

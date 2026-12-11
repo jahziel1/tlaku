@@ -61,6 +61,7 @@ Tlaku es un programa libre (licencia MIT) para preparar y enviar trabajos a cort
 - [Solución de problemas](15-solucion-de-problemas.md): alarmas y errores de GRBL, puertos serie, drivers, errores de red, Ruida que no responde, K40 que no aparece por USB, avisos al calcular un trabajo y qué hacer cuando el láser no dispara.
 - [Rendimiento con diseños grandes](15b-rendimiento.md): qué esperar con 100 000 objetos, mapas pesados, fotos de decenas de megapíxeles y trabajos que el cable USB no alcanza a enviar.
 - [Glosario](16-glosario.md): los términos de láser y de Tlaku, de kerf a overscan.
+- [Privacidad y datos que manda Tlaku](17-privacidad-y-datos.md): qué datos anónimos de uso y errores manda la app, campo por campo, lo que nunca manda, cuánto se guarda, cómo ver el próximo lote y cómo compilar sin telemetría.
 - [Novedades](novedades.md): lo que trae cada versión.
 
 ---

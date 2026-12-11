@@ -50,6 +50,7 @@ const HELP_MENU: ShellMenu = {
     { kind: 'command', id: 'help.tablet' },
     { kind: 'command', id: 'help.donate' },
     { kind: 'separator' },
+    { kind: 'command', id: 'help.telemetry' },
     { kind: 'command', id: 'help.about' },
   ],
 };

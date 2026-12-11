@@ -8,6 +8,7 @@
  */
 
 import type { RemoteClient } from './api';
+import type { DeviceKind } from '@/bindings/DeviceKind';
 import type { DeviceProfile } from '@/bindings/DeviceProfile';
 import type { Document } from '@/bindings/Document';
 import type { ImportResult } from '@/bindings/ImportResult';
@@ -1325,4 +1326,46 @@ export interface ShapeStats {
 export interface ShapeOpResult {
   objects: DesignObject[];
   stats: ShapeStats;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Telemetría (esquema v1: `telemetry/schema/v1.json`, tipos de Rust en `src-tauri/src/telemetry/schema.rs`)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Un evento de la lista cerrada. Ningún campo admite texto libre: los ids son los de los comandos del
+ * registro, los códigos son los estables de los errores y nunca va un mensaje, una ruta ni un nombre.
+ * La interfaz no manda `session_start` (lo anota Rust).
+ */
+export type TelemetryEvent =
+  | { t: 'feature'; id: string; n: number }
+  | { t: 'machine'; kind: DeviceKind; fw: string; bed: string; ok: boolean; err?: string }
+  | { t: 'job'; kind: DeviceKind; mode: 'cut' | 'raster' | 'mixed' | 'galvo'; result: 'finished' | 'cancelled' | 'error' | 'alarm' | 'interrupted'; min: '<1' | '1-5' | '5-15' | '15-60' | '>60'; layers: '1' | '2-3' | '4-8' | '>8' }
+  | { t: 'error'; code: string; where: string }
+  | { t: 'crash'; src: 'rust' | 'ui'; at: string };
+
+/** Los eventos que Rust también puede anotar (más `session_start`), tal como salen en un lote. */
+export type TelemetryBatchEvent = TelemetryEvent | { t: 'session_start' };
+
+/** Un lote tal como sale hacia el servidor. */
+export interface TelemetryBatch {
+  v: 1;
+  sid: string;
+  did: string;
+  app: {
+    version: string;
+    os: 'macos' | 'windows' | 'linux';
+    os_major: string;
+    arch: 'x86_64' | 'aarch64';
+    locale: 'es' | 'en';
+    install: string;
+    ui: 'simple' | 'full';
+  };
+  events: TelemetryBatchEvent[];
+}
+
+/** Respuesta de `telemetryPreview`: el próximo lote y si esta compilación manda datos. */
+export interface TelemetryPreview {
+  enabled: boolean;
+  batch: TelemetryBatch;
 }

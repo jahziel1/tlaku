@@ -3,6 +3,8 @@ import { getApi } from '@/api';
 import { t } from '@/i18n';
 import { getPref } from '@/store';
 import { readPref } from '@/lib/platform';
+import { trackJob } from '@/lib/telemetry';
+import type { DeviceKind } from '@/bindings/DeviceKind';
 
 /**
  * Historial de trabajos (M51 + mejora 4 del plan de usuarios): lo que se envió a una máquina, con fecha,
@@ -365,6 +367,11 @@ export interface JobSnapshot {
 export interface JobLogContext {
   now: number;
   machine: string;
+  /**
+   * Tipo de máquina, para la telemetría del fin del trabajo (`trackJob`). Sin él (máquina virtual, pruebas) el
+   * trabajo no se cuenta en la telemetría.
+   */
+  kind?: DeviceKind;
   document: string | null;
   estimatedS: number | null;
   /** Segundos de trabajo transcurridos (sin pausas); solo cuenta al terminar. */
@@ -377,6 +384,7 @@ interface Pending {
   id: string;
   at: number;
   machine: string;
+  kind: DeviceKind | null;
   document: string | null;
   estimatedS: number | null;
   snapshot: JobSnapshot | null;
@@ -417,11 +425,22 @@ function entryOf(p: Pending, extra: Pick<JobLogEntry, 'actualS' | 'result' | 'me
   };
 }
 
-function finish(result: Exclude<JobResult, 'running' | 'interrupted'>, message: string, ctx: JobLogContext): void {
+/**
+ * Telemetría del fin de un trabajo (un solo punto: todo final pasa por `finish`). Solo el tipo de máquina, el
+ * modo de las capas, el resultado y dos intervalos (duración y número de capas); nada del contenido.
+ * `alarm` es el final por una alarma de la máquina (`noteJobAlarm`).
+ */
+function trackJobEnd(start: Pending, result: 'finished' | 'cancelled' | 'error' | 'alarm', seconds: number): void {
+  if (!start.kind) return;
+  trackJob({ kind: start.kind, layerModes: (start.snapshot?.layers ?? []).map((l) => l.mode), result, seconds });
+}
+
+function finish(result: Exclude<JobResult, 'running' | 'interrupted'>, message: string, ctx: JobLogContext, alarm = false): void {
   const start = pending;
   if (!start) return;
   pending = null;
   clearLive();
+  trackJobEnd(start, alarm ? 'alarm' : result, ctx.elapsedS);
   useJobLog.getState().append(entryOf(start, { actualS: Math.max(0, ctx.elapsedS), result, message }));
 }
 
@@ -441,7 +460,7 @@ export function touchJobLog(now: number): void {
 export function noteJobEvent(wasBusy: boolean, job: { state: 'started' | 'paused' | 'finished' | 'cancelled' | 'error'; message: string }, ctx: JobLogContext): void {
   if (job.state === 'started') {
     if (!wasBusy) {
-      pending = { id: `${ctx.now}-${++seq}`, at: ctx.now, machine: ctx.machine, document: ctx.document, estimatedS: ctx.estimatedS, snapshot: ctx.snapshot ?? null };
+      pending = { id: `${ctx.now}-${++seq}`, at: ctx.now, machine: ctx.machine, kind: ctx.kind ?? null, document: ctx.document, estimatedS: ctx.estimatedS, snapshot: ctx.snapshot ?? null };
       lastBeat = ctx.now;
       writeLive(pending.id, ctx.now);
       useJobLog.getState().append(entryOf(pending, { actualS: 0, result: 'running', message: '' }));
@@ -453,7 +472,7 @@ export function noteJobEvent(wasBusy: boolean, job: { state: 'started' | 'paused
 
 /** Un trabajo que falló sin evento propio (la máquina entró en alarma durante el trabajo). */
 export function noteJobAlarm(message: string, ctx: JobLogContext): void {
-  finish('error', message, ctx);
+  finish('error', message, ctx, true);
 }
 
 /** Id del trabajo en curso (para las pruebas y la cola). */

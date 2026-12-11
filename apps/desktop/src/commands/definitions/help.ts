@@ -16,6 +16,7 @@ export const helpCommands: CommandDef[] = [
   { id: 'help.donate', label: 'help.cmd.donate', category: 'panels', run: () => useHelpUi.getState().open('donate') },
   { id: 'help.tablet', label: 'tablet.cmd.open', category: 'panels', run: () => useHelpUi.getState().open('tablet') },
   { id: 'help.mcp', label: 'help.cmd.mcp', category: 'panels', run: () => useHelpUi.getState().open('mcp') },
+  { id: 'help.telemetry', label: 'telemetry.cmd', category: 'panels', run: () => useHelpUi.getState().open('telemetry') },
   { id: 'help.jobLog', label: 'help.cmd.jobLog', category: 'panels', run: () => useHelpUi.getState().open('jobLog') },
   { id: 'help.about', label: 'help.cmd.about', category: 'panels', run: () => useHelpUi.getState().open('about') },
 ];

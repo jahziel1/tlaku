@@ -1,4 +1,5 @@
 import type { I18nKey } from '@/i18n';
+import { trackError, trackFeature } from '@/lib/telemetry';
 import type { AppState } from '@/store';
 import { normalizeCombo, formatCombo, sameCombos, tryNormalizeCombo, type ShortcutOverrides } from './shortcuts';
 import type { CommandDef } from './types';
@@ -138,9 +139,13 @@ export class CommandRegistry {
     const def = this.get(id);
     const avail = this.availability(id, state);
     if (avail !== true) return false;
+    // Telemetría: menús, barras, atajos y paleta pasan todos por aquí, así que es el único punto. Solo el id.
+    trackFeature(id);
     try {
       await def.run(state);
     } catch (e) {
+      // Los comandos de Rust que rechazan ya los anotó `api/tauri.ts`; aquí solo las excepciones de JavaScript.
+      if (e instanceof Error) trackError(e, id);
       state.notify('error', e instanceof Error ? e.message : String(e));
     }
     return true;

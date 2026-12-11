@@ -32,6 +32,7 @@ Este contrato se partió por área (antes era un solo archivo de 55 KB). Busca e
 | [scripts.md](scripts.md) | Scripts de diseño en JavaScript (sandbox QuickJS): `script_inspect` y `script_run`; los errores vuelven como datos con línea y columna; no tocan la máquina ni están en la lista de la tablet. | 2 |
 | [mcp-puente.md](mcp-puente.md) | Puente del MCP en vivo (un agente de IA ve y edita el diseño abierto): socket local, protocolo de líneas JSON, métodos, errores; instancia única y asociación de `.tlaku`. | 3 |
 | [versiones.md](versiones.md) | Historial de versiones del proyecto (mejora 10): almacén, retención, instantáneas, restaurar. | 10 |
+| [telemetria.md](telemetria.md) | Telemetría de uso y errores: anotar eventos, contexto de la interfaz y vista previa del próximo lote. Sin interruptor en la app; apagada si la compilación no trae la dirección. | 3 |
 
 ## Comandos por área
 
@@ -56,3 +57,4 @@ Los nombres salen de la primera columna de las tablas de comandos de cada archiv
 | [scripts.md](scripts.md) | `script_inspect`, `script_run` |
 | [mcp-puente.md](mcp-puente.md) | `mcp_bridge_configure`, `mcp_bridge_reply`, `open_requests_take` |
 | [versiones.md](versiones.md) | `versions_list`, `versions_thumb`, `versions_read`, `versions_capture`, `versions_snapshot`, `versions_delete`, `versions_clear`, `versions_projects`, `versions_config_get`, `versions_config_set` |
+| [telemetria.md](telemetria.md) | `telemetry_record`, `telemetry_set_context`, `telemetry_preview` |

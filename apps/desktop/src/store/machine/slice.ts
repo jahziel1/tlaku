@@ -16,6 +16,7 @@ import { buildJobSnapshot } from '@/features/help/jobLogSnapshot';
 import { t } from '@/i18n';
 import { docToWork, isGrblFamily, parseGrblSettings, type GrblSettings } from '@/lib/device';
 import { errorMessage, isStopUnconfirmed } from '@/lib/errors';
+import { trackError, trackMachine } from '@/lib/telemetry';
 import { fmt, readPref, writePref } from '@/lib/platform';
 import { noteJobStart } from '@/features/live/capture';
 import { rememberDevice } from '../devices';
@@ -245,6 +246,8 @@ export const createMachineSlice: SliceCreator<MachineSlice> = (set, get) => {
     return {
       now,
       machine: selectActiveDevice(s).name,
+      // Para la telemetría del fin del trabajo; una máquina virtual (simulada) no se cuenta.
+      ...(selectIsVirtual(s) ? {} : { kind: selectActiveDevice(s).kind }),
       document: path ? (path.split(/[\\/]/).pop() ?? path) : null,
       estimatedS: o ? (o.preview?.total_s ?? null) : s.previewStatus === 'ready' && s.preview && !s.previewStale ? s.preview.total_s : null,
       elapsedS: jobElapsedSeconds(s, now),
@@ -352,6 +355,8 @@ export const createMachineSlice: SliceCreator<MachineSlice> = (set, get) => {
         const port = isVirtualPort(selectedPort) ? withVirtualSpeed(selectedPort, virtualSpeed) : selectedPort;
         const { firmware } = await getApi().connect({ port, baud, device, ...(galvoAck ? { galvoAck } : {}) });
         set({ firmware });
+        // Telemetría: un solo punto para el resultado de conectar (una máquina virtual no cuenta).
+        if (!isVirtualPort(selectedPort)) trackMachine({ kind: device.kind, firmware, bed: device.bed, ok: true });
         rememberDevice(device.id);
         // Mejor esfuerzo: sirve para el aviso de modo láser y para sugerir $H o $X ante una alarma.
         // Ruida y el K40 no tienen ajustes `$`: Ruida lee su información desde el panel Máquina.
@@ -359,6 +364,7 @@ export const createMachineSlice: SliceCreator<MachineSlice> = (set, get) => {
         // Auto-home al conectar (opción del perfil): nunca sale solo; se pide la misma confirmación que el homing a mano.
         if (device.home_on_connect && isGrblFamily(device.kind)) get().openDialog({ kind: 'alarm', action: 'home' });
       } catch (e) {
+        if (!isVirtualPort(selectedPort)) trackMachine({ kind: device.kind, error: e, ok: false });
         get().notify('error', errorMessage(e));
       } finally {
         set({ connecting: false });
@@ -662,6 +668,8 @@ export const createMachineSlice: SliceCreator<MachineSlice> = (set, get) => {
       const origin = get().jobOrigin;
       apply({ type: 'job', job: raw });
       // El mensaje del motor puede traer un código estable al inicio: lo que se muestra y se anota va limpio.
+      // Telemetría: de un trabajo fallido solo el código estable (lo que trae el mensaje crudo), nunca el texto.
+      if (raw.state === 'error' && !selectIsVirtual(get())) trackError(raw.message, 'machine.job');
       const job = { ...raw, message: errorMessage(raw.message) };
       noteJobEvent(wasBusy, job, jobLogContext(job.state === 'started' && !wasBusy));
       get().onGalvoJob(raw);
@@ -695,7 +703,10 @@ export const createMachineSlice: SliceCreator<MachineSlice> = (set, get) => {
         apply({ type: 'log', log: { dir: 'in', text: `; ${t('machine.positionLost.reconnect')}` } });
       }
       if (!connection.connected) set((s) => ({ jogging: false, frameLooping: false, positioningLaser: false, dialog: s.dialog?.kind === 'devices' || s.dialog?.kind === 'optimization' ? s.dialog : null }));
-      if (connection.error) get().notify('error', errorMessage(connection.error));
+      if (connection.error) {
+        trackError(connection.error, 'machine.connection');
+        get().notify('error', errorMessage(connection.error));
+      }
     },
   };
 };

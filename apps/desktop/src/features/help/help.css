@@ -629,3 +629,37 @@ ol.md__list {
   font-size: var(--text-sm);
   user-select: text;
 }
+
+/* ---- Ayuda > «Qué datos manda Tlaku…» ---- */
+.telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+.telemetry h3 {
+  margin: 0 0 var(--s-2);
+  font-size: var(--text-md);
+}
+.telemetry ul {
+  margin: 0;
+  padding-left: var(--s-6);
+}
+.telemetry__state {
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--bg-chrome);
+  font-weight: 600;
+}
+.telemetry__state[data-enabled='true'] {
+  border-left-color: var(--accent);
+}
+.telemetry__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+.telemetry .mcp__code {
+  max-height: 320px;
+}
