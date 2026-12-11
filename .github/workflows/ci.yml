@@ -210,3 +210,29 @@ jobs:
 
       - name: Compilar el catálogo de la comunidad
         run: cargo run --locked -q -p tlaku-doc --example community_catalog -- --out "$RUNNER_TEMP/site-dist/catalog/v1/index.json"
+
+  # Worker de telemetría (telemetry/): proyecto npm aparte. Pruebas dentro del runtime de Workers (local, sin
+  # credenciales de Cloudflare) y tipos. No despliega nada: el despliegue es a mano (telemetry/README.md).
+  telemetria:
+    name: Telemetría (Worker)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: telemetry
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: telemetry/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Pruebas
+        run: npm test
+
+      - name: Tipos (tsc)
+        run: npm run typecheck
