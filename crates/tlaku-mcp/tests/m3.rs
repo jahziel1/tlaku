@@ -256,7 +256,7 @@ async fn compare_disjoint_gives_zero_and_half_shifted_gives_one_third() {
     let far = c
         .ok(
             "tlaku_compare_with_reference",
-            json!({"doc_id": doc, "path": "ref.png", "reference_box_mm": [200, 200, 50, 25]}),
+            json!({"doc_id": doc, "path": "ref.png", "reference_box_mm": [200, 200, 50, 25], "reference_box_of": "image"}),
         )
         .await;
     assert_eq!(far["iou"].as_f64().unwrap(), 0.0, "{far}");
@@ -267,7 +267,7 @@ async fn compare_disjoint_gives_zero_and_half_shifted_gives_one_third() {
     let shifted = c
         .ok(
             "tlaku_compare_with_reference",
-            json!({"doc_id": doc, "path": "ref.png", "reference_box_mm": [25, 7.5, 50, 25],
+            json!({"doc_id": doc, "path": "ref.png", "reference_box_mm": [25, 7.5, 50, 25], "reference_box_of": "image",
                    "save_to": dir.join("dif.png").to_str().unwrap()}),
         )
         .await;

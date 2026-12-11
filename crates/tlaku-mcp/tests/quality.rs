@@ -27,7 +27,7 @@ async fn trace_a_circle_gives_a_closed_contour_of_the_right_size() {
     let mut c = Client::start(&[dir.path()]).await;
     let doc = c.open_empty().await;
 
-    // 200 px = 50 mm; el círculo mide 160 px = 40 mm y queda centrado en su recuadro.
+    // El círculo mide 160 px de un recuadro de 200 px; width_mm es el de la FORMA: 50 mm.
     let r = c
         .call(
             "tlaku_trace_image",
@@ -40,25 +40,28 @@ async fn trace_a_circle_gives_a_closed_contour_of_the_right_size() {
     assert_eq!(out["shapes"], 1);
     assert_eq!(out["created"], json!(["logo"]));
     assert_eq!(out["revision"], 1);
-    // width_mm mide la imagen entera: la forma (40 mm) es menor y el aviso lo explica.
-    let warnings = out["warnings"].to_string();
-    assert!(
-        warnings.contains("smaller than the 50 x 50 mm"),
-        "{warnings}"
-    );
-    assert!(r.text().contains("for the shape"), "{}", r.text());
+    // Ya no hay aviso de «menor de lo pedido»: la forma mide lo pedido.
+    assert_eq!(out["warnings"], json!([]));
     let b: Vec<f64> = out["bbox_mm"]
         .as_array()
         .unwrap()
         .iter()
         .map(|v| v.as_f64().unwrap())
         .collect();
-    near(b[2] - b[0], 40.0, 0.6, "ancho");
-    near(b[3] - b[1], 40.0, 0.6, "alto");
-    near(b[0], 15.0, 0.6, "x mínima");
-    near(b[1], 25.0, 0.6, "y mínima");
+    near(b[2] - b[0], 50.0, 0.1, "ancho");
+    near(b[3] - b[1], 50.0, 0.3, "alto (pixelado)");
+    // `at` es la esquina inferior izquierda de la caja de la forma.
+    near(b[0], 10.0, 0.01, "x mínima");
+    near(b[1], 20.0, 0.01, "y mínima");
     assert!(out["nodes"].as_u64().unwrap() >= 4);
-    near(out["mm_per_px"].as_f64().unwrap(), 0.25, 1e-9, "mm por px");
+    // Todo el recuadro (200 px) mide 50 / 0,8 = 62,5 mm.
+    near(out["size_mm"][0].as_f64().unwrap(), 62.5, 0.5, "recuadro");
+    near(
+        out["mm_per_px"].as_f64().unwrap(),
+        0.3125,
+        0.003,
+        "mm por px",
+    );
     let png = out["preview_png_path"].as_str().unwrap();
     assert!(std::fs::metadata(png).unwrap().len() > 100);
 

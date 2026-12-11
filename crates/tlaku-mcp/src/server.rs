@@ -66,7 +66,7 @@ Circles, rectangles and text are rebuilt with primitives, not traced. To lay sev
 of a part) use tlaku_arrange instead of computing positions by hand: it nests them with rotations, reports what did not fit, and is one undo step.\n\
 3. Trace only what is organic: tlaku_trace_image turns a bitmap (an allowed file or an image object) into vector shapes at a \
 real size in mm, using the threshold and invert that tlaku_inspect_image suggested. tlaku_import_image puts a photo as a raster to engrave; \
-never trace a photo.\n\
+never trace a photo. A vector file (SVG, DXF) goes into the document with tlaku_import_design.\n\
 4. Separate layers: outlines to cut in a cut layer (mode line), engraved detail in an engrave layer (mode fill), photos in an image \
 layer; set speed (mm/min) and power (percent) with tlaku_set_layer.\n\
 5. Check: tlaku_check_design (open contours, duplicates, loose islands, outside the bed, features too small for the material \
@@ -126,6 +126,7 @@ impl TlakuServer {
                 + Self::render_router()
                 + Self::fonts_router()
                 + Self::image_router()
+                + Self::import_router()
                 + Self::quality_router()
                 + Self::inspect_router()
                 + Self::compare_router()

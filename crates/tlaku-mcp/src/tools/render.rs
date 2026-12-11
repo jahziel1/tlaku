@@ -70,6 +70,9 @@ pub struct RenderOutput {
     pub doc_bbox_mm: Option<BBox>,
     /// Layers present in the view with the colors they are drawn in.
     pub layers: Vec<RenderedLayer>,
+    /// Raster images drawn (as pictures; image layers show brightness, contrast, gamma and invert, no dithering).
+    pub images_drawn: usize,
+    pub warnings: Vec<String>,
 }
 
 fn view_of(b: tlaku_core::Bounds) -> [f64; 4] {
@@ -99,7 +102,7 @@ impl TlakuServer {
         name = "tlaku_render_view",
         description = "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of \
 the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and \
-an optional grid. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, \
+an optional grid; raster images are drawn too. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, \
 grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
         input_schema = schema_of::<RenderInput>(),
         output_schema = schema_of::<RenderOutput>(),
@@ -180,6 +183,7 @@ impl TlakuServer {
                 max_px,
                 grid: input.grid.unwrap_or(true),
                 bed_mm: input.show_bed.unwrap_or(false).then_some(d.bed_mm),
+                load_image: Some(&|p: &str| self.read_picture(p)),
             })?;
             // Dónde queda el PNG.
             let path = match save_to {
@@ -219,6 +223,8 @@ impl TlakuServer {
                         color: color.clone(),
                     })
                     .collect(),
+                images_drawn: rendered.images_drawn,
+                warnings: rendered.warnings.clone(),
             };
             let text = format!(
                 "Rendered {} rev {}: {}x{} px ({} px/mm) showing [{}, {}, {}, {}] mm; {} of {} object(s) visible; \
@@ -248,6 +254,10 @@ document box {}; grid {}; layers in view: {}. PNG saved at {}.",
                 },
                 out.png_path
             );
+            let mut text = text;
+            for w in &out.warnings {
+                text.push_str(&format!("\nWarning: {w}"));
+            }
             let mut result = reply(text, &out)?;
             result.content.push(ContentBlock::image(
                 base64::engine::general_purpose::STANDARD.encode(&rendered.png),
@@ -264,5 +274,24 @@ document box {}; grid {}; layers in view: {}. PNG saved at {}.",
             ));
             Ok(result)
         })
+    }
+}
+
+impl TlakuServer {
+    /// Lee una imagen raster del documento para dibujarla en la vista. Solo de carpetas permitidas
+    /// (un `.tlaku` ajeno puede apuntar a cualquier archivo) y con los límites de `decode_checked`.
+    fn read_picture(&self, path: &str) -> Result<image::DynamicImage, String> {
+        let file = self
+            .shared
+            .allowed
+            .resolve_read(path, super::image::IMPORT_EXTS)
+            .map_err(|e| e.message().to_string())?;
+        let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let name = file
+            .file_name()
+            .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+        super::inspect::decode_checked(&bytes, &name)
+            .map(|d| d.image)
+            .map_err(|e| e.message().to_string())
     }
 }

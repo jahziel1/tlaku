@@ -11,6 +11,7 @@
 //! | `render.rs`   | `tlaku_render_view`                                                        |
 //! | `fonts.rs`    | `tlaku_list_fonts`                                                         |
 //! | `image.rs`    | `tlaku_trace_image`, `tlaku_import_image`                                  |
+//! | `import.rs`   | `tlaku_import_design` (SVG, DXF... a un documento abierto)                 |
 //! | `quality.rs`  | `tlaku_check_design`, `tlaku_measure`                                      |
 //! | `inspect.rs`  | `tlaku_inspect_image`                                                      |
 //! | `compare.rs`  | `tlaku_compare_with_reference`                                             |
@@ -25,6 +26,7 @@ mod document;
 mod edit;
 mod fonts;
 mod image;
+mod import;
 mod inspect;
 pub(crate) mod live;
 mod objects;

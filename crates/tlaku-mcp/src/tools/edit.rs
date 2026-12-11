@@ -3,7 +3,7 @@
 use super::{finish, reply};
 use crate::describe::{BBox, LayerInfo, doc_bbox, kind_name, layer_infos, layer_name, r3};
 use crate::fail;
-use crate::layers::{LayerRef, ModeArg, find_layer, resolve_layer};
+use crate::layers::{ImageArgs, LayerRef, ModeArg, find_layer, resolve_layer};
 use crate::ops::{self, Batch, Op};
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
@@ -102,6 +102,8 @@ pub struct SetLayerInput {
     pub power_pct: Option<f64>,
     /// Number of passes, 1 to 1000.
     pub passes: Option<u32>,
+    /// Raster engraving settings (dither mode, brightness, contrast, gamma, ...). Used by `image` layers.
+    pub image: Option<ImageArgs>,
     pub base_revision: Option<u64>,
 }
 
@@ -292,7 +294,8 @@ created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y 
     #[tool(
         name = "tlaku_set_layer",
         description = "Create or change a layer: name, mode (line, fill, image), speed in mm/min and power in percent \
-(0-100). These are design settings stored in the document; nothing is sent to any machine. Ranges are validated. \
+(0-100); `image` holds the raster engraving settings (dither mode, brightness, contrast, gamma, ...) for photos. \
+These are design settings stored in the document; nothing is sent to any machine. Ranges are validated. \
 With no setting given it just returns the layer. Undoable with tlaku_undo.",
         input_schema = schema_of::<SetLayerInput>(),
         output_schema = schema_of::<SetLayerOutput>(),
@@ -324,6 +327,9 @@ With no setting given it just returns the layer. Undoable with tlaku_undo.",
                 && !(1..=tlaku_pipeline::MAX_PASSES).contains(&n)
             {
                 fail!("passes must be between 1 and {}; got {n}.", tlaku_pipeline::MAX_PASSES);
+            }
+            if let Some(img) = &input.image {
+                img.validate()?;
             }
             let new_name = input.name.as_deref().map(str::trim);
             if let Some(n) = new_name
@@ -379,6 +385,16 @@ With no setting given it just returns the layer. Undoable with tlaku_undo.",
             {
                 layer.passes = n;
                 changed.push("passes".to_string());
+            }
+            if let Some(img) = &input.image {
+                let before = changed.len();
+                img.apply(layer, &mut changed);
+                if changed.len() > before {
+                    // Red de seguridad: los mismos chequeos que usa la salida de la capa.
+                    if let Err(e) = tlaku_pipeline::resolve_image(layer) {
+                        fail!("The image settings are not valid: {e}");
+                    }
+                }
             }
             let created = !existed;
             if created || !changed.is_empty() {

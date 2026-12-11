@@ -186,9 +186,111 @@ pub fn diff_png(
         .map_err(|e| format!("PNG encoding failed: {e}"))
 }
 
+/// Caja de la tinta de una máscara `w` x `h`, sin contar las motas: las piezas conexas (vecinas
+/// en cruz) de menos de `max(4, tinta / 1000)` píxeles no extienden la caja. Si lo que queda no es
+/// al menos la mitad de la tinta, cuenta todo. Devuelve `([x0, y0, x1, y1], motas ignoradas)` con
+/// el máximo exclusivo, o `None` si no hay tinta.
+pub fn ink_box(ink: &[bool], w: usize, h: usize) -> Option<([usize; 4], usize)> {
+    debug_assert_eq!(ink.len(), w * h);
+    let total = ink.iter().filter(|v| **v).count();
+    if total == 0 {
+        return None;
+    }
+    let min_area = (total / 1000).max(4);
+    let mut seen = vec![false; w * h];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut kept_box = [usize::MAX, usize::MAX, 0, 0];
+    let mut all_box = kept_box;
+    let (mut kept_area, mut specks) = (0usize, 0usize);
+    for start in 0..w * h {
+        if !ink[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        stack.push(start);
+        let mut area = 0usize;
+        let mut b = [usize::MAX, usize::MAX, 0, 0];
+        while let Some(i) = stack.pop() {
+            area += 1;
+            let (x, y) = (i % w, i / w);
+            b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+            let mut push = |j: usize| {
+                if ink[j] && !seen[j] {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            };
+            if x > 0 {
+                push(i - 1);
+            }
+            if x + 1 < w {
+                push(i + 1);
+            }
+            if y > 0 {
+                push(i - w);
+            }
+            if y + 1 < h {
+                push(i + w);
+            }
+        }
+        all_box = [
+            all_box[0].min(b[0]),
+            all_box[1].min(b[1]),
+            all_box[2].max(b[2]),
+            all_box[3].max(b[3]),
+        ];
+        if area >= min_area {
+            kept_area += area;
+            kept_box = [
+                kept_box[0].min(b[0]),
+                kept_box[1].min(b[1]),
+                kept_box[2].max(b[2]),
+                kept_box[3].max(b[3]),
+            ];
+        } else {
+            specks += 1;
+        }
+    }
+    if kept_area * 2 < total {
+        return Some((all_box, 0));
+    }
+    Some((kept_box, specks))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ink_box_ignores_far_specks_but_keeps_stippling() {
+        let (w, h) = (200, 100);
+        let mut m = vec![false; w * h];
+        for y in 20..80 {
+            for x in 30..150 {
+                m[y * w + x] = true;
+            }
+        }
+        // Una mota de 2 x 2 lejos.
+        for (x, y) in [(190, 2), (191, 2), (190, 3), (191, 3)] {
+            m[y * w + x] = true;
+        }
+        let (b, specks) = ink_box(&m, w, h).unwrap();
+        assert_eq!(b, [30, 20, 150, 80]);
+        assert_eq!(specks, 1);
+        assert!(ink_box(&[false; 10], 5, 2).is_none());
+        // Puntillismo: muchos puntos de 2 x 2 y ninguna pieza grande: cuenta todo.
+        let mut dots = vec![false; w * h];
+        for gx in 0..10 {
+            for gy in 0..5 {
+                let (x, y) = (5 + gx * 20, 5 + gy * 20);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    dots[(y + dy) * w + x + dx] = true;
+                }
+            }
+        }
+        let (b, specks) = ink_box(&dots, w, h).unwrap();
+        assert_eq!((b[0], b[1], b[2], b[3], specks), (5, 5, 187, 87, 0));
+    }
 
     /// Rejilla de 100 x 100 px a 1 px/mm con el origen abajo a la izquierda.
     fn frame() -> Frame {

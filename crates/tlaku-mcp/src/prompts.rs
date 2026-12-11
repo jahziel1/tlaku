@@ -123,7 +123,7 @@ check it, compare it with the image and look at it."
         let width = opt_mm_arg("width_mm", args.width_mm.as_ref())?;
         let size = match width {
             Some(w) => format!(
-                "The real width of the part is {} mm (the height follows the image proportions).",
+                "The real width of the part is {} mm: the width of the finished shape, not of the image with its margins (the height follows the proportions).",
                 mm(w)
             ),
             None => "The real size is NOT known yet: ask the user for the width (or the height) in mm before \
@@ -140,7 +140,7 @@ file: pixel size, suggested threshold and invert, and whether it is a silhouette
 2. If it is a photo or shaded art, put it in with tlaku_import_image at the real size to engrave it, and do not trace it. \
 Otherwise build the geometric parts (circles, rectangles, text) with tlaku_apply_ops primitives (add_shape, add_text), which \
 come out cleaner, and use tlaku_trace_image only for what is organic, with the threshold and invert that tlaku_inspect_image \
-suggested, at the real size. Cut outlines go in a line-mode layer; engraved detail in a fill-mode layer.\n\
+suggested, at the real size (width_mm sizes the traced shape itself). Cut outlines go in a line-mode layer; engraved detail in a fill-mode layer.\n\
 3. tlaku_check_design (pass material_thickness_mm and kerf_mm if you know them) and fix every error, using the fix_op it suggests.\n\
 4. tlaku_compare_with_reference against the original image. The goal is an IoU of at least 0.9: look at the region of the \
 3x3 grid that differs most, fix it and compare again. If after two or three rounds it does not reach 0.9, say so and \

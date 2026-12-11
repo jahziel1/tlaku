@@ -104,12 +104,16 @@ fn the_op_language_has_no_machine_operation() {
             "add_shape",
             "add_text",
             "boolean",
+            "bridges",
             "close",
             "delete",
             "duplicate",
             "import_svg",
             "offset",
+            "remove_small",
             "set_layer",
+            "simplify",
+            "split",
             "transform"
         ]
     );
@@ -229,7 +233,7 @@ fn tlaku_is_exactly_this() {
     );
     assert_eq!(
         got,
-        "doc,ops,script|addShape,addText,boolean,close,delete,duplicate,offset,setLayer,transform"
+        "doc,ops,script|addShape,addText,boolean,bridges,close,delete,duplicate,offset,removeSmall,setLayer,simplify,split,transform"
     );
 }
 

@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use tlaku_core::Bounds;
 use tlaku_core::bezpath::{BezPath, PathSeg};
-use tlaku_doc::{DesignObject, Document, LayerSettings, ObjectKind};
+use tlaku_doc::{DesignObject, Document, LayerMode, LayerSettings, ObjectKind};
 
 /// Caja `[x_min, y_min, x_max, y_max]` en mm (origen abajo a la izquierda, Y hacia arriba).
 pub type BBox = [f64; 4];
@@ -75,6 +75,9 @@ pub struct LayerInfo {
     pub visible: bool,
     /// Objects in this layer.
     pub objects: usize,
+    /// Engraving settings; only for `image` layers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<crate::layers::ImageInfo>,
 }
 
 pub fn layer_infos(doc: &Document) -> Vec<LayerInfo> {
@@ -92,6 +95,7 @@ pub fn layer_infos(doc: &Document) -> Vec<LayerInfo> {
             output: l.output,
             visible: l.visible,
             objects: doc.objects.iter().filter(|o| o.layer == l.color).count(),
+            image: (l.mode == LayerMode::Image).then(|| crate::layers::ImageInfo::of(l)),
         })
         .collect()
 }

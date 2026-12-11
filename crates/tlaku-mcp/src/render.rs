@@ -3,13 +3,20 @@
 //! Dibuja con `tiny-skia` (el mismo motor del exportador PNG de `tlaku-export`), pero con lo que
 //! el exportador no ofrece: una región cualquiera del documento, un tamaño máximo en píxeles, una
 //! cuadrícula y el contorno de la cama. Cada capa sale con su color; las de relleno, además, con
-//! un tinte translúcido. Las imágenes raster se dibujan solo como su recuadro.
+//! un tinte translúcido. Las imágenes raster se dibujan debajo del vector, con su recuadro; si la capa
+//! es de imagen, con el brillo, contraste, gamma e inversión de la capa (sin tramado).
 
 use crate::describe::r3;
 use std::collections::HashSet;
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{
+    Color, FillRule, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, SpreadMode, Stroke,
+    Transform,
+};
 use tlaku_core::{Polyline, Rgb};
 use tlaku_doc::{DesignObject, Document, LayerMode, ObjectKind};
+
+/// Lee una imagen raster por su ruta.
+pub type ImageLoader<'a> = dyn Fn(&str) -> Result<image::DynamicImage, String> + 'a;
 
 pub struct RenderRequest<'a> {
     pub doc: &'a Document,
@@ -22,6 +29,9 @@ pub struct RenderRequest<'a> {
     pub grid: bool,
     /// Cama `[ancho, alto]` para dibujar su contorno.
     pub bed_mm: Option<[f64; 2]>,
+    /// Cómo leer una imagen raster por su ruta (solo carpetas permitidas); `None` o un fallo =
+    /// solo el recuadro.
+    pub load_image: Option<&'a ImageLoader<'a>>,
 }
 
 pub struct Rendered {
@@ -35,6 +45,10 @@ pub struct Rendered {
     pub grid_mm: Option<f64>,
     /// Capas con objetos en la vista: `(nombre, color)`.
     pub layers: Vec<(String, String)>,
+    /// Imágenes dibujadas.
+    pub images_drawn: usize,
+    /// Avisos (p. ej. una imagen que no se pudo leer y salió solo como recuadro).
+    pub warnings: Vec<String>,
 }
 
 const NICE_STEPS: [f64; 13] = [
@@ -164,6 +178,34 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
     let stroke_mm = (0.2_f64).max(1.5 * px_mm);
     let mut visible = 0usize;
     let mut layers: Vec<(String, String)> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    let mut images_drawn = 0usize;
+    // Las imágenes van debajo de todo lo demás.
+    if let Some(load) = req.load_image {
+        for (i, o) in req.doc.objects.iter().enumerate() {
+            let ObjectKind::Image(img) = &o.kind else {
+                continue;
+            };
+            if req.only.is_some_and(|s| !s.contains(&i)) || !is_drawn(req.doc, o) {
+                continue;
+            }
+            if !o.bounds().is_some_and(|b| overlaps(&b, &req.view)) {
+                continue;
+            }
+            let adjust = req
+                .doc
+                .layer(o.layer)
+                .filter(|l| l.mode == LayerMode::Image)
+                .and_then(|l| tlaku_pipeline::resolve_image(l).ok())
+                .map(|r| r.adjust);
+            match draw_image(&mut pixmap, o, img, &load, adjust, scale, [x0, y1]) {
+                Ok(()) => images_drawn += 1,
+                Err(e) => {
+                    warnings.push(format!("Image '{}' is drawn only as its frame: {e}", o.id))
+                }
+            }
+        }
+    }
     for (i, o) in req.doc.objects.iter().enumerate() {
         if req.only.is_some_and(|s| !s.contains(&i)) || !is_drawn(req.doc, o) {
             continue;
@@ -232,7 +274,106 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
         visible,
         grid_mm,
         layers,
+        images_drawn,
+        warnings,
     })
+}
+
+/// Dibuja una imagen raster en su sitio. Se reduce al tamaño con que se verá (no se decodifica
+/// ni se pinta más de lo que cabe en el PNG). `adjust` aplica brillo, contraste, gamma e inversión
+/// de la capa de imagen y deja la imagen en grises (como se grabaría).
+fn draw_image(
+    pixmap: &mut Pixmap,
+    obj: &DesignObject,
+    img: &tlaku_doc::ImageObject,
+    load: &ImageLoader<'_>,
+    adjust: Option<tlaku_raster::ImageAdjust>,
+    scale: f64,
+    origin: [f64; 2],
+) -> Result<(), String> {
+    let loaded = load(&img.source_path)?;
+    let [w, h] = img.size_mm;
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return Err("it has no valid size".to_string());
+    }
+    // Lado en píxeles de salida (con la escala del objeto).
+    let t = &obj.transform;
+    let out_w = (w * t[0].hypot(t[1]) * scale).ceil().clamp(1.0, 4096.0) as u32;
+    let out_h = (h * t[2].hypot(t[3]) * scale).ceil().clamp(1.0, 4096.0) as u32;
+    let small = if loaded.width() > out_w || loaded.height() > out_h {
+        loaded.resize_exact(
+            out_w.min(loaded.width()),
+            out_h.min(loaded.height()),
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        loaded
+    };
+    let rgba = match adjust {
+        Some(a) => {
+            let adj = tlaku_raster::ImageAdjust {
+                enhance_radius_px: 0.0,
+                enhance_amount: 0.0,
+                denoise_px: 0,
+                ..a
+            };
+            let gray = tlaku_raster::gray::from_dynamic(&small, tlaku_raster::Luma::Rec709);
+            let g = adj.apply(&gray);
+            let mut out = image::RgbaImage::new(g.width as u32, g.height as u32);
+            for (px, v) in out.pixels_mut().zip(&g.data) {
+                let c = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                *px = image::Rgba([c, c, c, 255]);
+            }
+            out
+        }
+        None => small.to_rgba8(),
+    };
+    let (pw, ph) = (rgba.width(), rgba.height());
+    let mut tex = Pixmap::new(pw, ph).ok_or("cannot allocate the picture")?;
+    for (dst, src) in tex.pixels_mut().iter_mut().zip(rgba.pixels()) {
+        let [r, g, b, a] = src.0;
+        *dst = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
+    }
+    // Píxel de la imagen (Y abajo) -> mm locales (Y arriba) -> documento -> píxeles de la vista.
+    let local_from_px: tlaku_doc::affine::Transform =
+        [w / f64::from(pw), 0.0, 0.0, -h / f64::from(ph), 0.0, h];
+    let doc_from_px = tlaku_doc::affine::compose(t, &local_from_px);
+    let out_from_doc: tlaku_doc::affine::Transform = [
+        scale,
+        0.0,
+        0.0,
+        -scale,
+        -origin[0] * scale,
+        origin[1] * scale,
+    ];
+    let m = tlaku_doc::affine::compose(&out_from_doc, &doc_from_px);
+    let transform = Transform::from_row(
+        m[0] as f32,
+        m[1] as f32,
+        m[2] as f32,
+        m[3] as f32,
+        m[4] as f32,
+        m[5] as f32,
+    );
+    let paint = Paint {
+        shader: Pattern::new(
+            tex.as_ref(),
+            SpreadMode::Pad,
+            FilterQuality::Bilinear,
+            1.0,
+            Transform::identity(),
+        ),
+        ..Paint::default()
+    };
+    let rect = tiny_skia::Rect::from_xywh(0.0, 0.0, pw as f32, ph as f32).ok_or("empty picture")?;
+    pixmap.fill_path(
+        &PathBuilder::from_rect(rect),
+        &paint,
+        FillRule::Winding,
+        transform,
+        None,
+    );
+    Ok(())
 }
 
 /// Vista del calco: la imagen original (aclarada) con los contornos y el relleno del calco en rojo.

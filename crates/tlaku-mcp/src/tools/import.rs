@@ -1,0 +1,343 @@
+//! `tlaku_import_design`: mete un diseño vectorial (SVG, DXF, PDF...) en un documento abierto.
+//!
+//! Sin esta herramienta, un SVG solo se podía abrir como documento aparte (`tlaku_open_document`).
+//! Aquí se importa con el mismo camino que ese (`project::import_untrusted`: un SVG no lee las
+//! imágenes que enlaza por ruta), se escala uniformemente a la medida pedida, se coloca por la
+//! esquina inferior izquierda de su caja y se aplica como **un** lote (un paso de deshacer, y
+//! también en la app si el documento está vinculado: `edit_doc`).
+
+use super::image::{IMPORT_EXTS, check_at};
+use super::{finish, reply};
+use crate::describe::{BBox, bbox_of, layer_name, r3};
+use crate::error::ToolResult;
+use crate::fail;
+use crate::layers::{LayerRef, resolve_layer};
+use crate::ops::{Batch, check_id, positive};
+use crate::schema::schema_of;
+use crate::server::TlakuServer;
+use rmcp::ErrorData;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::{tool, tool_router};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use tlaku_doc::{LayerMode, ObjectKind, affine};
+
+/// Formatos vectoriales que acepta (los mismos que `tlaku_open_document`, sin `.tlaku`).
+const DESIGN_EXTS: &[&str] = &["svg", "dxf", "pdf", "ai", "lbrn", "lbrn2"];
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportDesignInput {
+    pub doc_id: String,
+    /// Vector file inside an allowed folder (`.svg`, `.dxf`, `.pdf`, `.ai`, `.lbrn`, `.lbrn2`).
+    pub path: String,
+    /// Bottom-left corner `[x, y]` in mm of the box of everything imported. Default `[0, 0]`.
+    pub at: Option<[f64; 2]>,
+    /// Scale everything proportionally so its box is this wide (mm). Give this or height_mm, or
+    /// neither to keep the real size of the file.
+    pub width_mm: Option<f64>,
+    /// Scale everything proportionally so its box is this tall (mm).
+    pub height_mm: Option<f64>,
+    /// Put everything in this layer (name, `#rrggbb` or index; created if missing). Default: one
+    /// layer per color of the file, as when importing in the app.
+    pub layer: Option<LayerRef>,
+    /// Base for the ids of the created objects: `<prefix>_1`, `<prefix>_2`... (several objects are
+    /// also grouped as `<prefix>`). Default: `import`.
+    pub id_prefix: Option<String>,
+    /// Revision you based the call on; if the document moved on, the call fails with a conflict.
+    pub base_revision: Option<u64>,
+    /// Short description for tlaku_undo and the change history.
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportDesignOutput {
+    pub doc_id: String,
+    /// Revision after the call.
+    pub revision: u64,
+    /// Ids of the objects created.
+    pub created: Vec<String>,
+    /// Group id when several objects were created; use it as an id in apply_ops to move or scale
+    /// them together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Names of the layers the objects went to.
+    pub layers: Vec<String>,
+    /// Box of everything imported, in mm.
+    pub bbox_mm: BBox,
+    /// Size of that box `[w, h]` in mm.
+    pub size_mm: [f64; 2],
+    /// Size the file had before scaling `[w, h]` in mm.
+    pub file_size_mm: [f64; 2],
+    /// Factor applied to the size of the file (1 = real size).
+    pub scale: f64,
+    pub warnings: Vec<String>,
+}
+
+#[tool_router(router = import_router, vis = "pub(crate)")]
+impl TlakuServer {
+    #[tool(
+        name = "tlaku_import_design",
+        description = "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works \
+on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and \
+optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one \
+layer per color of the file; with layer, all of them to that layer. Returns the ids, group, layers and box in mm. For a bitmap \
+use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
+        input_schema = schema_of::<ImportDesignInput>(),
+        output_schema = schema_of::<ImportDesignOutput>(),
+        annotations(
+            title = "Import a vector design",
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn import_design(
+        &self,
+        Parameters(input): Parameters<ImportDesignInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        finish(self.import_design_impl(&input).await)
+    }
+}
+
+/// Dice qué herramienta usar si el archivo no es un diseño vectorial.
+fn check_extension(path: &str) -> ToolResult<()> {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if IMPORT_EXTS.contains(&ext.as_str()) {
+        fail!(
+            "'{path}' is a bitmap, not a vector design. Use tlaku_import_image to engrave it as a raster, or tlaku_trace_image to turn it into vector outlines."
+        );
+    }
+    if ext == "tlaku" {
+        fail!("'{path}' is a Tlaku project: open it with tlaku_open_document.");
+    }
+    Ok(())
+}
+
+impl TlakuServer {
+    async fn import_design_impl(&self, input: &ImportDesignInput) -> ToolResult<CallToolResult> {
+        let at = check_at(input.at)?;
+        if let Some(p) = &input.id_prefix {
+            check_id(p)?;
+        }
+        let wanted = match (input.width_mm, input.height_mm) {
+            (None, None) => None,
+            (Some(w), None) => Some((positive("width_mm", Some(w), "")?, true)),
+            (None, Some(h)) => Some((positive("height_mm", Some(h), "")?, false)),
+            (Some(_), Some(_)) => fail!(
+                "Give width_mm or height_mm, not both (the other follows the proportions), or neither to keep the real size of the file."
+            ),
+        };
+        check_extension(&input.path)?;
+        let file = self.shared.allowed.resolve_read(&input.path, DESIGN_EXTS)?;
+        self.edit_doc(&input.doc_id, |d| {
+            d.check_base(input.base_revision)?;
+            let imported = crate::project::import_untrusted(&file)?;
+            let mut warnings = imported.warnings;
+            let mut objects = imported.objects;
+            if objects.is_empty() {
+                fail!("The file has nothing to import.");
+            }
+            let Some(src_box) = objects
+                .iter()
+                .filter_map(|o| o.bounds())
+                .reduce(tlaku_doc::union)
+            else {
+                fail!("The file has no shapes that draw anything.");
+            };
+            let (src_w, src_h) = (src_box.max.x - src_box.min.x, src_box.max.y - src_box.min.y);
+            let k = match wanted {
+                None => 1.0,
+                Some((w, true)) if src_w > 1e-9 => w / src_w,
+                Some((h, false)) if src_h > 1e-9 => h / src_h,
+                Some((_, true)) => fail!(
+                    "The design has no width (it is a vertical line), so it cannot be sized with width_mm. Use height_mm."
+                ),
+                Some((_, false)) => fail!(
+                    "The design has no height (it is a horizontal line), so it cannot be sized with height_mm. Use width_mm."
+                ),
+            };
+            let place = affine::compose(
+                &affine::translate(at[0], at[1]),
+                &affine::compose(
+                    &affine::scale(k, k),
+                    &affine::translate(-src_box.min.x, -src_box.min.y),
+                ),
+            );
+
+            let mut batch = Batch::new(d.doc.clone(), &self.shared.allowed);
+            // Capas: una sola si se pidió; si no, las del archivo (las que falten en el documento).
+            let forced = match &input.layer {
+                Some(l) => Some(resolve_layer(&mut batch.doc, l, true)?),
+                None => {
+                    for l in imported.new_layers {
+                        if batch.doc.layer(l.color).is_none() {
+                            batch.doc.layers.push(l);
+                        }
+                    }
+                    None
+                }
+            };
+            let taken = |doc: &tlaku_doc::Document, name: &str| {
+                doc.objects
+                    .iter()
+                    .any(|o| o.id == name || o.group.as_deref() == Some(name))
+            };
+            let many = objects.len() > 1;
+            let base = match &input.id_prefix {
+                Some(p) => {
+                    if many && taken(&batch.doc, p) {
+                        fail!(
+                            "id_prefix '{p}' is already the id of an object or group, and the import is grouped under it. Pick another prefix."
+                        );
+                    }
+                    p.clone()
+                }
+                None => {
+                    let mut n = 0;
+                    loop {
+                        let cand = if n == 0 { "import".to_string() } else { format!("import{n}") };
+                        if !taken(&batch.doc, &cand) && !taken(&batch.doc, &format!("{cand}_1")) {
+                            break cand;
+                        }
+                        n += 1;
+                    }
+                }
+            };
+
+            // Los grupos que ya traía el archivo se conservan con un nombre propio.
+            let mut file_groups: Vec<String> = Vec::new();
+            let mut created = Vec::new();
+            let mut raster_in_vector_layer = false;
+            let mut vector_in_image_layer = false;
+            let mut layer_colors = Vec::new();
+            for o in &mut objects {
+                if let Some(g) = o.group.take() {
+                    let i = file_groups.iter().position(|x| *x == g).unwrap_or_else(|| {
+                        file_groups.push(g);
+                        file_groups.len() - 1
+                    });
+                    let mut name = format!("{base}_g{}", i + 1);
+                    while taken(&batch.doc, &name) {
+                        name.push('x');
+                    }
+                    o.group = Some(name);
+                } else if many {
+                    o.group = Some(base.clone());
+                }
+                o.transform = affine::compose(&place, &o.transform);
+                if let Some(c) = forced {
+                    o.layer = c;
+                } else if batch.doc.layer(o.layer).is_none() {
+                    // Capa que el archivo no declaró: se crea con los ajustes por defecto.
+                    resolve_layer(
+                        &mut batch.doc,
+                        &LayerRef::Name(format!(
+                            "#{:02x}{:02x}{:02x}",
+                            o.layer.0, o.layer.1, o.layer.2
+                        )),
+                        true,
+                    )?;
+                }
+                let mode = batch.doc.layer(o.layer).map(|l| l.mode);
+                match (&o.kind, mode) {
+                    (ObjectKind::Image(_), Some(m)) if m != LayerMode::Image => {
+                        raster_in_vector_layer = true;
+                    }
+                    (ObjectKind::Vector(_) | ObjectKind::Text(_), Some(LayerMode::Image)) => {
+                        vector_in_image_layer = true;
+                    }
+                    _ => {}
+                }
+                if !layer_colors.contains(&o.layer) {
+                    layer_colors.push(o.layer);
+                }
+                let id = batch.fresh_id(&base);
+                o.id = id.clone();
+                created.push(id);
+            }
+            if raster_in_vector_layer {
+                warnings.push(
+                    "The file has an embedded bitmap that went to a layer that is not in image mode, so it will not be engraved there."
+                        .to_string(),
+                );
+            }
+            if vector_in_image_layer {
+                warnings.push(
+                    "Some vector shapes went to an image-mode layer, which only engraves rasters: use a line or fill layer (tlaku_set_layer)."
+                        .to_string(),
+                );
+            }
+            let group = many.then(|| base.clone());
+            for o in objects {
+                batch.push(o);
+            }
+            let new_doc = batch.doc;
+            let bbox = created
+                .iter()
+                .filter_map(|id| new_doc.object(id).and_then(|o| o.bounds()))
+                .reduce(tlaku_doc::union)
+                .map(|b| bbox_of(&b))
+                .unwrap_or([0.0; 4]);
+            let layers: Vec<String> = layer_colors
+                .iter()
+                .map(|c| layer_name(&new_doc, *c))
+                .collect();
+            let name = file
+                .file_name()
+                .map_or(String::new(), |n| n.to_string_lossy().into_owned());
+            let label = input
+                .label
+                .clone()
+                .unwrap_or_else(|| format!("Agent: import {name}"));
+            let revision = d.commit(new_doc, &label);
+            let out = ImportDesignOutput {
+                doc_id: d.id.clone(),
+                revision,
+                created,
+                group,
+                layers,
+                bbox_mm: bbox,
+                size_mm: [r3(bbox[2] - bbox[0]), r3(bbox[3] - bbox[1])],
+                file_size_mm: [r3(src_w), r3(src_h)],
+                scale: r3(k),
+                warnings,
+            };
+            let mut text = format!(
+                "Imported {name}: {} object(s) in layer(s) {}, box [{}, {}, {}, {}] mm = {} x {} mm (the file is {} x {} mm, scale {}), rev {}. Ids: {}{}.",
+                out.created.len(),
+                out.layers.join(", "),
+                out.bbox_mm[0],
+                out.bbox_mm[1],
+                out.bbox_mm[2],
+                out.bbox_mm[3],
+                out.size_mm[0],
+                out.size_mm[1],
+                out.file_size_mm[0],
+                out.file_size_mm[1],
+                out.scale,
+                out.revision,
+                if out.created.len() > 8 {
+                    format!("{} … (+{} more)", out.created[..8].join(", "), out.created.len() - 8)
+                } else {
+                    out.created.join(", ")
+                },
+                out.group
+                    .as_ref()
+                    .map_or(String::new(), |g| format!(" (group '{g}')")),
+            );
+            for w in &out.warnings {
+                text.push_str(&format!("\nWarning: {w}"));
+            }
+            reply(text, &out)
+        })
+        .await
+    }
+}

@@ -97,6 +97,10 @@
     delete: op('delete'),
     duplicate: op('duplicate'),
     setLayer: op('set_layer'),
+    simplify: op('simplify'),
+    removeSmall: op('remove_small'),
+    bridges: op('bridges'),
+    split: op('split'),
   });
 
   // --- tlaku ---------------------------------------------------------------------------
