@@ -3,7 +3,7 @@
 Estado: **propuesta** (diciembre de 2026). **T-1 (el servidor) está hecho y desplegado** en
 `https://tlaku-telemetria.xolotlworks.com` (`telemetry/`, ver su `README.md`). **T-2 (el módulo base de la app) está
 hecho** (`apps/desktop/src-tauri/src/telemetry/`, comandos en [app-api/telemetria.md](app-api/telemetria.md)); sin la
-variable de compilación no manda nada. **T-3 (los eventos) está hecho** (qué se anota y dónde: [app-api/telemetria.md](app-api/telemetria.md#qué-se-anota-y-dónde-t-3)). **T-4 (aviso, «Qué datos manda Tlaku», página pública y manual) está hecho** (ver la sección 10). Falta la publicación (T-5).
+variable de compilación no manda nada. **T-3 (los eventos) está hecho** (qué se anota y dónde: [app-api/telemetria.md](app-api/telemetria.md#qué-se-anota-y-dónde-t-3)). **T-4 (aviso, «Qué datos manda Tlaku», página pública y manual) está hecho** (ver la sección 10). **T-5 (publicación) está hecho:** `release.yml` pone la variable solo al publicar con etiqueta, a partir de la versión siguiente a la 0.1.5.
 
 Objetivo: saber **qué se usa, cómo, con qué máquinas y qué falla**, para decidir qué mejorar, sin
 recoger nada del trabajo ni de la persona. Servidor propio en Cloudflare (subdominio del proyecto),
@@ -135,8 +135,9 @@ El servidor no guarda la IP de quien manda.
 - **El interruptor sigue siendo de compilación.** Lo que entra al compilar es la dirección **del archivo de
   configuración** (`option_env!("TLAKU_TELEMETRY_CONFIG_URL")`), que pone el flujo de publicación (`release.yml`)
   como hace `configure-updater.sh` con el actualizador. Sin esa variable (compilación propia, desarrollo, CI,
-  forks) el módulo no hace nada. *(Esto es una propuesta para T-2/T-5: la decisión dice que la app lee el archivo,
-  no dice cómo se apagan las compilaciones propias; si se prefiere otra cosa, cambia solo esta sección.)*
+  forks) el módulo no hace nada. `release.yml` la pone **solo al publicar con etiqueta** (`v*`); lanzado a mano
+  (`workflow_dispatch`) queda vacía y esos instaladores de prueba no mandan nada. El Flatpak reempaqueta los `.deb`
+  de esa misma corrida, así que también manda (con `install: flatpak`).
 - No hay preferencia ni interruptor en la interfaz. Distribuciones o forks que no la quieran compilan sin
   la variable (o con el módulo quitado); eso se dice en el `README` y en la página pública.
 - Pruebas y desarrollo: `TLAKU_TELEMETRY_CONFIG_URL` apuntando a un archivo local o de prueba cuyo `endpoint` sea
@@ -245,7 +246,7 @@ consultas multiplican. Pasar al plan de pago de Workers (5 USD al mes) sube los 
    desde el pie y desde las preguntas frecuentes), capítulo `17-privacidad-y-datos.md` del manual (es y en) y sección en
    los dos `README`. Decisión: «Ver qué se manda» también marca la tarjeta como vista (quien ya abrió el detalle no necesita
    que siga ahí).
-5. **T-5 Publicación:** `TLAKU_TELEMETRY_CONFIG_URL` en `release.yml`, notas de la versión.
+5. **T-5 Publicación: hecho.** `TLAKU_TELEMETRY_CONFIG_URL` en `release.yml` (paso «Compilar y empaquetar», solo con etiqueta) y una sección «Privacidad / Privacy» fija en el cuerpo del Release. Probado antes contra el servidor real (2026-12-11).
 
 Pruebas: el esquema v1 vive en un JSON compartido (`telemetry/schema/v1.json`; sus patrones usan solo la sintaxis
 común de JavaScript y de la crate `regex`, y una prueba del Worker lo vigila); Rust comprueba que todo lote que arma lo cumple, el

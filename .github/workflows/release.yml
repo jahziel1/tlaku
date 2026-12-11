@@ -183,6 +183,10 @@ jobs:
           # desactivado, Tauri ignora estas variables (aunque lleguen vacías).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Telemetría (docs/diseno-telemetria.md §4): la app lee de aquí la dirección del servidor.
+          # Solo al publicar con etiqueta; lanzado a mano queda vacía y la app no manda nada (igual que
+          # cualquier compilación propia). Página pública: site/privacidad/.
+          TLAKU_TELEMETRY_CONFIG_URL: ${{ startsWith(github.ref, 'refs/tags/v') && 'https://jahziel1.github.io/tlaku/telemetria.json' || '' }}
         with:
           projectPath: apps/desktop
           args: ${{ matrix.args }} ${{ env.TLAKU_ARGS_FIRMA }}
@@ -204,6 +208,15 @@ jobs:
             consulta la sección "Instalación" del README para abrirlo.
             En Linux, para usar el puerto serie del láser añade tu usuario al grupo `dialout`
             (ver docs/publicar.md).
+
+            ## Privacidad / Privacy
+
+            Tlaku manda datos anónimos de uso y errores (contadores y códigos; nunca tus diseños ni
+            tus archivos). La primera vez lo avisa, y en Ayuda › «Qué datos manda Tlaku» se ve el
+            próximo lote tal cual. Detalle: https://jahziel1.github.io/tlaku/privacidad/
+            Tlaku sends anonymous usage and error data (counters and codes; never your designs or
+            files). It tells you the first time, and Help › "What data Tlaku sends" shows the next
+            batch as is. Details: https://jahziel1.github.io/tlaku/en/privacy/
 
             ## Apoya el proyecto / Support the project
 
