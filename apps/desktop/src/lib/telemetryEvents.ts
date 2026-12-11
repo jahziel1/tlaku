@@ -1,6 +1,6 @@
 import type { DeviceKind } from '@/bindings/DeviceKind';
 import type { TelemetryEvent } from '@/api/types';
-import { errorCode } from './errors';
+import { ENGINE_ERROR, errorCode } from './errors';
 
 /**
  * Armado de los eventos de telemetría (esquema v1: `telemetry/schema/v1.json`; lado Rust:
@@ -50,10 +50,18 @@ export function resetTelemetryThrottle(): void {
  * trae) y el lugar donde ocurrió. **Nunca el mensaje.** `null` si el lugar no es válido o ya se mandó
  * {@link MAX_SAME_ERROR} veces.
  */
+/**
+ * Códigos que no son fallas sino un estado normal, y no se anotan. `nothing_to_send`: el diseño está vacío o
+ * nada produce salida (lo devuelve, por ejemplo, el cálculo del trabajo en segundo plano con el lienzo vacío al
+ * abrir la app); anotarlo haría que casi toda instalación reportara un «error» en cada arranque.
+ */
+const EXPECTED_CODES: ReadonlySet<string> = new Set([ENGINE_ERROR.nothingToSend]);
+
 export function errorEvent(error: unknown, where: string): TelemetryEvent | null {
   const place = placeId(where);
   if (!place) return null;
   const raw = errorCode(error);
+  if (raw && EXPECTED_CODES.has(raw)) return null;
   const code = raw && CODE.test(raw) ? raw : UNCODED;
   const key = `${code}|${place}`;
   const n = errorSeen.get(key) ?? 0;

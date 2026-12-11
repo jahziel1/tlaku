@@ -43,7 +43,7 @@ telemetry::record(Event::Error { code: "gcode_zero_power".into(), place: "machin
 
 `record(event: Event)` valida y descarta lo inválido; es barato y se puede llamar desde cualquier hilo. Para
 `machine` y `job` hay ayudas que pasan lo que la app sabe a los valores permitidos: `normalize_firmware`,
-`bed_label`, `minutes_bucket`, `layers_bucket`. `error` no lleva conteo en el esquema: cada vez es un evento.
+`bed_label`, `minutes_bucket`, `layers_bucket`. `error` no lleva conteo en el esquema: cada vez es un evento. Los códigos que son un estado normal y no una falla no se anotan (`EXPECTED_CODES` en `lib/telemetryEvents.ts`: hoy `nothing_to_send`, que devuelve el cálculo del trabajo con el lienzo vacío al abrir; lo encontró la prueba contra el servidor real del 2026-12-11).
 
 ## Qué se anota y dónde (T-3)
 
