@@ -7,6 +7,7 @@ export { VariablesDialog } from './VariablesDialog';
 export { InsertVariable } from './InsertVariable';
 export { ImageVariableField } from './ImageVariableField';
 export { ColumnPicker } from './ColumnPicker';
+export { StartPieces } from './StartPieces';
 export { useVariablesUi } from './context';
 export { advanceAfterJob } from './advance';
 export { displayContext } from './context';

@@ -10,6 +10,9 @@ import { atCsvEnd, variableTexts } from './advance';
 import { displayContext, useVariablesUi } from './context';
 import { makeCopiesPerRow, MAX_COPIES } from './copies';
 import { DataCheck } from './DataCheck';
+import { LayerVarsPanel } from './LayerVarsPanel';
+import { nextRow, prevRow, rowsRemaining, selectRows } from './rows';
+import { RowsPanel } from './RowsPanel';
 import { formatSerial } from './format';
 import { issueMessage } from './messages';
 import { resolveTemplate } from './resolve';
@@ -56,6 +59,10 @@ export function VariablesContent({ titleId }: { titleId: string }) {
   const highlight = shown > 0 && shownTable && shownTable.rows.length > 0 ? vt.csv_row % shownTable.rows.length : vt.csv_row;
 
   const goRow = (row: number) => editVariableText({ csv_row: Math.max(0, rows === null ? row : Math.min(row, rows)) }, 'row');
+  // Con filas elegidas, anterior y siguiente recorren solo esas filas.
+  const mainTable = csv.table && csv.path === vt.csv_path ? csv.table : null;
+  const picked = selectRows(vt, mainTable);
+  const chosen = picked.ok ? picked.rows : null;
 
   return (
     <>
@@ -95,8 +102,8 @@ export function VariablesContent({ titleId }: { titleId: string }) {
               <>
                 <p className="hint num" role="status">{t('variables.row.current', { row: Math.min(vt.csv_row + 1, csv.table.rows.length), total: csv.table.rows.length })}</p>
                 <div className="vt-row">
-                  <button type="button" className="btn" disabled={vt.csv_row <= 0} onClick={() => goRow(vt.csv_row - 1)}>{t('variables.row.prev')}</button>
-                  <button type="button" className="btn" disabled={rows !== null && vt.csv_row >= rows} onClick={() => goRow(vt.csv_row + 1)}>{t('variables.row.next')}</button>
+                  <button type="button" className="btn" disabled={vt.csv_row <= 0 || (chosen !== null && prevRow(chosen, vt.csv_row) === null)} onClick={() => goRow(chosen ? (prevRow(chosen, vt.csv_row) ?? vt.csv_row) : vt.csv_row - 1)}>{t('variables.row.prev')}</button>
+                  <button type="button" className="btn" disabled={rows !== null && vt.csv_row >= rows} onClick={() => goRow(chosen ? (nextRow(chosen, vt.csv_row) ?? rows ?? vt.csv_row + 1) : vt.csv_row + 1)}>{t('variables.row.next')}</button>
                   <button type="button" className="btn" disabled={vt.csv_row === 0} onClick={() => goRow(0)}>{t('variables.row.first')}</button>
                 </div>
                 <NumberField
@@ -116,6 +123,8 @@ export function VariablesContent({ titleId }: { titleId: string }) {
               </p>
             )}
           </fieldset>
+
+          <RowsPanel table={mainTable} onGoto={goRow} />
 
           <fieldset className="vt-group">
             <legend className="vt-legend">{t('variables.advance.title')}</legend>
@@ -143,10 +152,11 @@ export function VariablesContent({ titleId }: { titleId: string }) {
               </select>
             </label>
           )}
-          <CsvTableView table={shownTable} current={highlight} onPick={shown === 0 ? goRow : () => undefined} />
+          <CsvTableView table={shownTable} current={highlight} rows={shown === 0 ? chosen : null} onPick={shown === 0 ? goRow : () => undefined} />
           <TextsPreview />
           <DataCheck onPickRow={goRow} />
-          <CopiesPerRow rows={rows} />
+          <LayerVarsPanel />
+          <CopiesPerRow rows={rows} chosen={chosen} />
         </div>
       </div>
 
@@ -158,13 +168,14 @@ export function VariablesContent({ titleId }: { titleId: string }) {
 }
 
 /** Tabla con las filas del CSV y la actual resaltada; un clic en una fila la hace la actual. */
-export function CsvTableView({ table, current, onPick }: { table: CsvTable | null; current: number; onPick: (row: number) => void }) {
+export function CsvTableView({ table, current, onPick, rows = null }: { table: CsvTable | null; current: number; onPick: (row: number) => void; rows?: readonly number[] | null }) {
   const currentRef = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
     currentRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [current, table]);
   if (!table) return <p className="hint vt-empty">{t('variables.table.empty')}</p>;
   const start = windowStart(current, table.rows.length);
+  const inRows = rows ? new Set(rows) : null;
   const shown = table.rows.slice(start, start + TABLE_WINDOW);
   return (
     <div className="vt-tablebox">
@@ -186,7 +197,7 @@ export function CsvTableView({ table, current, onPick }: { table: CsvTable | nul
                 <tr
                   key={index}
                   ref={isCurrent ? currentRef : undefined}
-                  className={isCurrent ? 'vt-current' : undefined}
+                  className={[isCurrent ? 'vt-current' : '', inRows && !inRows.has(index) ? 'vt-skipped' : ''].filter(Boolean).join(' ') || undefined}
                   aria-current={isCurrent ? 'true' : undefined}
                   onClick={() => onPick(index)}
                 >
@@ -252,10 +263,11 @@ function TextsPreview() {
 }
 
 /** "Una copia por fila": copias de la selección en rejilla, cada una con una fila distinta del CSV. */
-function CopiesPerRow({ rows }: { rows: number | null }) {
+function CopiesPerRow({ rows, chosen }: { rows: number | null; chosen: readonly number[] | null }) {
   const selected = useStore((s) => s.selectedIds);
   const row = useStore((s) => variableTextOf(s.doc).csv_row);
-  const remaining = rows === null ? 1 : Math.max(1, rows - row);
+  // Por omisión, una copia por cada fila que queda (de las elegidas, si hay selección de filas).
+  const remaining = rows === null ? 1 : Math.max(1, rowsRemaining(chosen as number[] | null, row, rows));
   const [count, setCount] = useState<number | null>(null);
   const [cols, setCols] = useState<number | null>(null);
   const [gap, setGap] = useState(5);

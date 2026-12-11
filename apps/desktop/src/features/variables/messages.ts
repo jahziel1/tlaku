@@ -3,7 +3,7 @@ import type { Issue } from './resolve';
 
 /** Texto para el usuario de un problema al resolver una variable. */
 export function issueMessage(issue: Issue): string {
-  const p = { raw: issue.raw, detail: issue.detail, row: issue.row ?? '' };
+  const p = { raw: issue.raw, detail: issue.detail, row: issue.row ?? '', ...issue.params };
   switch (issue.code) {
     case 'unknown':
       return t('variables.issue.unknown', p);
@@ -37,5 +37,19 @@ export function issueMessage(issue: Issue): string {
       return t('variables.issue.codeEmpty', p);
     case 'codeFailed':
       return t('variables.issue.codeFailed', p);
+    case 'rowFilter':
+      return t('variables.issue.rowFilter', p);
+    case 'rangeEnd':
+      return t('variables.issue.rangeEnd', p);
+    case 'layerEmpty':
+      return t('variables.issue.layerEmpty', p);
+    case 'layerNotNumber':
+      return t('variables.issue.layerNotNumber', p);
+    case 'layerRange':
+      return t('variables.issue.layerRange', p);
+    case 'layerBelowMin':
+      return t('variables.issue.layerBelowMin', p);
+    case 'layerVaries':
+      return t('variables.issue.layerVaries', p);
   }
 }

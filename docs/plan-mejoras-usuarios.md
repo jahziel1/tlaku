@@ -943,7 +943,7 @@ del documento), capturas. Sin hardware.
 
 ## 14. Numeración y datos variables desde CSV
 
-**(a) Estado: Hecho (ola A: varios CSV, imágenes/logotipos y QR/códigos variables, vista previa por fila y revisión de datos); quedan rango de filas y variables de ajuste de capa.** D42/M38 (Hecho): variables entre llaves
+**(a) Estado: Hecho (ola A: varios CSV, imágenes/logotipos y QR/códigos variables, vista previa por fila y revisión de datos; ola B: filas elegidas y ajustes de capa desde el CSV); quedan buscar y reemplazar en bloque, marcar filas «hechas», una potencia distinta por copia y «hornear».** D42/M38 (Hecho): variables entre llaves
 (`{serie:6}`, `{csv:Nombre}`, `{fila}`, fecha y hora con formato, número de copia, desplazamiento `@N`), diálogo
 «Texto variable» con serie (paso, dígitos, hexadecimal), CSV (UTF-8, separador detectado, hasta 100 000
 filas), avance **solo tras un trabajo que termina bien** (deshacible), «Una copia por fila», plantilla guardada
@@ -956,8 +956,8 @@ entiende. Código: `features/variables/`, `edit/variables.rs`, `tlaku-doc` (`Var
 - ~~**Más de un CSV por proyecto**~~ **Hecho** (`VariableText.sources`; la principal manda, las demás se repiten o bloquean si son más cortas).
 - ~~**Imágenes y logotipos variables**~~ **Hecho** para objetos imagen (`ImageObject.variable`); una forma SVG por fila queda pendiente.
 - ~~**QR y códigos de barras variables**~~ **Hecho** (`VectorObject.code`, se regeneran al enviar); QR serializados con `{serie}` en el contenido.
-- **Variables de ajuste de capa** (velocidad, potencia) desde una columna del CSV; hoy no.
-- **Selección de filas** (rango inicial-final, filtro, saltar vacías) y **buscar y reemplazar** texto en bloque.
+- ~~**Variables de ajuste de capa** (velocidad, potencia) desde una columna del CSV~~ **Hecho (ola B)** (`VariableText.layer_vars`, por color de capa; `features/variables/layerVars.ts`). Una celda vacía, que no es número o fuera de los límites de los campos de la capa (potencia 0-100 %, velocidad 1-60 000 mm/min; o potencia menor que la mínima de la capa) **bloquea el envío** con la fila, la capa y el dato (se eligió bloquear y no recortar, igual que con los ajustes a mano). Un trabajo lleva un solo valor por capa: con varias filas en el mismo trabajo («una copia por fila») y un valor que cambia entre ellas, el envío se bloquea. **Pendiente (grande):** una potencia distinta por copia dentro de un mismo trabajo (haría falta una capa por copia). Con el modo producción, un proyecto con ajustes de capa desde el CSV siempre muestra la lista de inicio completa.
+- ~~**Selección de filas** (rango inicial-final, lista, saltar vacías)~~ **Hecho (ola B)** (`VariableText.row_filter` y `skip_empty`; `features/variables/rows.ts`, `RowsPanel.tsx`): `5-20`, `3, 7, 9-12`, `5-`, `-20`, saltar las filas vacías en una columna. La fila actual sigue siendo una fila real del CSV; con una selección, «siguiente» y el avance tras un trabajo van por la lista, «una copia por fila» toma las siguientes de la lista, «Revisar datos» mira solo las elegidas, y el diálogo de inicio (`StartPieces`) dice cuántas piezas y qué filas salen y cuántas quedan; si el trabajo pide más filas de las que quedan, el envío se bloquea. Nada arranca fuera del diálogo de inicio de siempre. **Pendiente:** **buscar y reemplazar** texto en bloque y una marca de filas «hechas» (hoy el avance por la lista hace ese papel); un filtro por valor de columna (hoy solo «saltar vacías»).
 - Opcional: "hornear" a texto fijo con un clic (hoy se logra convirtiendo a trayectos).
 - La sintaxis es propia y no se traduce desde LightBurn (decisión de sala limpia); no se pide cambiarla.
 
@@ -1001,7 +1001,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 | 11. Linux ARM64 / Flatpak / Snap | No existe | ARM64 alta; Flatpak media; Snap no conviene | Media (49 votos; 19 097 vistas) | S ARM64, M Flatpak |
 | 12. Respaldo y sincronización | Hecho (respaldo a carpeta + importar con vista previa; versión reducida) | Alta si se reduce a respaldo en carpeta | Baja (5 y 4 votos) | S-M |
 | 13. Texto avanzado | Parcial (curvo, trayecto, ligaduras base) | Alta (OpenType), media (variables) | Media (33 votos) | S-M |
-| 14. Datos variables CSV | Hecho en lo básico; huecos | Alta | **Muy alta** (270 y 142 votos) | M |
+| 14. Datos variables CSV | **Hecho** (varios CSV, imágenes, códigos, filas elegidas, ajustes de capa); quedan buscar y reemplazar en bloque y marcar filas «hechas» | Alta | **Muy alta** (270 y 142 votos) | M |
 
 ## 16. Orden recomendado por olas (después de «pestañas»)
 

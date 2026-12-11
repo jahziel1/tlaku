@@ -2,7 +2,7 @@
 //! pausas, modo punto, rampa y agrupación del relleno. Todos tienen un valor por defecto que
 //! no cambia nada, así que los documentos viejos se comportan igual.
 
-use crate::variables::DataSource;
+use crate::variables::{DataSource, LayerVariable};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -292,6 +292,14 @@ pub struct VariableText {
     /// Fuentes de datos con nombre; la primera es la principal. Vacía en documentos anteriores
     /// a los varios CSV (se migra desde `csv_path`).
     pub sources: Vec<DataSource>,
+    /// Qué filas del CSV principal salen: «5-20», «3, 7, 9-12», «5-» o «-20» (desde 1). Vacío =
+    /// todas. Ver `features/variables/rows.ts`.
+    pub row_filter: String,
+    /// Nombre (o número) de una columna del CSV principal: las filas donde está vacía se saltan.
+    /// Vacío = no se salta ninguna.
+    pub skip_empty: String,
+    /// Potencia y velocidad de capa tomadas del CSV, una entrada por capa (por su color).
+    pub layer_vars: Vec<LayerVariable>,
 }
 
 impl Default for VariableText {
@@ -304,6 +312,9 @@ impl Default for VariableText {
             csv_row: 0,
             advance_after_job: true,
             sources: Vec::new(),
+            row_filter: String::new(),
+            skip_empty: String::new(),
+            layer_vars: Vec::new(),
         }
     }
 }

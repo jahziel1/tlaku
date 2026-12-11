@@ -3,6 +3,7 @@ import type { CsvTable, Document, ImageProbe } from '@/api/types';
 import { getLanguage, t } from '@/i18n';
 import { variableTextOf } from './defaults';
 import { csvBaseDir, resolveImagePath } from './imageVar';
+import { activeLayerVars, evalLayerField, LAYER_FIELDS } from './layerVars';
 import { issueMessage } from './messages';
 import { makeContext, resolveTemplate, type VarContext } from './resolve';
 import { parseTemplate, serializeTemplate, variablesOf } from './syntax';
@@ -61,10 +62,10 @@ function templatesOf(doc: Pick<Document, 'objects'>): Templates {
 }
 
 /**
- * Revisa los datos de TODAS las filas contra lo que usa el diseño, sin enviar nada:
+ * Revisa los datos de las filas que salen (todas, o las elegidas en «Filas que se graban») contra lo que usa el diseño, sin enviar nada:
  * celdas vacías en las columnas que se usan, columnas o fuentes que no existen, fuentes
  * secundarias que se acaban (si están en «bloquear»), rutas de imagen vacías o de archivos que no
- * existen, y contenidos vacíos de códigos. Las filas con problemas se devuelven para listarlas.
+ * existen, contenidos vacíos de códigos y valores de capa (potencia y velocidad) vacíos, que no son números o fuera de rango. Las filas con problemas se devuelven para listarlas.
  * Cada plantilla se revisa sin sus desplazamientos `@N`, así que una cuadrícula de «una copia por fila»
  * no multiplica los avisos.
  */
@@ -78,10 +79,17 @@ export async function checkData(
   const vt = variableTextOf(doc);
   const tpl = templatesOf(doc);
   const main = tables.main;
-  if (!main || (tpl.texts.length === 0 && tpl.images.length === 0 && tpl.codes.length === 0)) return result;
-  result.rows = main.rows.length;
+  const layerVars = activeLayerVars(doc);
+  if (!main || (tpl.texts.length === 0 && tpl.images.length === 0 && tpl.codes.length === 0 && layerVars.length === 0)) return result;
 
   const base: VarContext = makeContext(vt, main, now, getLanguage(), tables.extra);
+  // Solo se revisan las filas que salen: con una selección de filas, las elegidas.
+  const toCheck = base.rows ?? main.rows.map((_, i) => i);
+  result.rows = toCheck.length;
+  if (base.rowsError !== undefined) {
+    result.general = [base.rowsError];
+    return result;
+  }
   const byRow = new Map<number, Set<string>>();
   const add = (row: number, message: string) => {
     const set = byRow.get(row) ?? new Set<string>();
@@ -91,8 +99,18 @@ export async function checkData(
   const general = new Set<string>();
   const imagePaths: { row: number; path: string }[] = [];
 
-  for (let r = 0; r < main.rows.length; r++) {
+  for (const r of toCheck) {
     const ctx = { ...base, csvRow: r };
+    for (const { layer, vars } of layerVars) {
+      for (const field of LAYER_FIELDS) {
+        if (vars[field].trim() === '') continue;
+        const res = evalLayerField(withoutOffsets(vars[field]), field, layer, ctx);
+        if ('issue' in res) {
+          if (GENERAL.has(res.issue.code)) general.add(issueMessage(res.issue));
+          else add(r + 1, issueMessage(res.issue));
+        }
+      }
+    }
     const check = (template: string, kind: 'text' | 'image' | 'code') => {
       const res = resolveTemplate(template, ctx);
       for (const issue of res.issues) {

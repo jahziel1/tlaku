@@ -1,4 +1,5 @@
 import type { CsvTable, ShortRows, VariableText } from '@/api/types';
+import { csvColumnIndex } from './columns';
 import { variableTextOf } from './defaults';
 import {
   DEFAULT_DATE_FORMAT,
@@ -8,6 +9,7 @@ import {
   parseSerialOption,
   type Lang,
 } from './format';
+import { rowAt, rowsErrorMessage, selectRows } from './rows';
 import { isTemplate, parseTemplate, type Token } from './syntax';
 
 /** Una fuente de datos ya leída. */
@@ -38,6 +40,15 @@ export interface VarContext {
   sources?: SourceCtx[];
   /** Fila actual de la fuente principal (0 = la primera de datos). */
   csvRow: number;
+  /**
+   * Filas que salen (0 = la primera de datos), en orden: la selección de filas del documento. `null` o
+   * ausente = todas. Con una lista, `{csv:X@N}` toma la fila N lugares después de la actual EN LA LISTA.
+   */
+  rows?: number[] | null;
+  /** Texto de la selección de filas (para los mensajes: «5-20»). */
+  rowsLabel?: string;
+  /** La selección de filas está mal escrita o no se puede aplicar: todo lo que lee el CSV falla con este texto. */
+  rowsError?: string;
   now: Date;
   lang: Lang;
 }
@@ -59,7 +70,14 @@ export type IssueCode =
   | 'imageEmpty' // imagen variable: la celda de la ruta está vacía
   | 'imageMissing' // imagen variable: el archivo no existe
   | 'codeEmpty' // código variable: el contenido de la fila está vacío
-  | 'codeFailed'; // código variable: el generador rechazó el contenido
+  | 'codeFailed' // código variable: el generador rechazó el contenido
+  | 'rowFilter' //  la selección de filas está mal escrita o no se puede aplicar
+  | 'rangeEnd' //   se acabaron las filas elegidas y el trabajo pide más
+  | 'layerEmpty' //  variable de capa: la celda está vacía
+  | 'layerNotNumber' // variable de capa: la celda no es un número
+  | 'layerRange' //  variable de capa: el valor está fuera del rango permitido
+  | 'layerBelowMin' // variable de capa: la potencia queda por debajo de la mínima de la capa
+  | 'layerVaries'; // variable de capa: el trabajo lleva varias filas y el valor cambia entre ellas
 
 export interface Issue {
   code: IssueCode;
@@ -69,6 +87,8 @@ export interface Issue {
   detail: string;
   /** Fila del CSV (desde 1) a la que corresponde, si se conoce. */
   row?: number;
+  /** Datos con nombre para el mensaje (capa, campo, valor, rango...). */
+  params?: Record<string, string | number>;
 }
 
 export interface Resolved {
@@ -88,6 +108,7 @@ export function makeContext(
   extra: Record<string, CsvTable | null> = {},
 ): VarContext {
   const v = variableTextOf({ variable_text: vt });
+  const picked = selectRows(v, csv);
   const sources: SourceCtx[] = v.sources.map((s, i) => ({
     name: s.name.toLowerCase(),
     label: s.name,
@@ -102,25 +123,15 @@ export function makeContext(
     csv,
     sources,
     csvRow: v.csv_row,
+    rows: picked.ok ? picked.rows : null,
+    rowsLabel: v.row_filter.trim(),
+    ...(picked.ok ? {} : { rowsError: rowsErrorMessage(picked.error) }),
     now,
     lang,
   };
 }
 
-/** Posición de la columna por nombre (exacto o sin mayúsculas) o por número desde 1. */
-export function csvColumnIndex(csv: CsvTable, arg: string): number {
-  const name = arg.trim();
-  const exact = csv.headers.indexOf(name);
-  if (exact >= 0) return exact;
-  const lower = name.toLowerCase();
-  const loose = csv.headers.findIndex((h) => h.toLowerCase() === lower);
-  if (loose >= 0) return loose;
-  if (/^\d+$/.test(name)) {
-    const n = Number(name);
-    if (n >= 1 && n <= csv.headers.length) return n - 1;
-  }
-  return -1;
-}
+export { csvColumnIndex } from './columns';
 
 function resolveVar(tok: Extract<Token, { kind: 'var' }>, ctx: VarContext): { value: string; empty?: boolean; row?: number } | { issue: Issue } {
   const fail = (code: Issue['code'], detail = ''): { issue: Issue } => ({ issue: { code, raw: tok.raw, detail } });
@@ -139,8 +150,12 @@ function resolveVar(tok: Extract<Token, { kind: 'var' }>, ctx: VarContext): { va
     case 'csv':
     case 'row': {
       if (tok.name === 'csv' && tok.arg.trim() === '') return fail('noColumnArg');
+      if (ctx.rowsError !== undefined) return fail('rowFilter', ctx.rowsError);
       if (!ctx.csv) return fail('noCsv', tok.source);
-      const row = ctx.csvRow + tok.offset;
+      const picked = rowAt(ctx.rows, ctx.csvRow, tok.offset);
+      // Con filas elegidas, pasada la última de la lista se acabó el rango.
+      if (picked === null) return fail('rangeEnd', ctx.rowsLabel && ctx.rowsLabel !== '' ? ctx.rowsLabel : '…');
+      const row = picked;
       // La fuente principal manda: pasada su última fila se acabaron los datos para todas.
       if (row < 0 || row >= ctx.csv.rows.length) return fail('rowEnd', String(row + 1));
       let table: CsvTable = ctx.csv;
@@ -194,4 +209,9 @@ export function resolveTemplate(template: string, ctx: VarContext): Resolved {
     }
   }
   return empties.length > 0 ? { text, issues, empties } : { text, issues };
+}
+
+/** Número de fila del CSV (desde 1) que le toca al paso `offset`: la de la lista de filas elegidas o la actual más el paso. */
+export function rowNumberOf(ctx: Pick<VarContext, 'rows' | 'csvRow'>, offset: number): number {
+  return (rowAt(ctx.rows, ctx.csvRow, offset) ?? ctx.csvRow + offset) + 1;
 }

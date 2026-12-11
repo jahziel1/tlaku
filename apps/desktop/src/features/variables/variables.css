@@ -304,3 +304,53 @@
   gap: var(--s-3);
   margin-top: var(--s-3);
 }
+
+/* Filas fuera de la selección: se ven apagadas en la tabla. */
+.vt-table .vt-skipped {
+  opacity: 0.45;
+}
+.vt-rows .field,
+.vt-layer__field .field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.vt-layervars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.vt-layer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.vt-layer__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.vt-layer__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+}
+.vt-layer__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.vt-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.vt-start p {
+  margin: 0;
+}
