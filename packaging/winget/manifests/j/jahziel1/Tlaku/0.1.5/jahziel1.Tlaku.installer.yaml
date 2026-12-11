@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: jahziel1.Tlaku
+PackageVersion: 0.1.5
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: 2026-12-11
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/jahziel1/tlaku/releases/download/v0.1.5/Tlaku_0.1.5_x64-setup.exe
+  InstallerSha256: 1907E43132B76F8EA15913E08E427F4ED831FBD5E6A2F0C6D329CB69458A676E
+  ProductCode: Tlaku
+  AppsAndFeaturesEntries:
+  - DisplayName: Tlaku
+    Publisher: tlaku contributors
+    ProductCode: Tlaku
+ManifestType: installer
+ManifestVersion: 1.28.0
