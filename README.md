@@ -181,7 +181,7 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   real size. The tablet **never controls the machine**. Off by default. See
   [Design from a tablet](docs/manual/en/06c-disenar-desde-tablet.md).
 - **Design with AI agents (MCP):** Tlaku ships an MCP server for Claude, VS Code, Cursor and other
-  clients: the agent builds parts, traces images, arranges parts on the sheet, checks whether a design can be cut and measures it.
+  clients: the agent builds parts, traces images (by tones too, into layers that fit together), imports SVG or DXF files, adds stencil bridges, splits shapes into pieces, arranges parts on the sheet, checks whether a design can be cut and measures it.
   It works on files or, if you turn it on, **live in the open design**, with **proposals you
   approve** (in the Tlaku window or right in the chat). No tool touches the machine. See
   [MCP server](docs/manual/en/06b-servidor-mcp.md).

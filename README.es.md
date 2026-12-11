@@ -191,7 +191,7 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   real. La tablet **nunca controla la máquina**. Apagado de fábrica. Mira
   [Diseñar desde una tablet](docs/manual/06c-disenar-desde-tablet.md).
 - **Diseñar con agentes de IA (MCP):** Tlaku trae un servidor MCP para Claude, VS Code, Cursor y
-  otros clientes: el agente crea piezas, calca imágenes, acomoda piezas en la hoja, revisa si se pueden cortar y mide. Trabaja
+  otros clientes: el agente crea piezas, calca imágenes (también por tonos, en capas que encajan), importa SVG o DXF, pone puentes de plantilla, separa formas en piezas, acomoda piezas en la hoja, revisa si se pueden cortar y mide. Trabaja
   sobre archivos o, si lo enciendes, **en vivo en el diseño abierto**, con **propuestas que tú
   apruebas** (en la ventana de Tlaku o en el propio chat). Ninguna herramienta toca la máquina. Mira
   [Servidor MCP](docs/manual/06b-servidor-mcp.md).
