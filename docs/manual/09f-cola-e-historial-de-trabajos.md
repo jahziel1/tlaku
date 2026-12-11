@@ -27,7 +27,25 @@ Si un trabajo **falla o se cancela**, la cola **se detiene** y no ofrece el sigu
 - **Pausar la cola**: esperando confirmación, deja de pedirla hasta que **Reanudes**; con un trabajo en marcha, se pausa **al terminar** ese trabajo. Pausar la cola no pausa la máquina (para eso está **Pausar** del trabajo).
 - Ver el **progreso total** (trabajos terminados, barra y porcentaje) y el **tiempo estimado que falta** (con lo que calculó la vista previa de cada pestaña, o lo que tardó la última vez ese archivo; si faltan datos lo dice).
 - Si una pestaña sin archivo se cierra, su trabajo ya no se puede abrir: la cola se detiene al llegar a él y lo avisa.
-- Se recuerda **qué archivos, cuántas copias y qué avisos** tiene la cola entre sesiones, pero la cola **siempre arranca detenida y sin copias hechas**: nada se envía hasta que la empieces y confirmes cada paso. Las pestañas sin guardar no se recuerdan.
+- Se recuerda **qué archivos, cuántas copias y qué avisos** tiene la cola entre sesiones. Una cola que solo estaba armada **arranca detenida y sin copias hechas**: nada se envía hasta que la empieces y confirmes cada paso. Las pestañas sin guardar no se recuerdan. Si la cola **quedó a medias** al cerrar, mira «Retomar una cola a medias».
+
+### Retomar una cola a medias
+
+Si cierras Tlaku con la cola a medias (ya se hizo alguna copia, o había un trabajo en la máquina), al abrirlo aparece **Quedó una cola a medias**: te dice cuántos trabajos llevabas, en cuál ibas y su copia. Eliges:
+
+- **Retomar donde iba:** la cola vuelve con su avance y se detiene en el paso donde iba, **pidiendo la confirmación de siempre** (material, área despejada y la lista de comprobación) y luego el diálogo de inicio. **Retomar no envía nada.**
+- **Más tarde** (o `Esc`): la cola vuelve **pausada** con su avance; la reanudas cuando quieras desde **Máquina > Cola de trabajos…** con **Reanudar**.
+- **Empezar de nuevo:** la lista sin copias hechas y detenida, como una cola recién armada.
+- **Descartar la cola:** la deja vacía.
+
+Antes de ofrecértelo, Tlaku revisa los archivos de la cola:
+
+- Si uno **ya no existe** (o no se puede abrir), lo avisa y, al retomar, ese trabajo **se salta** para que la cola no se atore.
+- Si uno **cambió** desde el último paso de la cola (lo editaste o lo reemplazó otro programa), lo avisa: revisa que el diseño sea el que quieres antes de seguir. La comparación usa el contenido del archivo; si lo guardaste tú mismo después del último paso, también cuenta como cambio.
+- Si había un **trabajo en la máquina** al cerrar, esa copia **no cuenta como hecha** y se vuelve a pedir: revisa la pieza y el material antes de repetirla.
+- Los trabajos de **pestañas sin guardar** no se pueden recordar; el aviso dice cuántos fueron.
+
+**Límites:** el avance se recuerda solo en la computadora donde cerraste (no viaja en respaldos ni paquetes), y la cola retomada vuelve al paso de la lista, no a la mitad de un trabajo: lo que ya estaba en la máquina no se continúa solo (para eso está **Continuar un trabajo interrumpido**, si tu máquina lo admite).
 
 La **vista en vivo** muestra en una línea en qué paso va la cola («Cola: trabajo 2 de 5 · "tapa.tlaku", copia 1 de 3»).
 

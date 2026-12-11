@@ -1,0 +1,159 @@
+/* ---- cotización imprimible --------------------------------------------------------------- */
+
+.mc-modal__body.quote__body {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: var(--s-6);
+}
+.quote__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  min-width: 0;
+}
+.quote__preview {
+  min-width: 0;
+  padding: var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  overflow: auto;
+}
+
+/* La hoja es papel: siempre blanca con tinta oscura, sea cual sea el tema de la app. */
+.quote-sheet {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 32px;
+  background: #fff;
+  color: #111;
+  font-size: 13px;
+  line-height: 1.45;
+  border-radius: 2px;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 25%);
+}
+.quote-sheet p,
+.quote-sheet h1,
+.quote-sheet h2 {
+  margin: 0;
+}
+.quote-sheet__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid #111;
+}
+.quote-sheet__shop {
+  font-size: 18px;
+  font-weight: 700;
+}
+.quote-sheet__contact {
+  white-space: pre-line;
+  color: #444;
+}
+.quote-sheet__meta {
+  text-align: right;
+  white-space: nowrap;
+}
+.quote-sheet__title {
+  font-size: 20px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.quote-sheet__piece {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.quote-sheet__thumb {
+  width: 100%;
+  max-width: 320px;
+  height: 180px;
+  border: 1px solid #ccc;
+  background: #fff;
+}
+.quote-sheet__thumb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.quote-sheet__name {
+  font-weight: 600;
+}
+.quote-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.quote-sheet th,
+.quote-sheet td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #ccc;
+  text-align: left;
+  font-weight: 400;
+}
+.quote-sheet thead th {
+  border-bottom: 2px solid #111;
+  font-weight: 700;
+}
+.quote-sheet .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.quote-sheet tfoot th,
+.quote-sheet tfoot td {
+  border-bottom: 0;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+.quote-sheet__notes h2,
+.quote-sheet__breakdown h2 {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.quote-sheet__notes p {
+  white-space: pre-line;
+}
+.quote-sheet__breakdown {
+  padding-top: 8px;
+  border-top: 1px dashed #888;
+  color: #333;
+  font-size: 12px;
+}
+
+/* Impresión: solo la hoja, en la página, sin marco ni sombra. */
+#quote-print-root {
+  display: none;
+}
+@media print {
+  html.quote-printing body > *:not(#quote-print-root) {
+    display: none !important;
+  }
+  html.quote-printing,
+  html.quote-printing body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  html.quote-printing #quote-print-root {
+    display: block;
+  }
+  html.quote-printing #quote-print-root .quote-sheet {
+    padding: 0;
+    box-shadow: none;
+    border-radius: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .mc-modal__body.quote__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

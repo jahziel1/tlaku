@@ -19,7 +19,7 @@ import { flatPolylines, unplacedSummary } from './preview';
 import { addLeftover, loadRemnants, removeRemnants, useRemnants } from './remnantStore';
 import { matchingRemnants } from './remnants';
 import {
-  buildNestRequest, materialCandidates, MAX_NEST_INSTANCES, NEST_STEP_RANGE, NEST_TIME_RANGE, resolveContainer, sanitizeCopies, totalInstances,
+  buildNestRequest, hasSeveralGroups, materialCandidates, MAX_NEST_INSTANCES, NEST_STEP_RANGE, NEST_TIME_RANGE, resolveContainer, sanitizeCopies, totalInstances, unitGroups,
   type NestOptions,
 } from './request';
 import { sheetOffsets, sheetReferences } from './sheets';
@@ -65,6 +65,17 @@ export function NestDialog() {
   const material = candidates.find((o) => o.id === options.materialId) ?? candidates[0] ?? null;
   const container = resolveContainer(options.containerKind, bed, material);
   const layerName = (color: string) => doc.layers.find((l) => l.color.toLowerCase() === color.toLowerCase())?.name ?? colorName(color);
+  // Acomodo por capas: el grupo de cada pieza (la posición de su capa en la lista) y el orden en que quedan los bloques.
+  const groups = useMemo(() => unitGroups(doc, units), [doc, units]);
+  const groupOrder = useMemo(() => {
+    const seen = new Map<number, string>();
+    for (const u of units) {
+      const g = groups[u.id] ?? 0;
+      const layer = doc.layers[g];
+      if (!seen.has(g)) seen.set(g, layer ? layer.name || colorName(layer.color) : t('nest.group.unknownLayer'));
+    }
+    return [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, name]) => name);
+  }, [doc.layers, groups, units]);
 
   // Un resultado de otras piezas, copias o contenedor ya no sirve.
   const inputKey = JSON.stringify([units.map((u) => [u.id, sanitizeCopies(copies[u.id] ?? 1)]), options.containerKind, material?.id ?? null, bed]);
@@ -99,7 +110,7 @@ export function NestDialog() {
     }
     if (startBlocked || !container) return;
     setSaved(new Set());
-    void run.start(buildNestRequest({ units, copies, container, options, rotations, remnants: matching }));
+    void run.start(buildNestRequest({ units, copies, container, options, rotations, remnants: matching, groups }));
   };
 
   /** Cuánto se traslada cada hoja y los contornos de referencia que se agregan al lienzo. */
@@ -305,6 +316,12 @@ export function NestDialog() {
             )}
             <Check label={t('nest.opt.mirror')} checked={options.allowMirror} onChange={(allowMirror) => patch({ allowMirror })} />
             <Check label={t('nest.opt.holes')} checked={options.useHoles} onChange={(useHoles) => patch({ useHoles })} />
+            <Check label={t('nest.opt.groupByLayer')} checked={options.groupByLayer} onChange={(groupByLayer) => patch({ groupByLayer })} />
+            {options.groupByLayer && (
+              <p className="hint" data-testid="nest-group-hint">
+                {hasSeveralGroups(groups, units) ? t('nest.group.order', { layers: groupOrder.join(' → ') }) : t('nest.group.single')}
+              </p>
+            )}
             <Choice<NestGravity>
               legend={t('nest.opt.gravity')}
               value={options.gravity}

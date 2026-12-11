@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { EMPTY_QUEUE, type QueueState } from './queueModel';
+import type { ResumeOffer } from './queueResume';
 
 /**
  * Estado de la cola guiada en la ventana principal. Solo guarda el modelo (`queueModel.ts`, puro) y dos
@@ -12,6 +13,8 @@ interface QueueStore {
   dialogOpen: boolean;
   /** Diálogo de confirmación del siguiente trabajo abierto (solo se muestra con la cola en `awaiting`). */
   stepOpen: boolean;
+  /** Una cola a medias de la sesión anterior que espera la decisión de la persona (retomar, más tarde, empezar de nuevo, descartar). */
+  offer: ResumeOffer | null;
   /** Cambia el modelo con una función pura. */
   update: (fn: (q: QueueState) => QueueState) => void;
   setDialogOpen: (open: boolean) => void;
@@ -22,6 +25,7 @@ export const useQueue = create<QueueStore>()((set) => ({
   q: EMPTY_QUEUE,
   dialogOpen: false,
   stepOpen: false,
+  offer: null,
   update: (fn) => set((s) => ({ q: fn(s.q) })),
   setDialogOpen: (dialogOpen) => set({ dialogOpen }),
   setStepOpen: (stepOpen) => set({ stepOpen }),
@@ -29,5 +33,5 @@ export const useQueue = create<QueueStore>()((set) => ({
 
 /** Para las pruebas: vuelve a una cola vacía. */
 export function resetQueue(): void {
-  useQueue.setState({ q: EMPTY_QUEUE, dialogOpen: false, stepOpen: false });
+  useQueue.setState({ q: EMPTY_QUEUE, dialogOpen: false, stepOpen: false, offer: null });
 }

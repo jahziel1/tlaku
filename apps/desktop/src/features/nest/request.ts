@@ -1,5 +1,5 @@
 import type { DesignObject, Document } from '@/api/types';
-import { objectPolylines } from '@/lib/geometry';
+import { objectBounds, objectPolylines } from '@/lib/geometry';
 import type { Unit } from '@/features/arrange/units';
 import { remnantInputs, DEFAULT_REMNANT_MIN_MM, type Remnant } from './remnants';
 import type { NestContainer, NestGravity, NestPieceInput, NestPieceRotation, NestRequest, NestRotationMode } from './types';
@@ -43,6 +43,8 @@ export interface NestOptions {
   thicknessMm: number;
   /** Ancho mínimo (mm) de un sobrante para ofrecerlo como retazo. */
   remnantMinMm: number;
+  /** Acomodar una capa a la vez: las piezas de la misma capa quedan juntas y las capas siguen el orden de la lista. */
+  groupByLayer: boolean;
 }
 
 export const DEFAULT_NEST_OPTIONS: NestOptions = {
@@ -63,6 +65,7 @@ export const DEFAULT_NEST_OPTIONS: NestOptions = {
   material: '',
   thicknessMm: 3,
   remnantMinMm: DEFAULT_REMNANT_MIN_MM,
+  groupByLayer: false,
 };
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
@@ -96,6 +99,39 @@ export function materialCandidates(doc: Pick<Document, 'objects'>, excluded: Rea
   );
 }
 
+/**
+ * Grupo de corte de cada pieza: la posición, en la lista de capas, de la capa de su contorno exterior (el
+ * objeto de caja más grande de la unidad; a igualdad, el primero). Una capa que ya no existe va al final.
+ * Es lo que ordena los bloques del acomodo por capas.
+ */
+export function unitGroups(doc: Pick<Document, 'layers'>, units: readonly Pick<Unit, 'id' | 'objects'>[]): Record<string, number> {
+  const rank = new Map<string, number>();
+  doc.layers.forEach((l, i) => {
+    const key = l.color.toLowerCase();
+    if (!rank.has(key)) rank.set(key, i);
+  });
+  const out: Record<string, number> = {};
+  for (const u of units) {
+    let main: DesignObject | null = null;
+    let best = -1;
+    for (const o of u.objects) {
+      const b = objectBounds(o);
+      const size = b ? (b[1][0] - b[0][0]) * (b[1][1] - b[0][1]) : 0;
+      if (size > best) {
+        best = size;
+        main = o;
+      }
+    }
+    out[u.id] = main ? (rank.get(main.layer.toLowerCase()) ?? doc.layers.length) : doc.layers.length;
+  }
+  return out;
+}
+
+/** ¿Hay más de una capa entre las piezas? (con una sola, agrupar no cambia nada). */
+export function hasSeveralGroups(groups: Readonly<Record<string, number>>, units: readonly Pick<Unit, 'id'>[]): boolean {
+  return new Set(units.map((u) => groups[u.id] ?? 0)).size > 1;
+}
+
 /** Arma la petición al motor con las opciones saneadas (rangos del contrato). */
 export function buildNestRequest(args: {
   units: readonly Unit[];
@@ -106,6 +142,8 @@ export function buildNestRequest(args: {
   rotations?: Readonly<Record<string, NestPieceRotation>>;
   /** Retazos que se ofrecen antes que una hoja nueva, en el orden en que se prueban. */
   remnants?: readonly Remnant[];
+  /** Grupo de corte de cada pieza (`unitGroups`); solo cuenta con `options.groupByLayer`. */
+  groups?: Readonly<Record<string, number>>;
 }): NestRequest {
   const { units, copies, container, options: o } = args;
   const pieces: NestPieceInput[] = units.map((u) => ({
@@ -113,6 +151,7 @@ export function buildNestRequest(args: {
     objects: u.objects,
     copies: sanitizeCopies(copies[u.id] ?? 1),
     rotation: args.rotations?.[u.id] ?? 'inherit',
+    ...(o.groupByLayer && args.groups ? { group: Math.max(0, Math.floor(args.groups[u.id] ?? 0)) } : {}),
   }));
   const remnants = o.useRemnants ? (args.remnants ?? []) : [];
   const newSheets = o.multiSheet ? clamp(Math.round(finiteOr(o.maxSheets, 1)), 1, MAX_NEST_SHEETS) : 1;

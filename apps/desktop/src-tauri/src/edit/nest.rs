@@ -59,6 +59,10 @@ pub struct NestPieceInput {
     pub copies: u32,
     #[serde(default)]
     pub rotation: NestPieceRotation,
+    /// Grupo de corte (la capa de la pieza, en el orden de corte). Con más de un grupo, cada
+    /// hoja se acomoda un grupo a la vez, de menor a mayor (ver `tlaku_nest::NestPiece::group`).
+    #[serde(default)]
+    pub group: u32,
 }
 
 /// Un retazo guardado que se ofrece como hoja: contornos cerrados (exterior y huecos) en mm.
@@ -284,6 +288,7 @@ pub fn to_input(request: &NestRequest) -> Result<SheetsInput, String> {
                 NestPieceRotation::None => PieceRotation::Fixed,
                 NestPieceRotation::Grain => PieceRotation::grain(),
             },
+            group: p.group,
         });
     }
     let container = match &request.container {
@@ -642,6 +647,7 @@ mod tests {
             objects: vec![obj(id, 10.0, 20.0, 10.0 + w, 20.0 + h, true)],
             copies,
             rotation: NestPieceRotation::Inherit,
+            group: 0,
         }
     }
 
@@ -674,6 +680,46 @@ mod tests {
         for c in 0..4 {
             assert!(copies.contains(&c));
         }
+    }
+
+    #[test]
+    fn los_grupos_de_corte_llegan_al_motor_y_se_acomodan_en_bloques() {
+        // Dos capas de piezas iguales: con grupos, cada una forma su bloque (cajas que no se solapan).
+        let mut a = piece("a", 16.0, 20.0, 5);
+        let mut b = piece("b", 16.0, 20.0, 5);
+        a.group = 0;
+        b.group = 1;
+        let req = request(vec![a, b], 100.0, 100.0);
+        let s = solve(&req);
+        assert_eq!((s.placed, s.total), (10, 10));
+        let boxes = |id: &str| {
+            let mut lo = [f64::MAX; 2];
+            let mut hi = [f64::MIN; 2];
+            for p in s.placements.iter().filter(|p| p.piece == id) {
+                let o = obj(id, 10.0, 20.0, 26.0, 40.0, true);
+                for poly in o.polylines() {
+                    for q in poly.points {
+                        let [x, y] = affine::apply(&p.transform, [q.x, q.y]);
+                        lo = [lo[0].min(x), lo[1].min(y)];
+                        hi = [hi[0].max(x), hi[1].max(y)];
+                    }
+                }
+            }
+            (lo, hi)
+        };
+        let (a0, a1) = boxes("a");
+        let (b0, b1) = boxes("b");
+        let ox = (a1[0].min(b1[0]) - a0[0].max(b0[0])).max(0.0);
+        let oy = (a1[1].min(b1[1]) - a0[1].max(b0[1])).max(0.0);
+        assert!(ox * oy < 1.0, "los bloques se mezclan: {ox} x {oy}");
+    }
+
+    #[test]
+    fn la_peticion_sin_grupo_sigue_valiendo() {
+        // Un cliente anterior no manda `group`: todas las piezas son del grupo 0.
+        let json = r#"{"id":"a","objects":[],"copies":2}"#;
+        let p: NestPieceInput = serde_json::from_str(json).unwrap();
+        assert_eq!(p.group, 0);
     }
 
     #[test]
