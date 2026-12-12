@@ -96,7 +96,7 @@ mezcla con la B.
 
 ## 2. Generadores de piezas (cajas, bisagras, engranajes, bandejas, uniones)
 
-**(a) Estado: fases 2a+2b+2c+2d implementadas (Ola B, fase 1): caja con divisores y patas, bandeja y cajón, bisagras, engranajes, uniones sueltas y caja redondeada; falta validar con material real.** Hecho en `crates/tlaku-parts`
+**(a) Estado: fases 2a+2b+2c+2d implementadas (Ola B, fase 1): caja con divisores y patas (también con pestañas), bandeja y cajón con divisores y guías, bisagras, engranajes con corrección de perfil, uniones sueltas y caja redondeada; falta validar con material real.** Hecho en `crates/tlaku-parts`
 (geometría) y `apps/desktop/src/features/parts/` (diálogo «Herramientas > Generadores de piezas…», vista previa en vivo,
 Insertar y Regenerar; manual [03g](manual/03g-generadores-de-piezas.md), mapa en [mapa.md](mapa.md)):
 
@@ -110,11 +110,21 @@ Insertar y Regenerar; manual [03g](manual/03g-generadores-de-piezas.md), mapa en
   exacta). La prueba volumétrica de la caja se amplió: con holgura 0 cada punto de una losa de panel o de divisor tiene
   exactamente una pieza (las pestañas llenan sus ranuras, los cruces se complementan) y con holgura nunca hay dos.
 - **Zócalo y patas (hecho, versión sencilla):** pila de capas planas del grosor del material que se pegan bajo la base
-  (marco retranqueado o cuatro cuadrados); no cambia las uniones de la caja. Pendiente: patas con pestañas en ranuras de la
-  base y arcos recortados en las paredes.
+  (marco retranqueado o cuatro cuadrados); no cambia las uniones de la caja. **Patas con pestañas en ranuras (hecho):**
+  `feet = tabbed_legs`, cuatro láminas del grosor del material y la altura pedida con pestañas arriba (celdas impares del
+  reparto de dientes, como los divisores) que entran en ranuras de la base, a dos grosores del borde y a un grosor de las
+  muescas de los dientes; las ranuras miden la pestaña más `fit_mm`. Probado en 3D: con holgura 0 cada punto de la losa de la
+  base que toca una pestaña tiene exactamente una pieza, con holgura nunca dos; choque con ranuras de divisores, caja chica y
+  retranqueo, con error en el campo. Pendiente: arcos recortados en las paredes.
 - **Bandeja y cajón (hecho):** generador `tray` sobre la caja abierta de dientes, con asas (muesca redondeada o ojal en dos
   lados), cajón con frente grande pegado que tapa el hueco y caja exterior abierta por el frente con el juego pedido.
-  Pendiente: guías o correderas del cajón y divisores dentro de la bandeja.
+  **Divisores dentro de la bandeja y del cajón (hecho):** los mismos de la caja (número a lo ancho y a lo fondo, anchos
+  propios, pestañas en ranuras o sueltos, cruces de media madera); si el hueco del asa pisa una ranura de divisor, error en el
+  campo del asa. **Guías del cajón (hecho, sin probar en material real):** `guides = rails`, con caja exterior: dos correderas
+  pegadas a los laterales del cajón que corren en un canal de dos rieles pegados a la caja exterior (canal = alto de la
+  corredera + `guide_clearance_mm`, centrado a media altura); el interior de la caja se ensancha un grosor por lado y el
+  aviso da las alturas de pegado. Probado: ensanche exacto, canal = corredera + juego con la corredera centrada, y el cajón
+  sin cambios.
 - **Bisagra flexible:** rectas escalonadas, onda, zigzag, **ladrillo** (cortes con remate en ⊓) y **rombo** (retícula
   con puentes en los vértices), en horizontal o vertical, con puentes, margen y esquinas redondeadas; pruebas de cortes
   dentro del área, sin cruces y con separación mínima entre cortes.
@@ -135,7 +145,15 @@ Insertar y Regenerar; manual [03g](manual/03g-generadores-de-piezas.md), mapa en
   corona con < 8 dientes más. Pruebas: medidas nominales, puntos contra la evolvente en cartesianas, flecha ≤ tolerancia,
   simetría, sin autointersección (3 ángulos, con y sin filete y juego), el par/corona/cremallera no se traslapan en 13
   posiciones del giro y el juego es exacto (`r·δ = b/2` por lado). Sin simular el tallado: por debajo del círculo base el
-  flanco sigue radial. Pendiente: corrección de perfil (desplazamiento) para evitar el socavado, dientes helicoidales
+  flanco sigue radial. **Corrección de perfil (desplazamiento, hecho):** `shift_mode` ninguna / automática / manual con
+  `profile_shift` y `profile_shift2` (`x` de cada engranaje de un par); fórmulas de libro de texto con cremallera desplazada
+  `x·m` (espesor `π·m/2 + 2·x·m·tan α`, cabeza `r + m(1 + x − Δy)`, fondo `r − m(1 − x) − c`; sin socavado con
+  `x ≥ 1 − z·sin²α/2`; en un par `inv α' = inv α + 2(x1+x2)/(z1+z2)·tan α`, `a' = a·cos α/cos α'` y recorte de cabeza `Δy`;
+  el aviso de socavado nombra el `x` mínimo y desaparece con el automático). No aplica a la corona ni a la cremallera sola.
+  Probado: `x` mínimo contra la fórmula, espesor y radios exactos, flanco sobre la misma evolvente, distancia entre centros
+  por Newton aparte, sin traslape en 13 giros y juego exacto con desplazamientos (incluidos los de suma cero y no), la
+  relación de contacto con el ángulo de funcionamiento, y el piñón con cremallera sin choque con el mínimo. Límite: con 6 a 8
+  dientes el diente acaba en punta aun con el mínimo (error; falta acortar la cabeza). Pendiente: dientes helicoidales
   y validar con corte real (holgura en madera de 3 mm).
 - **Kerf:** la geometría es nominal y el kerf lo compensa la capa (`LayerSettings.kerf`, C12); el diálogo avisa que hay
   que activarlo para que las uniones encajen.
@@ -1016,7 +1034,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 | Mejora | Estado | Viabilidad | Demanda | Esfuerzo |
 |---|---|---|---|---|
 | 1. Pestañas | **Hecho** (v0.1.0: pestañas de documentos en una misma ventana, `features/tabs/`; «Nueva ventana» en el menú, D19) | Media (rediseño del estado por documento) | Alta (33, 24 votos; 8 486 vistas) | L (S la barra de documentos) |
-| 2. Generadores de piezas | **Hecho en lo técnico (v0.1.0 a v0.1.6)**: cajas con dientes, divisores, bisagras, engranajes, uniones y caja redondeada en `crates/tlaku-parts`; falta validar con material real | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
+| 2. Generadores de piezas | **Hecho en lo técnico (v0.1.0 a v0.1.8 y siguientes)**: cajas con dientes, divisores, patas con pestañas, bandejas con divisores y guías de cajón, bisagras, engranajes con corrección de perfil, uniones y caja redondeada en `crates/tlaku-parts`; falta validar con material real y aplicar uniones a una arista del diseño | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
 | 3. Calculadora de costos | **Hecho**, con cotización imprimible para el cliente | Alta | Media-alta (30 y 27 votos) | S-M |
 | 4. Cola e historial | **Hecho** (historial en archivo con ajustes, cola guiada, retomar tras un cierre) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |
 | 5. Biblioteca comunitaria | **Hecho en lo técnico (Ola D)**: catálogo publicado, navegador y caché sin conexión; faltan aportes reales (0) y firma | Alta técnicamente; depende de la masa crítica | Media implícita (foros) | M |

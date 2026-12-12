@@ -402,3 +402,214 @@ fn plinth_and_legs_stack_layers_of_one_thickness() {
     assert!(sets.iter().all(|s| s.cuts.len() == 4));
     assert!(legs.warnings.iter().any(|w| w.contains("9.0")));
 }
+
+// ---- Patas con pestañas en ranuras de la base ----
+
+fn tabbed(p: BoxParams) -> BoxParams {
+    BoxParams {
+        feet: Feet::TabbedLegs,
+        foot_height_mm: 15.0,
+        ..p
+    }
+}
+
+fn tabbed_sets() -> Vec<BoxParams> {
+    vec![
+        tabbed(base()),
+        tabbed(BoxParams {
+            kind: BoxKind::Open,
+            ..base()
+        }),
+        tabbed(BoxParams {
+            thickness_mm: 4.0,
+            finger_mm: 8.0,
+            dims: Dims::Inner,
+            width_mm: 140.0,
+            depth_mm: 90.0,
+            height_mm: 45.0,
+            ..base()
+        }),
+        tabbed(BoxParams {
+            dividers_x: 1,
+            ..base()
+        }),
+    ]
+}
+
+/// Patas con material en el punto 3D (la lámina ocupa `[pos, pos + t]` en Y).
+fn leg_holders(legs: &[feet::Leg], t: f64, p: [f64; 3]) -> usize {
+    legs.iter()
+        .filter(|l| {
+            let depth = p[1] - l.pos;
+            depth > 0.0 && depth < t && inside(&l.cuts, p[0] - l.o[0], p[2] - l.o[2])
+        })
+        .count()
+}
+
+fn legs_of(p: &BoxParams) -> (Sizes, Vec<Panel>, Vec<feet::Leg>) {
+    let b = build_all(p).expect("parámetros válidos");
+    (b.sizes, b.panels, b.legs)
+}
+
+/// Con holgura 0 cada punto de la losa de la base que toca una pestaña de pata tiene material de
+/// exactamente una pieza (la pestaña llena su ranura); con holgura nunca hay dos.
+#[test]
+fn tabbed_legs_fill_the_base_slots_exactly_and_never_overlap() {
+    for b in tabbed_sets() {
+        for fit in [0.0, 0.2] {
+            let p = BoxParams {
+                fit_mm: fit,
+                ..b.clone()
+            };
+            let (s, panels, legs) = legs_of(&p);
+            assert_eq!(legs.len(), 4);
+            let t = p.thickness_mm;
+            let step = if fit == 0.0 { 0.37 } else { 0.61 };
+            let (mut tab_points, mut slot_points) = (0usize, 0usize);
+            let mut x = 0.1729;
+            while x < s.w {
+                let mut y = 0.2371;
+                while y < s.d {
+                    let mut z = 0.0113;
+                    while z < t {
+                        let pt = [x, y, z];
+                        let own = holders(&panels, pt).len() + leg_holders(&legs, t, pt);
+                        assert!(own <= 1, "{p:?}: solape en {pt:?}");
+                        let in_tab = legs.iter().any(|l| {
+                            l.tabs.iter().any(|&(a, b)| {
+                                x > l.o[0] + a && x < l.o[0] + b && y > l.pos && y < l.pos + t
+                            })
+                        });
+                        if in_tab {
+                            tab_points += 1;
+                            if fit == 0.0 {
+                                assert_eq!(own, 1, "{p:?}: hueco o solape en {pt:?}");
+                            }
+                        }
+                        slot_points +=
+                            usize::from(in_tab && fit > 0.0 && holders(&panels, pt).is_empty());
+                        z += 0.97;
+                    }
+                    y += step;
+                }
+                x += step;
+            }
+            assert!(
+                tab_points > 200,
+                "{p:?}: pocos puntos de pestaña ({tab_points})"
+            );
+            if fit > 0.0 {
+                assert!(slot_points > 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn tabbed_legs_have_the_requested_height_and_flush_tabs() {
+    let p = tabbed(base());
+    let (s, _, legs) = legs_of(&p);
+    let t = p.thickness_mm;
+    for l in &legs {
+        let (x0, y0, x1, y1) = bbox(&l.cuts);
+        // Cuerpo de la altura pedida y pestañas de un grosor por arriba.
+        assert!(
+            y0.abs() < 1e-9 && (y1 - (p.foot_height_mm + t)).abs() < 1e-9,
+            "{l:?}"
+        );
+        assert!(x0.abs() < 1e-9 && x1 > 6.0);
+        // Las pestañas son las celdas impares del reparto del borde de arriba.
+        assert!(!l.tabs.is_empty());
+        for &(a, b) in &l.tabs {
+            assert!(a > 0.0 && b < x1);
+        }
+        assert_eq!(crossings(&l.cuts), 0);
+        // Dentro de la caja y retranqueadas dos grosores del borde exterior.
+        assert!(l.o[0] >= 2.0 * t - 1e-9 && l.o[0] + x1 <= s.w - 2.0 * t + 1e-9);
+        assert!(l.pos >= 2.0 * t - 1e-9 && l.pos + t <= s.d - 2.0 * t + 1e-9);
+        assert!((l.o[2] + p.foot_height_mm).abs() < 1e-9);
+    }
+    // Las cuatro esquinas, sin repetir.
+    let mut corners: Vec<(i64, i64)> = legs
+        .iter()
+        .map(|l| ((l.o[0] * 1e3) as i64, (l.pos * 1e3) as i64))
+        .collect();
+    corners.sort_unstable();
+    corners.dedup();
+    assert_eq!(corners.len(), 4);
+    let g = box_parts(&p).unwrap();
+    let keys: Vec<&str> = g.parts.iter().map(|q| q.key.as_str()).collect();
+    for k in ["leg1", "leg2", "leg3", "leg4"] {
+        assert!(keys.contains(&k), "{k}");
+    }
+    assert!(g.warnings.iter().any(|w| w.contains("15.0")));
+}
+
+#[test]
+fn tabbed_legs_slots_are_the_tab_plus_the_fit() {
+    let p = BoxParams {
+        fit_mm: 0.3,
+        ..tabbed(base())
+    };
+    let (_, panels, legs) = legs_of(&p);
+    let bottom = panel(&panels, Id::Bottom);
+    assert_eq!(
+        bottom.slots.len(),
+        legs.iter().map(|l| l.tabs.len()).sum::<usize>()
+    );
+    let t = p.thickness_mm;
+    let tab = legs[0].tabs[0];
+    for slot in &bottom.slots {
+        // En la base, `u` es X y el grosor corre en `v`: ranura = pestaña + fit a lo largo y
+        // grosor + fit a lo ancho.
+        assert!((slot.y1 - slot.y0 - (t + 0.3)).abs() < 1e-9, "{slot:?}");
+        assert!(
+            (slot.x1 - slot.x0 - (tab.1 - tab.0 + 0.3)).abs() < 1e-9,
+            "{slot:?}"
+        );
+    }
+}
+
+#[test]
+fn tabbed_legs_slots_keep_clear_of_the_teeth_and_each_other() {
+    for p in tabbed_sets() {
+        let (_, panels, _) = legs_of(&p);
+        let bottom = panel(&panels, Id::Bottom);
+        for (i, a) in bottom.slots.iter().enumerate() {
+            for r in &bottom.cut_rects {
+                assert!(!a.overlaps(r), "ranura sobre una muesca: {a:?} {r:?}");
+                // Y queda al menos un grosor de material entre las dos.
+                let gap = |lo0: f64, hi0: f64, lo1: f64, hi1: f64| (lo1 - hi0).max(lo0 - hi1);
+                let (gx, gy) = (gap(a.x0, a.x1, r.x0, r.x1), gap(a.y0, a.y1, r.y0, r.y1));
+                assert!(gx.max(gy) >= p.thickness_mm - 1e-9, "{a:?} {r:?}");
+            }
+            for b in &bottom.slots[i + 1..] {
+                assert!(!a.overlaps(b), "ranuras que se pisan: {a:?} {b:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn tabbed_legs_report_slot_conflicts_and_small_boxes() {
+    // Un divisor pegado a la pared cae sobre la ranura de una pata.
+    let e = build_all(&BoxParams {
+        dividers_y: 1,
+        divider_widths_y: "6".into(),
+        fit_mm: 1.0,
+        ..tabbed(base())
+    })
+    .err()
+    .expect("debería chocar");
+    assert_eq!(e.field.as_deref(), Some("feet"));
+    let e = build_all(&tabbed(BoxParams {
+        width_mm: 30.0,
+        ..base()
+    }))
+    .err()
+    .expect("caja chica");
+    assert_eq!(e.field.as_deref(), Some("foot_height_mm"));
+    // Sin patas con pestañas la base no tiene ranuras ni hay piezas de pata.
+    let (_, panels, legs) = legs_of(&base());
+    assert!(legs.is_empty() && panel(&panels, Id::Bottom).slots.is_empty());
+}

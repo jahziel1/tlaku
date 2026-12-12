@@ -166,7 +166,7 @@ fn gaps(lo: f64, hi: f64, tabs: &[(f64, f64)]) -> Vec<(f64, f64)> {
 }
 
 /// Celdas impares del reparto de dientes de `[a, b]` (vacío si no caben tres celdas).
-fn odd_cells(a: f64, b: f64, finger: f64) -> Vec<(f64, f64)> {
+pub(super) fn odd_cells(a: f64, b: f64, finger: f64) -> Vec<(f64, f64)> {
     if b - a < MIN_CELLS as f64 * MIN_CELL_MM {
         return Vec::new();
     }

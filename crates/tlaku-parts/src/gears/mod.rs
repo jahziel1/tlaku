@@ -18,6 +18,16 @@
 //!   espesor del diente `p/2 + b/2`: el piñón cabe en él con juego `b`. Sin filete.
 //! - **Socavado:** no se simula el tallado; por debajo del círculo base el flanco sigue radial.
 //!   Con menos de `2/sin²α` dientes (17 a 20°) se avisa y se sugiere el mínimo.
+//! - **Corrección de perfil (desplazamiento):** fórmulas de libro de texto (cremallera
+//!   desplazada `x·m`). Un coeficiente `x` aleja la herramienta del centro: el diente engorda
+//!   (`s = π·m/2 + 2·x·m·tan α` sobre el círculo primitivo), la cabeza sube a `r + m(1 + x − Δy)`
+//!   y el fondo a `r − m(1 − x) − c`. No hay socavado si `x ≥ x_mín = 1 − z·sin²α/2`
+//!   ([`min_shift`]). En un par, el ángulo de funcionamiento sale de
+//!   `inv α' = inv α + 2·(x₁+x₂)/(z₁+z₂)·tan α`, la distancia entre centros pasa a
+//!   `a' = m(z₁+z₂)/2 · cos α / cos α'` y la cabeza se recorta `Δy = (x₁+x₂) − (a'−a)/m` para
+//!   conservar la holgura de cabeza. Con `x₁ + x₂ = 0` la distancia entre centros no cambia.
+//!   Modo automático: a cada engranaje con menos dientes que el mínimo se le da el `x_mín`
+//!   (redondeado hacia arriba a centésimas). No aplica a la corona ni a la cremallera sola.
 //! - **Agujero y aligeramiento:** agujero redondo, con chavetero o en D; agujeros redondos o
 //!   radios (aberturas entre rayos de ancho constante) entre el cubo y el pie, ajustados solos.
 
@@ -111,6 +121,18 @@ pub enum Lightening {
     Spokes,
 }
 
+/// Corrección de perfil de los engranajes exteriores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShiftMode {
+    /// Sin desplazamiento (`x = 0`).
+    None,
+    /// El mínimo que evita el socavado en cada engranaje que lo necesita.
+    Auto,
+    /// Coeficientes `profile_shift` y `profile_shift2` dados a mano.
+    Manual,
+}
+
 /// Cómo se entregan las piezas de un conjunto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -141,6 +163,12 @@ pub struct GearParams {
     /// Juego circunferencial entre dientes (mm), repartido entre los dos engranajes.
     pub backlash_mm: f64,
     pub root: Root,
+    /// Corrección de perfil: ninguna, automática (contra el socavado) o manual.
+    pub shift_mode: ShiftMode,
+    /// Coeficiente de desplazamiento `x` del engranaje (o piñón) con `shift_mode = manual`.
+    pub profile_shift: f64,
+    /// Coeficiente del segundo engranaje de un par.
+    pub profile_shift2: f64,
     /// Flecha máxima de la aproximación de las curvas (mm).
     pub tolerance_mm: f64,
     /// Diámetro del agujero central (0 = sin agujero).
@@ -178,6 +206,9 @@ impl Default for GearParams {
             clearance: 0.25,
             backlash_mm: 0.1,
             root: Root::Fillet,
+            shift_mode: ShiftMode::None,
+            profile_shift: 0.0,
+            profile_shift2: 0.0,
             tolerance_mm: 0.01,
             bore_mm: 5.0,
             bore2_mm: 5.0,
@@ -254,6 +285,31 @@ pub fn schema() -> Vec<ParamSpec> {
         number("clearance", "gear_tooth", 0.05, 0.5, 0.01, d.clearance),
         ParamSpec::length("backlash_mm", "gear_tooth", 0.0, 2.0, 0.01, d.backlash_mm),
         ParamSpec::choice("root", "gear_tooth", &["fillet", "simple"], "fillet"),
+        ParamSpec::choice(
+            "shift_mode",
+            "gear_tooth",
+            &["none", "auto", "manual"],
+            "none",
+        )
+        .when("kind", &["single", "pair", "rack_pinion"]),
+        number(
+            "profile_shift",
+            "gear_tooth",
+            MIN_SHIFT,
+            MAX_SHIFT,
+            0.01,
+            d.profile_shift,
+        )
+        .when("shift_mode", &["manual"]),
+        number(
+            "profile_shift2",
+            "gear_tooth",
+            MIN_SHIFT,
+            MAX_SHIFT,
+            0.01,
+            d.profile_shift2,
+        )
+        .when("shift_mode", &["manual"]),
         ParamSpec::length(
             "tolerance_mm",
             "gear_tooth",
@@ -319,6 +375,9 @@ const MAX_SIZE_MM: f64 = 2000.0;
 const MIN_WALL_MM: f64 = 1.0;
 /// Hueco mínimo (mm) de una abertura de aligeramiento.
 const MIN_OPENING_MM: f64 = 2.0;
+/// Rango del coeficiente de desplazamiento de perfil.
+const MIN_SHIFT: f64 = -1.0;
+const MAX_SHIFT: f64 = 2.0;
 /// Si la corona tiene menos dientes de diferencia con el piñón, los dientes pueden interferir.
 const MIN_RING_DIFF: i32 = 8;
 
@@ -341,6 +400,87 @@ pub fn min_teeth(alpha: f64) -> u32 {
     (2.0 / alpha.sin().powi(2)).round() as u32
 }
 
+/// Coeficiente de desplazamiento mínimo que evita el socavado de un engranaje de `teeth` dientes
+/// (cabeza de cremallera `m`): `x = 1 − z·sin²α/2`, nunca negativo. Con `x ≥` esto, el punto de
+/// la herramienta que talla el pie cae en el círculo base o por encima, y no recorta la evolvente.
+pub fn min_shift(teeth: u32, alpha: f64) -> f64 {
+    (1.0 - f64::from(teeth) * alpha.sin().powi(2) / 2.0).max(0.0)
+}
+
+/// Lo mismo, redondeado hacia arriba a centésimas (el valor que ofrece el modo automático).
+fn auto_shift(teeth: u32, alpha: f64) -> f64 {
+    if teeth >= min_teeth(alpha) {
+        return 0.0;
+    }
+    ((min_shift(teeth, alpha) * 100.0 - 1e-9).ceil() / 100.0).max(0.0)
+}
+
+/// Corrección de perfil de un engranaje exterior: coeficiente `x` y recorte de cabeza `Δy`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Shift {
+    x: f64,
+    tip_cut: f64,
+}
+
+impl Shift {
+    const NONE: Shift = Shift {
+        x: 0.0,
+        tip_cut: 0.0,
+    };
+}
+
+/// Datos de funcionamiento de un par exterior con desplazamientos.
+#[derive(Debug, Clone, Copy)]
+struct Working {
+    /// Ángulo de presión de funcionamiento.
+    alpha: f64,
+    /// Distancia entre centros.
+    center: f64,
+    /// Recorte de cabeza `Δy` de los dos engranajes.
+    tip_cut: f64,
+}
+
+/// Ángulo `φ` en `[0, π/2)` con `inv φ = v` (bisección: `inv` crece de forma monótona).
+fn inv_inverse(v: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0_f64, PI / 2.0 - 1e-6);
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if involute::inv(mid) < v {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Datos de funcionamiento del par `z1`/`z2` con desplazamientos `x1` y `x2`.
+fn working_mesh(ctx: &Ctx, z1: u32, z2: u32, x1: f64, x2: f64) -> Result<Working, PartsError> {
+    let nominal = ctx.module * f64::from(z1 + z2) / 2.0;
+    if (x1 + x2).abs() < 1e-12 {
+        return Ok(Working {
+            alpha: ctx.alpha,
+            center: nominal,
+            tip_cut: 0.0,
+        });
+    }
+    let target = involute::inv(ctx.alpha) + 2.0 * (x1 + x2) / f64::from(z1 + z2) * ctx.alpha.tan();
+    if target < 0.0 || target > involute::inv(1.4) {
+        return Err(PartsError::field(
+            "profile_shift",
+            tr!("parts.gears.shift_invalid"),
+        ));
+    }
+    let alpha = inv_inverse(target);
+    let center = nominal * ctx.alpha.cos() / alpha.cos();
+    let y = (center - nominal) / ctx.module;
+    Ok(Working {
+        alpha,
+        center,
+        tip_cut: (x1 + x2) - y,
+    })
+}
+
 /// Datos comunes de todos los engranajes del conjunto.
 struct Ctx {
     module: f64,
@@ -357,19 +497,20 @@ impl Ctx {
         PI * self.module
     }
 
-    /// Espesor del diente exterior sobre el círculo primitivo.
+    /// Espesor del diente exterior sin desplazamiento sobre el círculo primitivo.
     fn thickness(&self) -> f64 {
         self.pitch() / 2.0 - self.backlash / 2.0
     }
 
-    fn external(&self, teeth: u32) -> Profile {
+    fn external(&self, teeth: u32, shift: Shift) -> Profile {
+        let m = self.module;
         Profile {
             teeth,
-            module: self.module,
+            module: m,
             alpha: self.alpha,
-            tip_radius: self.module * (f64::from(teeth) / 2.0 + 1.0),
-            root_radius: self.module * (f64::from(teeth) / 2.0 - 1.0) - self.clearance,
-            thickness: self.thickness(),
+            tip_radius: m * (f64::from(teeth) / 2.0 + 1.0 + shift.x - shift.tip_cut),
+            root_radius: m * (f64::from(teeth) / 2.0 - 1.0 + shift.x) - self.clearance,
+            thickness: self.thickness() + 2.0 * shift.x * m * self.alpha.tan(),
             fillet_max: if self.fillet { 0.3 * self.module } else { 0.0 },
             clearance: self.clearance,
             tolerance: self.tol,
@@ -523,6 +664,7 @@ struct Slot {
     center: Point,
     /// Ángulo del centro del diente 0 (radianes).
     rotation: f64,
+    shift: Shift,
 }
 
 fn external_gear(
@@ -538,8 +680,9 @@ fn external_gear(
         bore_field,
         center,
         rotation,
+        shift,
     } = slot;
-    let prof = ctx.external(teeth);
+    let prof = ctx.external(teeth, shift);
     if 2.0 * prof.tip_radius > MAX_SIZE_MM {
         return Err(PartsError::general(tr!(
             "parts.gears.too_big",
@@ -547,12 +690,14 @@ fn external_gear(
         )));
     }
     let min = min_teeth(ctx.alpha);
-    if teeth < min {
+    let x_min = min_shift(teeth, ctx.alpha);
+    if teeth < min && shift.x < x_min - 1e-9 {
         warnings.push(tr!(
             "parts.gears.undercut",
             teeth = teeth,
             angle = ctx.alpha.to_degrees(),
-            min = min
+            min = min,
+            xmin = format!("{:.2}", (x_min * 100.0).ceil() / 100.0)
         ));
     }
     let tip_width = 2.0 * prof.tip_radius * prof.half_angle(prof.tip_radius);
@@ -664,6 +809,19 @@ fn to_u32(field: &str, v: i32, lo: i32, hi: i32) -> Result<u32, PartsError> {
     Ok(v as u32)
 }
 
+impl GearParams {
+    /// Coeficiente de desplazamiento del engranaje de `teeth` dientes (`second` = el segundo de un
+    /// par) según el modo.
+    fn shift_for(&self, teeth: u32, alpha: f64, second: bool) -> f64 {
+        match self.shift_mode {
+            ShiftMode::None => 0.0,
+            ShiftMode::Auto => auto_shift(teeth, alpha),
+            ShiftMode::Manual if second => self.profile_shift2,
+            ShiftMode::Manual => self.profile_shift,
+        }
+    }
+}
+
 /// Genera la pieza (o las piezas) de engranajes.
 pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
     let module = match p.size_by {
@@ -688,6 +846,8 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
     range("ring_rim_mm", p.ring_rim_mm, 2.0, 100.0)?;
     range("rack_base_mm", p.rack_base_mm, 2.0, 200.0)?;
     range("lightening_count", f64::from(p.lightening_count), 3.0, 24.0)?;
+    range("profile_shift", p.profile_shift, MIN_SHIFT, MAX_SHIFT)?;
+    range("profile_shift2", p.profile_shift2, MIN_SHIFT, MAX_SHIFT)?;
 
     let ctx = Ctx {
         module,
@@ -712,6 +872,10 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
     match p.kind {
         Kind::Single => {
             let z = to_u32("teeth", p.teeth, 6, 200)?;
+            let shift = Shift {
+                x: p.shift_for(z, ctx.alpha, false),
+                tip_cut: 0.0,
+            };
             let g = external_gear(
                 &ctx,
                 p,
@@ -722,6 +886,7 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                     bore_field: "bore_mm",
                     center: origin,
                     rotation: 0.0,
+                    shift,
                 },
                 &mut warnings,
             )?;
@@ -730,8 +895,31 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
         Kind::Pair => {
             let z1 = to_u32("teeth", p.teeth, 6, 200)?;
             let z2 = to_u32("teeth2", p.teeth2, 6, 400)?;
-            let (r1, r2) = (module * f64::from(z1) / 2.0, module * f64::from(z2) / 2.0);
-            let c = r1 + r2;
+            let (x1, x2) = (
+                p.shift_for(z1, ctx.alpha, false),
+                p.shift_for(z2, ctx.alpha, true),
+            );
+            let w = working_mesh(&ctx, z1, z2, x1, x2)?;
+            let c = w.center;
+            if (x1 + x2).abs() > 1e-12 {
+                warnings.push(tr!(
+                    "parts.gears.shift_center",
+                    x1 = round2(x1),
+                    x2 = round2(x2),
+                    center = round2(c),
+                    nominal = round2(module * f64::from(z1 + z2) / 2.0)
+                ));
+            }
+            let (s1, s2) = (
+                Shift {
+                    x: x1,
+                    tip_cut: w.tip_cut,
+                },
+                Shift {
+                    x: x2,
+                    tip_cut: w.tip_cut,
+                },
+            );
             let (second_at, second_rot) = match p.layout {
                 Layout::Meshed => (Point::new(c, 0.0), PI - PI / f64::from(z2)),
                 Layout::Separate => (origin, PI - PI / f64::from(z2)),
@@ -746,6 +934,7 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                     bore_field: "bore_mm",
                     center: origin,
                     rotation: 0.0,
+                    shift: s1,
                 },
                 &mut warnings,
             )?;
@@ -759,13 +948,14 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                     bore_field: "bore2_mm",
                     center: second_at,
                     rotation: second_rot,
+                    shift: s2,
                 },
                 &mut warnings,
             )?;
-            let (p1, p2) = (ctx.external(z1), ctx.external(z2));
+            let (p1, p2) = (ctx.external(z1, s1), ctx.external(z2, s2));
             let line = path_of_contact(p1.tip_radius, p1.base_radius())
                 + path_of_contact(p2.tip_radius, p2.base_radius())
-                - c * ctx.alpha.sin();
+                - c * w.alpha.sin();
             warn_contact(&ctx, line, &mut warnings);
             sets.push((
                 "gear_1",
@@ -810,10 +1000,11 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                     bore_field: "bore_mm",
                     center: pinion_at,
                     rotation: 0.0,
+                    shift: Shift::NONE,
                 },
                 &mut warnings,
             )?;
-            let p1 = ctx.external(z1);
+            let p1 = ctx.external(z1, Shift::NONE);
             let ring_tip = void.root_radius;
             let rb2 = void.base_radius();
             let line = path_of_contact(p1.tip_radius, p1.base_radius())
@@ -854,10 +1045,16 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
             } else {
                 let z1 = to_u32("teeth", p.teeth, 6, 200)?;
                 let r1 = module * f64::from(z1) / 2.0;
+                let x1 = p.shift_for(z1, ctx.alpha, false);
                 let rot = -PI / 2.0 - PI / f64::from(z1);
                 let (pinion_at, dx, dy) = match p.layout {
-                    // El diente central de la cremallera queda bajo el centro del piñón.
-                    Layout::Meshed => (origin, -f64::from(zr / 2) * ctx.pitch(), -r1),
+                    // El diente central de la cremallera queda bajo el centro del piñón; su línea
+                    // de referencia se aleja `x·m` del primitivo del piñón.
+                    Layout::Meshed => (
+                        origin,
+                        -f64::from(zr / 2) * ctx.pitch(),
+                        -(r1 + x1 * module),
+                    ),
                     Layout::Separate => (origin, 0.0, 0.0),
                 };
                 let pinion = external_gear(
@@ -870,6 +1067,10 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                         bore_field: "bore_mm",
                         center: pinion_at,
                         rotation: rot,
+                        shift: Shift {
+                            x: x1,
+                            tip_cut: 0.0,
+                        },
                     },
                     &mut warnings,
                 )?;
@@ -877,9 +1078,15 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                     .into_iter()
                     .map(|q| Point::new(q.x + dx, q.y + dy))
                     .collect();
-                let p1 = ctx.external(z1);
+                let p1 = ctx.external(
+                    z1,
+                    Shift {
+                        x: x1,
+                        tip_cut: 0.0,
+                    },
+                );
                 let line = path_of_contact(p1.tip_radius, p1.base_radius()) - r1 * ctx.alpha.sin()
-                    + ctx.module / ctx.alpha.sin();
+                    + (1.0 - x1) * ctx.module / ctx.alpha.sin();
                 warn_contact(&ctx, line, &mut warnings);
                 sets.push((
                     "pinion",

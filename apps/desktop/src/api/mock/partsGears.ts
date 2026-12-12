@@ -88,6 +88,9 @@ export function gearsParts(p: Params, fail: Fail): GearGenerated {
   for (const z of kind === 'rack' ? [] : [z1, ...(kind === 'pair' ? [z2] : [])]) {
     if (z < min) warnings.push(`Con ${z} dientes y ${(alpha * 180 / Math.PI).toFixed(1)}° hay socavado: usa al menos ${min} dientes o sube el ángulo de presión.`);
   }
+  if (str(p, 'shift_mode', 'none') !== 'none' && kind !== 'ring' && kind !== 'rack') {
+    warnings.push('Modo simulado: la corrección de perfil (desplazamiento) no se dibuja en la vista previa; el motor real la aplica.');
+  }
   const bore = (d: number, cx: number, cy: number): PathDto[] => (d > 0 ? [{ points: circle(cx, cy, d / 2), closed: true }] : []);
   const meshed = str(p, 'layout', 'meshed') === 'meshed';
   const join = (key: string, name: string, sets: { key: string; name: string; cuts: PathDto[] }[]): GearPart[] =>

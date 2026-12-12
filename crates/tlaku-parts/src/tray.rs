@@ -19,13 +19,27 @@
 //!   de dientes, con los ejes cambiados (su «tapa abierta» es el hueco del cajón), así que sus
 //!   uniones son las mismas que las de cualquier caja.
 //!
+//! - **Divisores.** `dividers_x`/`dividers_y` láminas dentro del cuerpo, las mismas de la caja
+//!   ([`crate::boxes`]): pestañas en ranuras de las paredes y de la base, o sueltas, con cruces de
+//!   media madera. Las ranuras de las paredes no pueden caer en el hueco de un asa: si chocan, se
+//!   avisa con un error en el asa.
+//! - **Guías (`guides = rails`, solo con caja exterior).** Cada lado del cajón lleva una
+//!   *corredera* (tira de grosor `T`, `guide_height_mm` de alto, pegada a la cara exterior del
+//!   lateral, centrada en altura) que corre en un *canal* de la caja exterior formado por dos
+//!   *rieles* (tiras iguales pegadas a la cara interior del lateral de la caja, con
+//!   `guide_height_mm + guide_clearance_mm` de canal entre ellas, centrado en la misma altura).
+//!   Corredera y riel sobresalen `T` desde sus paredes y entran el uno en el otro en altura, así
+//!   que el interior de la caja exterior se ensancha `2T` por las guías y el juego lateral
+//!   `drawer_clearance_mm` queda entre cada riel y la pared del cajón y entre cada corredera y la
+//!   pared de la caja.
+//!
 //! Las medidas son del cuerpo (el cajón sin su frente). La geometría es nominal: el kerf lo
 //! compensa la capa.
 
-use crate::boxes::{BoxParams, Dims, build_panels};
+use crate::boxes::{BoxParams, Dims, DividerJoint, build_all, build_panels, divider_parts};
 use crate::error::PartsError;
 use crate::part::{Generated, Part};
-use crate::rectilinear::{rect_minus_rects, signed_area};
+use crate::rectilinear::{Rect, rect_minus_rects, signed_area};
 use crate::registry::ParamSpec;
 use serde::{Deserialize, Serialize};
 use tlaku_core::{Point, Polyline};
@@ -54,6 +68,15 @@ pub enum Handle {
     Hole,
 }
 
+/// Guías del cajón dentro de la caja exterior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Guides {
+    None,
+    /// Correderas pegadas al cajón que corren en canales de rieles pegados a la caja exterior.
+    Rails,
+}
+
 /// Parámetros de la bandeja o el cajón.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -77,6 +100,22 @@ pub struct TrayParams {
     pub front_overlap_mm: f64,
     /// Juego entre el cajón y la caja exterior, por cada lado y de fondo.
     pub drawer_clearance_mm: f64,
+    /// Divisores perpendiculares a X dentro del cuerpo.
+    pub dividers_x: i32,
+    /// Divisores perpendiculares a Y.
+    pub dividers_y: i32,
+    /// Anchos de los primeros compartimentos en X (vacío = iguales).
+    pub divider_widths_x: String,
+    pub divider_widths_y: String,
+    pub divider_joint: DividerJoint,
+    /// Juego de los divisores sueltos.
+    pub divider_clearance_mm: f64,
+    /// Guías del cajón (solo con caja exterior).
+    pub guides: Guides,
+    /// Alto de las correderas y de cada riel.
+    pub guide_height_mm: f64,
+    /// Juego del canal sobre la corredera (alto del canal = alto de la corredera + esto).
+    pub guide_clearance_mm: f64,
 }
 
 impl Default for TrayParams {
@@ -95,6 +134,15 @@ impl Default for TrayParams {
             handle_depth_mm: 12.0,
             front_overlap_mm: 6.0,
             drawer_clearance_mm: 0.5,
+            dividers_x: 0,
+            dividers_y: 0,
+            divider_widths_x: String::new(),
+            divider_widths_y: String::new(),
+            divider_joint: DividerJoint::Tabs,
+            divider_clearance_mm: 0.1,
+            guides: Guides::None,
+            guide_height_mm: 6.0,
+            guide_clearance_mm: 0.4,
         }
     }
 }
@@ -119,7 +167,22 @@ impl TrayParams {
             thickness_mm: self.thickness_mm,
             finger_mm: self.finger_mm,
             fit_mm: self.fit_mm,
+            dividers_x: self.dividers_x,
+            dividers_y: self.dividers_y,
+            divider_widths_x: self.divider_widths_x.clone(),
+            divider_widths_y: self.divider_widths_y.clone(),
+            divider_joint: self.divider_joint,
+            divider_clearance_mm: self.divider_clearance_mm,
             ..BoxParams::default()
+        }
+    }
+
+    /// Lo que se ensancha el interior de la caja exterior por las guías (un grosor por lado).
+    fn guide_extra(&self) -> f64 {
+        if self.guides == Guides::Rails && self.kind == TrayKind::DrawerCase {
+            self.thickness_mm
+        } else {
+            0.0
         }
     }
 
@@ -129,6 +192,8 @@ impl TrayParams {
             range("handle_depth_mm", self.handle_depth_mm, 3.0, 100.0),
             range("front_overlap_mm", self.front_overlap_mm, 0.0, 30.0),
             range("drawer_clearance_mm", self.drawer_clearance_mm, 0.0, 5.0),
+            range("guide_height_mm", self.guide_height_mm, 2.0, 30.0),
+            range("guide_clearance_mm", self.guide_clearance_mm, 0.0, 2.0),
         ];
         if let Some(e) = checks.into_iter().flatten().next() {
             return Err(e);
@@ -252,12 +317,24 @@ fn apply_cutout(cuts: &mut Vec<Polyline>, edge: f64, c: &Cutout) -> bool {
     }
 }
 
+/// ¿El hueco del asa (de su fondo al borde `edge`) pisa una ranura de divisor de la pared?
+fn blocked(slots: &[Rect], c: &Cutout, edge: f64) -> bool {
+    let area = Rect::new(c.cx - c.hw / 2.0, c.top - c.hd, c.cx + c.hw / 2.0, edge);
+    slots.iter().any(|s| s.overlaps(&area))
+}
+
+fn handle_vs_divider() -> PartsError {
+    PartsError::field("handle_width_mm", tr!("parts.tray.handle_vs_divider"))
+}
+
 /// Genera las piezas de la bandeja o del cajón.
 pub fn tray_parts(p: &TrayParams) -> Result<Generated, PartsError> {
     p.validate()?;
     let t = p.thickness_mm;
     let body = p.body();
-    let (sizes, mut panels, mut warnings) = build_panels(&body)?;
+    let built = build_all(&body)?;
+    let (sizes, mut panels, mut warnings) = (built.sizes, built.panels, built.warnings);
+    let dividers = built.dividers;
     let drawer = p.kind != TrayKind::Tray;
     let ov = p.front_overlap_mm;
     let handle_on = p.handle != Handle::None;
@@ -332,6 +409,9 @@ pub fn tray_parts(p: &TrayParams) -> Result<Generated, PartsError> {
                 ));
             }
             if let Some(front) = panels.iter_mut().find(|pn| pn.key() == "front") {
+                if blocked(&front.slots, &back_cut, sizes.h) {
+                    return Err(handle_vs_divider());
+                }
                 skipped |= !apply_cutout(&mut front.cuts, sizes.h, &back_cut);
             }
         } else {
@@ -372,6 +452,9 @@ pub fn tray_parts(p: &TrayParams) -> Result<Generated, PartsError> {
                 .iter_mut()
                 .filter(|pn| pn.key() == "left" || pn.key() == "right")
             {
+                if blocked(&pn.slots, &cut, sizes.h) {
+                    return Err(handle_vs_divider());
+                }
                 skipped |= !apply_cutout(&mut pn.cuts, sizes.h, &cut);
             }
         }
@@ -396,6 +479,7 @@ pub fn tray_parts(p: &TrayParams) -> Result<Generated, PartsError> {
         })
         .collect();
     parts.extend(extra);
+    parts.extend(divider_parts(dividers));
 
     if p.fit_mm != 0.0 {
         warnings.push(tr!("parts.box.fit_vs_kerf"));
@@ -409,17 +493,18 @@ pub fn tray_parts(p: &TrayParams) -> Result<Generated, PartsError> {
     }
     if p.kind == TrayKind::DrawerCase {
         let c = p.drawer_clearance_mm;
-        if ov - c < 2.0 {
+        let guide = p.guide_extra();
+        if ov - c - guide < 2.0 {
             warnings.push(tr!(
                 "parts.tray.front_short",
                 overlap = format!("{ov:.1}"),
-                clearance = format!("{c:.1}")
+                clearance = format!("{:.1}", c + guide)
             ));
         }
         let case = BoxParams {
             kind: crate::boxes::BoxKind::Open,
             dims: Dims::Inner,
-            width_mm: sizes.w + 2.0 * c,
+            width_mm: sizes.w + 2.0 * (c + guide),
             depth_mm: sizes.h + 2.0 * c,
             height_mm: sizes.d + c,
             thickness_mm: t,
@@ -441,15 +526,107 @@ pub fn tray_parts(p: &TrayParams) -> Result<Generated, PartsError> {
             };
             parts.push(Part::new(key, name, panel.cuts, Vec::new()));
         }
+        if p.guides == Guides::Rails {
+            let (guide_parts, note) = guide_parts(p, &sizes)?;
+            parts.extend(guide_parts);
+            warnings.push(note);
+        }
         warnings.push(tr!(
             "parts.tray.case_note",
-            w = format!("{:.1}", sizes.w + 2.0 * c),
+            w = format!("{:.1}", sizes.w + 2.0 * (c + guide)),
             h = format!("{:.1}", sizes.h + 2.0 * c),
             d = format!("{:.1}", sizes.d + c),
             c = format!("{c:.1}")
         ));
     }
     Ok(Generated { parts, warnings })
+}
+
+/// Dónde van las correderas y los rieles (mm). Las alturas de los rieles se miden desde la cara
+/// interior de la base de la caja exterior; la de la corredera, desde la base del cajón.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct GuideLayout {
+    /// Borde inferior de la corredera sobre la base del cajón.
+    runner_z: f64,
+    /// Bordes inferiores del riel de abajo y del de arriba, sobre la base de la caja exterior.
+    lower: f64,
+    upper: f64,
+    /// Canal entre los dos rieles.
+    gap: f64,
+    runner_len: f64,
+    rail_len: f64,
+}
+
+fn guide_layout(p: &TrayParams, sizes: &crate::boxes::Sizes) -> Result<GuideLayout, PartsError> {
+    let (t, c) = (p.thickness_mm, p.drawer_clearance_mm);
+    let (gh, gap) = (p.guide_height_mm, p.guide_height_mm + p.guide_clearance_mm);
+    // Alto del interior de la caja exterior y centro del canal, que cae a media altura del cajón.
+    let inner_h = sizes.h + 2.0 * c;
+    let center = c + sizes.h / 2.0;
+    let (lower, upper) = (center - gap / 2.0 - gh, center + gap / 2.0);
+    let margin = MIN_WEB_MM - 1.0;
+    if lower < margin || upper + gh > inner_h - margin {
+        let max = (inner_h - 2.0 * margin - p.guide_clearance_mm) / 3.0;
+        return Err(PartsError::field(
+            "guide_height_mm",
+            tr!(
+                "parts.tray.guide_tall",
+                max = format!("{:.1}", max.max(0.0))
+            ),
+        ));
+    }
+    let runner_len = sizes.d - 2.0 * t;
+    if runner_len < 10.0 {
+        return Err(PartsError::field(
+            "guide_height_mm",
+            tr!("parts.tray.guide_short"),
+        ));
+    }
+    Ok(GuideLayout {
+        runner_z: (sizes.h - gh) / 2.0,
+        lower,
+        upper,
+        gap,
+        runner_len,
+        rail_len: sizes.d + c,
+    })
+}
+
+/// Correderas del cajón y rieles de la caja exterior, y el aviso con dónde pegarlos.
+fn guide_parts(
+    p: &TrayParams,
+    sizes: &crate::boxes::Sizes,
+) -> Result<(Vec<Part>, String), PartsError> {
+    let l = guide_layout(p, sizes)?;
+    let gh = p.guide_height_mm;
+    let strip = |len: f64| rect_minus_rects(len, gh, &[]);
+    let mut parts = Vec::new();
+    for n in 1..=2 {
+        parts.push(Part::new(
+            &format!("guide_runner{n}"),
+            tr!("parts.tray.guide.runner", n = n),
+            strip(l.runner_len),
+            Vec::new(),
+        ));
+    }
+    for n in 1..=4 {
+        parts.push(Part::new(
+            &format!("guide_rail{n}"),
+            tr!("parts.tray.guide.rail", n = n),
+            strip(l.rail_len),
+            Vec::new(),
+        ));
+    }
+    let note = tr!(
+        "parts.tray.guide_note",
+        runner_z = format!("{:.1}", l.runner_z),
+        gap = format!("{:.1}", l.gap),
+        low = format!("{:.1}", l.lower),
+        high = format!("{:.1}", l.upper),
+        rail_len = format!("{:.1}", l.rail_len),
+        runner_len = format!("{:.1}", l.runner_len)
+    );
+    Ok((parts, note))
 }
 
 /// Campos del formulario.
@@ -501,6 +678,40 @@ pub fn schema() -> Vec<ParamSpec> {
             d.drawer_clearance_mm,
         )
         .when("kind", &["drawer_case"]),
+        ParamSpec::choice("guides", "drawer", &["none", "rails"], "none")
+            .when("kind", &["drawer_case"]),
+        ParamSpec::length(
+            "guide_height_mm",
+            "drawer",
+            2.0,
+            30.0,
+            0.5,
+            d.guide_height_mm,
+        )
+        .when("guides", &["rails"]),
+        ParamSpec::length(
+            "guide_clearance_mm",
+            "drawer",
+            0.0,
+            2.0,
+            0.05,
+            d.guide_clearance_mm,
+        )
+        .when("guides", &["rails"]),
+        ParamSpec::int("dividers_x", "dividers", 0, 10, d.dividers_x),
+        ParamSpec::int("dividers_y", "dividers", 0, 10, d.dividers_y),
+        ParamSpec::text("divider_widths_x", "dividers", &d.divider_widths_x),
+        ParamSpec::text("divider_widths_y", "dividers", &d.divider_widths_y),
+        ParamSpec::choice("divider_joint", "dividers", &["tabs", "loose"], "tabs"),
+        ParamSpec::length(
+            "divider_clearance_mm",
+            "dividers",
+            -0.5,
+            1.0,
+            0.05,
+            d.divider_clearance_mm,
+        )
+        .when("divider_joint", &["loose"]),
     ]
 }
 
