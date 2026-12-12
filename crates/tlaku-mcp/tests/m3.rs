@@ -171,6 +171,66 @@ async fn inspect_image_classifies_a_silhouette_with_a_stable_threshold() {
     assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
 }
 
+/// PNG de 400 x 300 px: una espiral de líneas negras de 2 px sobre blanco (hecha en código).
+fn spiral_png() -> Vec<u8> {
+    use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    let mut pixmap = Pixmap::new(400, 300).unwrap();
+    pixmap.fill(Color::WHITE);
+    let mut paint = Paint::default();
+    paint.set_color(Color::BLACK);
+    paint.anti_alias = false;
+    let mut pb = PathBuilder::new();
+    pb.move_to(200.0, 150.0);
+    for i in 1..=300 {
+        let t = f64::from(i) * 0.1;
+        pb.line_to(
+            (200.0 + 4.5 * t * t.cos()) as f32,
+            (150.0 + 4.5 * t * t.sin()) as f32,
+        );
+    }
+    let stroke = Stroke {
+        width: 2.0,
+        ..Stroke::default()
+    };
+    pixmap.stroke_path(
+        &pb.finish().unwrap(),
+        &paint,
+        &stroke,
+        Transform::identity(),
+        None,
+    );
+    pixmap.encode_png().unwrap()
+}
+
+#[tokio::test]
+async fn inspect_image_recommends_centerline_only_for_thin_even_strokes() {
+    let dir = TempDir::new("m3-inspect-centerline");
+    std::fs::write(dir.join("espiral.png"), spiral_png()).unwrap();
+    std::fs::write(dir.join("c.png"), circle_png(300, 110.0)).unwrap();
+    let mut c = Client::start(&[dir.path()]).await;
+    let out = c
+        .ok("tlaku_inspect_image", json!({"path": "espiral.png"}))
+        .await;
+    assert_eq!(out["suggested_trace"]["mode"], "centerline", "{out}");
+    assert!(
+        out["classification"]["next_step"]
+            .as_str()
+            .unwrap()
+            .contains("mode \"centerline\""),
+        "{out}"
+    );
+    // Un círculo relleno: sin recomendación (el campo ni aparece).
+    let out = c.ok("tlaku_inspect_image", json!({"path": "c.png"})).await;
+    assert!(out["suggested_trace"].get("mode").is_none(), "{out}");
+    assert!(
+        !out["classification"]["next_step"]
+            .as_str()
+            .unwrap()
+            .contains("centerline"),
+        "{out}"
+    );
+}
+
 #[tokio::test]
 async fn inspect_image_reads_an_image_object_and_respects_allowed_folders() {
     let dir = TempDir::new("m3-inspect-obj");

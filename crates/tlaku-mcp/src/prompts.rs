@@ -140,7 +140,9 @@ file: pixel size, suggested threshold and invert, and whether it is a silhouette
 2. If it is a photo or shaded art, put it in with tlaku_import_image at the real size to engrave it, and do not trace it. \
 Otherwise build the geometric parts (circles, rectangles, text) with tlaku_apply_ops primitives (add_shape, add_text), which \
 come out cleaner, and use tlaku_trace_image only for what is organic, with the threshold and invert that tlaku_inspect_image \
-suggested, at the real size (width_mm sizes the traced shape itself). Cut outlines go in a line-mode layer; engraved detail in a fill-mode layer.\n\
+suggested, at the real size (width_mm sizes the traced shape itself). If tlaku_inspect_image recommends mode centerline \
+(thin strokes of even width: a sketch, signature or hand lettering), trace with mode \"centerline\" so each stroke is one line, \
+not a double outline. Cut outlines go in a line-mode layer; engraved detail in a fill-mode layer.\n\
 3. tlaku_check_design (pass material_thickness_mm and kerf_mm if you know them) and fix every error, using the fix_op it suggests.\n\
 4. tlaku_compare_with_reference against the original image. The goal is an IoU of at least 0.9: look at the region of the \
 3x3 grid that differs most, fix it and compare again. If after two or three rounds it does not reach 0.9, say so and \

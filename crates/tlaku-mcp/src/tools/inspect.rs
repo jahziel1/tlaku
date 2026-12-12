@@ -168,6 +168,15 @@ pub struct SuggestedTrace {
     pub threshold: f64,
     /// Pass it as invert: true when the background is dark and the shape is the light part.
     pub invert: bool,
+    /// Only present, with the value `centerline`, when the image is line art with thin strokes of an
+    /// even width: pass it as mode to tlaku_trace_image to get ONE line per stroke instead of a
+    /// double outline. Absent for filled shapes and photos: use the default mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// Typical stroke width in pixels of the image (only with mode centerline): the starting point
+    /// for spur_px (the default 5 suits thin strokes; raise it to about this width for thick ones).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stroke_width_px: Option<f64>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -224,6 +233,17 @@ pub struct InspectOutput {
 
 fn next_step(a: &Analysis) -> String {
     let (thr, inv) = (a.threshold, a.invert);
+    if a.centerline {
+        // Arte de líneas de grosor parejo (boceto, firma, letra a mano): un trazo = una línea.
+        return format!(
+            "Thin strokes of an even width (about {w} px) and no filled areas: trace it with tlaku_trace_image mode \"centerline\" \
+(threshold {thr}, invert {inv}) so each stroke comes out as ONE open line. Do not use the default mode: it would outline both \
+sides of every stroke (a double line). spur_px defaults to 5; raise it to about {w} if small stubs appear. The lines go to a line \
+layer (engrave or cut them as lines). Ask for the real size in mm first; then tlaku_check_design and tlaku_render_view + \
+tlaku_compare_with_reference.",
+            w = a.stroke_width_px.round().max(1.0),
+        );
+    }
     match a.kind {
         Kind::Silhouette => format!(
             "Ask for the real size in mm if you do not have it. Rebuild circles, rectangles and text with tlaku_apply_ops primitives; \
@@ -254,7 +274,8 @@ impl TlakuServer {
         name = "tlaku_inspect_image",
         description = "Look at an image before using it (changes nothing): size in pixels, a brightness histogram (8 bins), \
 the suggested threshold (Otsu) and whether to invert it, approximate number of colors, transparency, and a guess of what it \
-is: silhouette (solid shape, trace it to cut), line_art (thin strokes, trace it to engrave), photo (engrave as a raster, do \
+is: silhouette (solid shape, trace it to cut), line_art (thin strokes, trace it to engrave; when the strokes are thin and of \
+even width the reply recommends tlaku_trace_image mode centerline in suggested_trace.mode), photo (engrave as a raster, do \
 not trace), mixed or blank, with the reason in numbers and the next step. Source: an image file in an allowed folder (path) \
 or an image object of a document (doc_id + object_id). A 256 px thumbnail comes only with thumbnail: true. Step 1 of turning \
 an image into a part: if the user gave no real size in mm, ask for it before tracing. Then rebuild geometric parts with \
@@ -379,6 +400,8 @@ impl TlakuServer {
             suggested_trace: SuggestedTrace {
                 threshold: a.threshold,
                 invert: a.invert,
+                mode: a.centerline.then(|| "centerline".to_string()),
+                stroke_width_px: a.centerline.then_some(a.stroke_width_px),
             },
             classification: Classification {
                 kind: a.kind.as_str().to_string(),
