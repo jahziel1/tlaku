@@ -121,3 +121,16 @@
     flex-wrap: wrap;
   }
 }
+
+/* ---- diálogo «Uniones en arista» --------------------------------------------------------- */
+
+.mc-modal.edgejoint-modal {
+  width: min(960px, 100%);
+}
+.mc-modal__body.edgejoint__body {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.1fr);
+  align-items: start;
+  gap: var(--s-6);
+  overflow: auto;
+}

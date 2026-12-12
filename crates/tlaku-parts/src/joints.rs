@@ -123,7 +123,7 @@ fn angle_spec(default: f64) -> ParamSpec {
 }
 
 /// Material mínimo (mm) que debe quedar entre dos ranuras y entre una ranura y el borde.
-const MIN_LAND_MM: f64 = 1.5;
+pub(crate) const MIN_LAND_MM: f64 = 1.5;
 
 fn range(field: &str, v: f64, lo: f64, hi: f64) -> Result<(), PartsError> {
     if v.is_nan() || !(lo..=hi).contains(&v) {

@@ -21,7 +21,7 @@ import { DeskSyncHost } from '@/features/tablet/DeskSyncHost';
 import { ExternalOpenHost } from '@/features/history/externalOpen';
 import { CostDialog } from '@/features/costs';
 import { VersionsHost } from '@/features/versions';
-import { PartsDialog } from '@/features/parts';
+import { EdgeJointsDialog, PartsDialog } from '@/features/parts';
 import { ScriptsDialog } from '@/features/scripts';
 import { HelpDialogHost, TelemetryNotice } from '@/features/help';
 import { AlarmBanner, MachineDialogHost } from '@/features/machine';
@@ -150,6 +150,7 @@ function ShellBody() {
       <ShortcutsDialog />
       <CostDialog />
       <PartsDialog />
+      <EdgeJointsDialog />
       <ScriptsDialog />
       <MachineDialogHost />
       <ArrangeDialogHost />

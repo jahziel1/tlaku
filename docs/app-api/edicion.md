@@ -43,6 +43,7 @@ interface TextObject {                // ObjectKind "text"
 | `review_design` | `{ doc: Document, bed: [number, number], options?: ReviewOptions }` | `Finding[]` (lo grave primero; solo lee, no cambia nada) |
 | `list_generators` | | `GeneratorInfo[]`: `{ id: 'box' \| 'hinge' \| 'fit_test' \| 'joints' \| 'rounded_box', params: ParamSpec[], defaults: { [clave]: unknown } }` (formulario de cada generador de piezas y sus valores de fábrica; ver abajo) |
 | `generate_part` | `{ generator: string, params: { [clave]: unknown }, max_width_mm?: number \| null, gap_mm?: number \| null }` (snake_case: lleva `rename_all`) | `GenerateResult`: `{ parts: PlacedPart[], warnings: string[], width: number, height: number, error: { field: string \| null, message: string } \| null }` |
+| `apply_edge_joint` | `{ objects: DesignObject[], a: EdgeRef, b?: EdgeRef \| null, role: 'male' \| 'female', params: EdgeJointParams }` (snake_case: lleva `rename_all`) | `{ objects: DesignObject[], error: { field: string \| null, message: string } \| null, warnings: string[] }`: `objects` son solo los que cambian (mismo id, `transform` identidad, trazos vectoriales); con `error` vienen vacíos |
 | `trace_image` | `{ path, settings: TraceSettings, size_mm: [number, number] }` | `{ paths: BezPath[], warnings: string[] }` |
 | `trace_image_bytes` | `{ data: string (base64), settings: TraceSettings, size_mm: [number, number] }` (snake_case: lleva `rename_all`) | `{ paths: BezPath[], warnings: string[] }`: igual que `trace_image` pero con los **bytes** de la imagen (PNG o JPEG, hasta 12 MiB, sin escribir nada al disco). Es el calco de la tablet (única vía permitida: la lista blanca de `design_remote/` no admite `trace_image`, que recibe una ruta) |
 | `vectors_to_bitmap` | `{ doc, selection: string[], dir: string \| null, stem, options: { dpi, filled, stroke_mm, invert } }` | `{ path, width_px, height_px, size_mm, origin_mm, in_temp_dir }` |
@@ -331,3 +332,14 @@ mismos parámetros, mismas piezas. Todo en mm, origen abajo a la izquierda y Y h
   grabado), todos con el mismo `group`, y guarda en `Document.generators` un `GeneratorRecord` para «Regenerar»
   (ver [documento.md](documento.md)).
 
+**Uniones en una arista (`apply_edge_joint`).** Pone dedos, cola de milano o pestañas en una arista recta de un
+contorno cerrado de un objeto vectorial y, con `b`, la contraparte (lo contrario de `role`) en otra arista de la
+misma longitud (±0,05 mm; otro objeto o el mismo). `EdgeRef = { object: string, subpath: number, edge: number }`:
+`subpath` es el contorno del objeto (sus curvas partidas por `MoveTo`, en el orden de los trazos, en coordenadas de
+documento) y `edge` el segmento dibujado dentro de él (cada recta, curva o el cierre con longitud; las curvas no
+admiten unión). `EdgeJointParams = { kind: 'fingers' \| 'dovetail' \| 'tab_slot', depth_mm, width_mm, count,
+angle_deg, offset_mm, fit_mm }` (ver `src/bindings/EdgeJointParams.ts`; la holgura va solo del lado hembra). Los
+errores (arista curva o corta, contorno abierto o hueco, dientes que no caben, ranuras fuera del objeto, cruces,
+longitudes distintas, objeto bloqueado o no vectorial) y los campos fuera de rango **no** hacen fallar el comando:
+vuelven en `error` (con `field` si es de un parámetro). La interfaz reemplaza los objetos por id en un solo paso de
+deshacer. No está en `REMOTE_COMMANDS` (la tablet no lo usa).

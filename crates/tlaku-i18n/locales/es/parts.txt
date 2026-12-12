@@ -154,3 +154,20 @@ parts.tray.guide.rail = Riel de la caja exterior {n}
 parts.tray.guide_tall = Las guías no caben en la altura del cajón: reduce su alto a {max} mm como máximo.
 parts.tray.guide_short = El cajón es demasiado poco profundo para llevar correderas.
 parts.tray.guide_note = Guías: pega una corredera en la cara exterior de cada lateral del cajón, centrada en altura ({runner_z} mm desde su base) y empezando en el frente. En la caja exterior pega dos rieles en la cara interior de cada lateral, arrancando del fondo ({rail_len} mm de largo): uno con su borde inferior a {low} mm de la base de la caja y otro con su borde inferior a {high} mm, de modo que el canal entre ellos mide {gap} mm y la corredera ({runner_len} mm de largo) corre dentro. El interior de la caja se ensanchó un grosor por lado para dar lugar a rieles y correderas.
+
+# edge_joints (uniones en la arista de un objeto)
+parts.edge.range = Debe estar entre {min} y {max}.
+parts.edge.open = El contorno está abierto: la unión necesita una arista de un contorno cerrado.
+parts.edge.missing = La arista {index} no existe: el contorno tiene {count}.
+parts.edge.curved = La arista {index} es curva: elige una arista recta.
+parts.edge.short = La arista {index} mide {len} mm y es muy corta: la unión necesita al menos {min} mm.
+parts.edge.same_edge = Elige dos aristas distintas: una arista no puede unirse consigo misma.
+parts.edge.length_mismatch = Las dos aristas deben medir lo mismo: una mide {a} mm y la otra {b} mm.
+parts.edge.degenerate = El contorno no encierra ningún área: no se puede saber de qué lado queda el material.
+parts.edge.fingers_small = Con ese ancho los dedos saldrían de menos de {min} mm en esta arista. Sube el ancho del dedo.
+parts.edge.fit_tight = La holgura negativa cierra la ranura (el dedo mide {width} mm). Sube la holgura.
+parts.edge.too_wide = Las colas no caben: cada una (con su ranura) debe medir como máximo {max} mm de ancho en la punta para dejar material entre ranuras. Baja el cuello, el ángulo o la profundidad, o el número de colas.
+parts.edge.tab_too_wide = La ranura de cada pestaña debe dejar material entre una y otra: la pestaña no puede medir más de {max} mm con ese número de pestañas.
+parts.edge.offset_min = La ranura debe quedar al menos a {min} mm de la arista para dejar material.
+parts.edge.overlap = La unión cruza otra parte del contorno: baja la profundidad o usa otra arista.
+parts.edge.slot_outside = Las ranuras quedan fuera del objeto o a menos de {min} mm de su borde: baja la distancia a la arista o el ancho de la pestaña.

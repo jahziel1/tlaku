@@ -7,6 +7,7 @@ pub mod components;
 pub mod cut_preview;
 pub mod design;
 pub mod devices;
+pub mod edge_joints;
 pub mod files;
 pub mod freehand;
 pub mod geometry;

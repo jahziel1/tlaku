@@ -114,6 +114,9 @@ import type { LbdevNotice } from '@/bindings/LbdevNotice';
 import type { LbdevNoticeKind } from '@/bindings/LbdevNoticeKind';
 import type { SavedPosition } from '@/bindings/SavedPosition';
 import type { LaserSource } from '@/bindings/LaserSource';
+import type { EdgeJointParams } from '@/bindings/EdgeJointParams';
+import type { EdgeRole } from '@/bindings/EdgeRole';
+import type { PartsError } from '@/bindings/PartsError';
 
 export type {
   LbdevImport,
@@ -1216,6 +1219,32 @@ export interface WarpArgs {
   envelope: WarpEnvelope;
   /** Error máximo (mm) de las curvas deformadas; por defecto 0,01. */
   tolerance?: number;
+}
+
+/** Una arista de un objeto: contorno (subtrayecto) dentro del objeto y arista dentro del contorno (ver `lib/edges.ts`). */
+export interface EdgeRef {
+  object: string;
+  subpath: number;
+  edge: number;
+}
+
+/** Argumentos de `apply_edge_joint`: uniones en la arista de un objeto (`edit/edge_joints.rs`). */
+export interface EdgeJointArgs {
+  /** Los objetos involucrados, en coordenadas de documento (con su `transform`). */
+  objects: DesignObject[];
+  a: EdgeRef;
+  /** Contraparte: otra arista de la misma longitud (de otro objeto o del mismo). */
+  b?: EdgeRef | null;
+  /** Papel de la arista `a`; la `b` lleva el contrario. */
+  role: EdgeRole;
+  params: EdgeJointParams;
+}
+
+/** Resultado de `apply_edge_joint`: los objetos que cambian (mismo id, transform identidad) o el error con su campo. */
+export interface EdgeJointResult {
+  objects: DesignObject[];
+  error: PartsError | null;
+  warnings: string[];
 }
 
 /** Argumentos de `generate_part` (generadores de piezas, `tlaku-parts`). */

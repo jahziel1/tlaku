@@ -65,6 +65,17 @@ fn calls() -> Vec<Call> {
             json!({ "generator": "box", "params": {}, "max_width_mm": 300.0, "gap_mm": 5.0 }),
             Ok,
         ),
+        c(
+            "apply_edge_joint",
+            json!({
+                "objects": [],
+                "a": { "object": "x", "subpath": 0, "edge": 0 },
+                "b": null,
+                "role": "male",
+                "params": { "kind": "fingers" }
+            }),
+            Ok,
+        ),
         c("load_preferences", json!({}), Ok),
         c("load_factory_materials", json!({}), Ok),
         c("load_material_library", json!({}), Ok),

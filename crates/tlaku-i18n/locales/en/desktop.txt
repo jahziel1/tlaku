@@ -742,3 +742,10 @@ desktop.script.mine_too_many = There are already {max} saved scripts. Delete one
 desktop.script.mine_not_found = There is no script "{name}" in My scripts.
 desktop.script.mine_read_back = {path}: what was saved could not be read back.
 desktop.script.mine_data_dir = The Tlaku data folder for My scripts was not found: {err}
+
+# edge_joints.rs (joints on an object's edge)
+desktop.edit.edge_joints.missing = The object {id} is no longer in the design.
+desktop.edit.edge_joints.not_editable = The object {id} is not an editable vector shape (text, image or code): convert it to a path first.
+desktop.edit.edge_joints.locked = The object {id} is locked: unlock it to add a joint.
+desktop.edit.edge_joints.no_contour = The object {id} has no contour {index}: it has {count}.
+desktop.edit.edge_joints.hole = Contour {index} of {id} is a hole: pick an edge of the outer contour.

@@ -154,3 +154,20 @@ parts.tray.guide.rail = Outer case rail {n}
 parts.tray.guide_tall = The guides do not fit the drawer height: reduce their height to {max} mm at most.
 parts.tray.guide_short = The drawer is too shallow to carry runners.
 parts.tray.guide_note = Guides: glue one runner on the outer face of each drawer side, centered in height ({runner_z} mm from its base) and starting at the front. In the outer case glue two rails on the inner face of each side, starting at the back ({rail_len} mm long): one with its lower edge {low} mm from the case base and the other with its lower edge {high} mm from it, so the channel between them is {gap} mm and the runner ({runner_len} mm long) slides inside. The case interior was widened by one thickness per side to make room for rails and runners.
+
+# edge_joints (joints on an object's edge)
+parts.edge.range = Must be between {min} and {max}.
+parts.edge.open = The contour is open: the joint needs an edge of a closed contour.
+parts.edge.missing = Edge {index} does not exist: the contour has {count}.
+parts.edge.curved = Edge {index} is curved: pick a straight edge.
+parts.edge.short = Edge {index} is {len} mm long, too short: the joint needs at least {min} mm.
+parts.edge.same_edge = Pick two different edges: an edge cannot mate with itself.
+parts.edge.length_mismatch = The two edges must be the same length: one is {a} mm and the other {b} mm.
+parts.edge.degenerate = The contour encloses no area: there is no way to tell which side the material is on.
+parts.edge.fingers_small = With that width the fingers on this edge would be under {min} mm. Raise the finger width.
+parts.edge.fit_tight = The negative clearance closes the slot (the finger is {width} mm wide). Raise the clearance.
+parts.edge.too_wide = The tails do not fit: each one (with its socket) can be at most {max} mm wide at the tip to leave material between sockets. Lower the neck, the angle or the depth, or the number of tails.
+parts.edge.tab_too_wide = The slot of each tab must leave material between slots: the tab cannot be wider than {max} mm with that number of tabs.
+parts.edge.offset_min = The slot must be at least {min} mm from the edge to leave material.
+parts.edge.overlap = The joint crosses another part of the contour: lower the depth or use another edge.
+parts.edge.slot_outside = The slots fall outside the object or less than {min} mm from its border: lower the distance to the edge or the tab width.

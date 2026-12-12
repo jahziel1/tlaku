@@ -95,8 +95,8 @@ export function rectMinusRects(w: number, h: number, holes: Rect[]): PathDto[] {
 
 // ---- dientes ----------------------------------------------------------------------------------
 
-interface Cells { start: number; len: number; n: number }
-const planCells = (start: number, len: number, target: number): Cells => {
+export interface Cells { start: number; len: number; n: number }
+export const planCells = (start: number, len: number, target: number): Cells => {
   const ideal = Math.max(len / target, 1);
   const f = Math.floor(ideal);
   const below = Math.max(f % 2 === 1 ? f : Math.max(f - 1, 0), 3);

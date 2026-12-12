@@ -111,6 +111,23 @@ Piezas **sueltas** para unir dos placas por una arista: sirven de prueba o para 
 
 Las dos usan la **holgura de encaje** de la misma forma que la caja: con el kerf en la capa, déjala en 0; si no, calíbrala con la **Prueba de encaje** (su modo «Ranura contra el canto del material» sirve justo para las pestañas).
 
+## Uniones en la arista de un objeto tuyo
+
+Las uniones de arriba salen como piezas de ejemplo. Para ponerlas en **objetos que ya dibujaste** (dos rectángulos, dos piezas de tu diseño) usa **Herramientas > Uniones en arista…** con el objeto, o los dos objetos, seleccionados. Se abre un diálogo con la arista elegida y la **vista previa** de los objetos, con las aristas resaltadas:
+
+- **Arista con la unión**: el objeto (si hay varios seleccionados) y el número de la arista, de una lista que dice su largo y de qué lado queda («Arista 2 · 40,0 mm · derecha»). Solo salen las **aristas rectas** de contornos cerrados exteriores, de **6 mm o más**; las curvas, los huecos interiores, los objetos bloqueados y los textos, imágenes y códigos no se pueden dentar (conviértelos a trayecto antes). Las aristas se numeran en el orden en que se dibuja el contorno; el cierre del contorno cuenta como la última.
+- **Esta arista lleva**: los **dientes** (macho: salen hacia afuera del objeto) o las **ranuras** (hembra: se meten hacia adentro). La contraparte lleva siempre lo contrario.
+- **Contraparte**: otra arista de la **misma longitud** (dentro de 0,05 mm), de otro objeto o del mismo (por ejemplo, la arista de arriba y la de abajo de una tira). Solo se listan las aristas que miden lo mismo. Si no hay ninguna, apaga la contraparte y aplica la unión a una sola arista. El diálogo **no mueve** ningún objeto: tú los colocas donde los vayas a cortar o a ensamblar.
+- **Tipo de unión**:
+  - **Dedos**: el mismo reparto de las cajas (número impar de celdas iguales, al menos 3; el ancho pedido solo elige cuántas). Los dedos son las celdas impares y los extremos quedan **a ras**: las esquinas del contorno no se mueven y las aristas vecinas no cambian.
+  - **Cola de milano** (mismo plano): colas trapezoidales con **cuello**, **profundidad**, **ángulo** y **número**, con la misma forma y holgura que la pieza de ejemplo.
+  - **Pestañas y ranuras** (perpendiculares): el macho lleva pestañas del ancho pedido y de un largo igual al **grosor** del material de la otra pieza; la hembra no cambia su arista, pero abre **ranuras pasantes** a la **distancia de la arista** que elijas.
+- **Holgura de encaje** (ranura − diente): va **solo del lado hembra**, la mitad por cada lado; con **0**, las dos aristas juntas rellenan el mismo espacio sin huecos ni solapes. Con el kerf en la capa, déjala en 0 (ver «Kerf y holgura»).
+
+**Aplicar** cambia los objetos **en su lugar** (mismo nombre, capa y grupo) y cierra el diálogo: todo es **un solo paso de deshacer**. Los objetos pasan a ser trazos normales (pierden su forma paramétrica, si la tenían, y su transformación se hornea en las coordenadas). Si el objeto venía de un generador, **Regenerar** vuelve a hacer el conjunto original y descarta este cambio.
+
+Errores que el diálogo marca en rojo sin tocar nada: arista curva o demasiado corta, contorno abierto, dientes que no caben (o más angostos de 1,5 mm), colas que no caben, ranuras fuera del objeto o a menos de 1,5 mm de su borde, una unión que cruza otra parte del contorno (profundidad mayor que el material) y aristas de distinta longitud.
+
 ## Caja redondeada
 
 **Base y tapa con esquinas redondeadas y un solo lateral** que da la vuelta y se **dobla en las esquinas** gracias a una bisagra flexible, unido con dientes a la base y a la tapa. Salen **tres piezas**: *Base*, *Tapa* (si la pides) y *Lateral con bisagra*.
@@ -129,6 +146,6 @@ Los parámetros se guardan **en el proyecto**. Al seleccionar el grupo aparece s
 
 ## Límites
 
-- Las cajas son de **paneles planos con dientes**; las esquinas redondeadas son la **Caja redondeada**, de un solo lateral con bisagra. Los divisores y el zócalo funcionan con medidas y holgura nominales; la prueba de encaje te da el valor para tu material. Las uniones sueltas no se aplican todavía a una arista de un objeto de tu diseño: salen como piezas de ejemplo con el largo que pidas. La **tapa deslizante** es una solución sencilla: cuida que la franja de arriba de los laterales (dos grosores) aguante con tu material.
+- Las cajas son de **paneles planos con dientes**; las esquinas redondeadas son la **Caja redondeada**, de un solo lateral con bisagra. Los divisores y el zócalo funcionan con medidas y holgura nominales; la prueba de encaje te da el valor para tu material. Las uniones sueltas salen como piezas de ejemplo; para ponerlas en un objeto tuyo usa **Uniones en arista…** (solo aristas rectas; la unión **no se ha cortado en material real** todavía). La **tapa deslizante** es una solución sencilla: cuida que la franja de arriba de los laterales (dos grosores) aguante con tu material.
 - La geometría y el encaje se comprueban con pruebas automáticas, pero el **ajuste real depende de tu máquina y de tu material**: corta siempre primero la pieza de prueba y una caja chica.
 - Todo se calcula en tu computadora; no se envía nada a internet.
