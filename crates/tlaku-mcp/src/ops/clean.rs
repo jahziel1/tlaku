@@ -150,7 +150,7 @@ pub struct RemoveSmallOp {
     pub what: Option<SmallKind>,
 }
 
-fn check_limit(name: &str, v: Option<f64>) -> ToolResult<Option<f64>> {
+pub(super) fn check_limit(name: &str, v: Option<f64>) -> ToolResult<Option<f64>> {
     match v {
         Some(x) if !x.is_finite() || x <= 0.0 || x > 1.0e6 => {
             fail!("{name} must be a number above 0 (got {x}).")
@@ -160,12 +160,38 @@ fn check_limit(name: &str, v: Option<f64>) -> ToolResult<Option<f64>> {
 }
 
 fn longest_side(p: &Polyline) -> f64 {
+    longest_side_of(std::slice::from_ref(p))
+}
+
+/// Lado más largo de la caja de varios contornos juntos.
+pub(super) fn longest_side_of(polys: &[Polyline]) -> f64 {
     let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for q in &p.points {
+    for q in polys.iter().flat_map(|p| &p.points) {
         min = [min[0].min(q.x), min[1].min(q.y)];
         max = [max[0].max(q.x), max[1].max(q.y)];
     }
     (max[0] - min[0]).max(max[1] - min[1])
+}
+
+/// Marca también todo lo que está dentro de un contorno ya marcado; devuelve cuántos agregó.
+fn drop_nested(drop: &mut [bool], parent: &[Option<usize>]) -> usize {
+    let direct = drop.to_vec();
+    let mut nested = 0usize;
+    for k in 0..drop.len() {
+        if drop[k] {
+            continue;
+        }
+        let mut up = parent[k];
+        while let Some(a) = up {
+            if direct[a] {
+                drop[k] = true;
+                nested += 1;
+                break;
+            }
+            up = parent[a];
+        }
+    }
+    nested
 }
 
 pub fn remove_small(b: &mut Batch, p: &RemoveSmallOp) -> ToolResult<Effects> {
@@ -218,22 +244,7 @@ pub fn remove_small(b: &mut Batch, p: &RemoveSmallOp) -> ToolResult<Effects> {
             }
         }
         // Lo que está dentro de un contorno quitado se va con él.
-        let direct = drop.clone();
-        let mut nested = 0usize;
-        for k in 0..n {
-            if drop[k] {
-                continue;
-            }
-            let mut up = parent[k];
-            while let Some(a) = up {
-                if direct[a] {
-                    drop[k] = true;
-                    nested += 1;
-                    break;
-                }
-                up = parent[a];
-            }
-        }
+        let nested = drop_nested(&mut drop, &parent);
         if holes + islands == 0 {
             fx.notes
                 .push(format!("'{id}': nothing below the limit; unchanged."));
@@ -261,6 +272,83 @@ pub fn remove_small(b: &mut Batch, p: &RemoveSmallOp) -> ToolResult<Effects> {
         fx.notes.push(format!(
             "'{id}': removed {holes} hole(s) and {islands} island(s){extra}."
         ));
+        fx.changed.push(id);
+    }
+    Ok(fx)
+}
+
+// ---------------------------------------------------------------------------------------------
+// fill_holes
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct FillHolesOp {
+    /// Object or group ids (vector objects). Each one keeps only its outer silhouette.
+    pub ids: IdList,
+    /// Fill only the holes whose area is below this many mm2 (the default fills every hole).
+    /// Whatever lies inside a filled hole (islands) goes with it.
+    pub max_area_mm2: Option<f64>,
+}
+
+/// Quita los huecos de los objetos y deja la silueta exterior; ver [`FillHolesOp`].
+pub fn fill_holes(b: &mut Batch, p: &FillHolesOp) -> ToolResult<Effects> {
+    let max_area = check_limit("max_area_mm2", p.max_area_mm2)?;
+    let idx = b.mutable_targets(&p.ids.to_vec())?;
+    let mut fx = Effects::default();
+    for i in idx {
+        let Some(subs) = world_subpaths(&b.doc.objects[i]) else {
+            fx.notes.push(format!(
+                "'{}' is not a vector object; skipped.",
+                b.doc.objects[i].id
+            ));
+            continue;
+        };
+        let id = b.doc.objects[i].id.clone();
+        let flats: Vec<Polyline> = subs.iter().map(flat_of).collect();
+        let (depth, parent) = nesting_tree(&flats);
+        let n = subs.len();
+        let usable: Vec<bool> = flats
+            .iter()
+            .map(|f| f.closed && f.points.len() >= 3 && signed_area(&f.points).abs() > 1e-9)
+            .collect();
+        let open = (0..n).filter(|&k| !flats[k].closed).count();
+        let mut drop = vec![false; n];
+        let mut holes = 0usize;
+        for k in 0..n {
+            if usable[k]
+                && depth[k] % 2 == 1
+                && max_area.is_none_or(|a| signed_area(&flats[k].points).abs() < a)
+            {
+                drop[k] = true;
+                holes += 1;
+            }
+        }
+        let nested = drop_nested(&mut drop, &parent);
+        if open > 0 {
+            fx.notes.push(format!(
+                "'{id}' has {open} open contour(s), which stay as they are and do not count as an outline. \
+                 If the outer outline is open, close it first (close, or offset) and run fill_holes again."
+            ));
+        }
+        if holes == 0 {
+            fx.notes
+                .push(format!("'{id}': no holes to fill; unchanged."));
+            continue;
+        }
+        let kept: Vec<BezPath> = subs
+            .into_iter()
+            .zip(&drop)
+            .filter(|(_, d)| !**d)
+            .map(|(s, _)| s)
+            .collect();
+        set_world_paths(&mut b.doc.objects[i], kept);
+        let extra = if nested > 0 {
+            format!(" (plus {nested} contour(s) inside them)")
+        } else {
+            String::new()
+        };
+        fx.notes
+            .push(format!("'{id}': filled {holes} hole(s){extra}."));
         fx.changed.push(id);
     }
     Ok(fx)

@@ -6326,6 +6326,7 @@ dependencies = [
  "tlaku-parts",
  "tlaku-pipeline",
  "tlaku-raster",
+ "tlaku-svg",
  "tlaku-text",
  "tlaku-trace",
  "tokio",

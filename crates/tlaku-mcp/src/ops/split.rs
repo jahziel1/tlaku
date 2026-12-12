@@ -5,7 +5,7 @@
 //! sale de `nesting_tree`): cada contorno exterior se lleva los huecos que lo rodean de forma
 //! inmediata, una isla dentro de un hueco es otra pieza y los trazos abiertos van uno por objeto.
 
-use super::clean::{flat_of, set_world_paths, world_subpaths};
+use super::clean::{check_limit, flat_of, longest_side_of, set_world_paths, world_subpaths};
 use super::{Batch, Effects, IdList};
 use crate::error::ToolResult;
 use schemars::JsonSchema;
@@ -20,6 +20,9 @@ pub struct SplitOp {
     /// Keep the holes of each region with it (default true). With false every contour becomes its
     /// own object, holes included.
     pub keep_holes: Option<bool>,
+    /// Drop the pieces whose longest side (box) is below this many mm instead of creating them
+    /// (specks and loose islands of a trace). Default: keep every piece.
+    pub min_size_mm: Option<f64>,
 }
 
 /// Cuántas cajas se nombran en la nota de una pieza (el resto va en la lista de la respuesta).
@@ -27,6 +30,7 @@ const MAX_NAMED: usize = 6;
 
 pub fn split(b: &mut Batch, p: &SplitOp) -> ToolResult<Effects> {
     let keep_holes = p.keep_holes.unwrap_or(true);
+    let min_size = check_limit("min_size_mm", p.min_size_mm)?;
     let mut idx = b.mutable_targets(&p.ids.to_vec())?;
     // De atrás hacia adelante: reemplazar un objeto no mueve los índices de los anteriores.
     idx.sort_unstable();
@@ -41,12 +45,42 @@ pub fn split(b: &mut Batch, p: &SplitOp) -> ToolResult<Effects> {
             continue;
         };
         let flats: Vec<_> = subs.iter().map(flat_of).collect();
-        let groups = break_groups(&flats, keep_holes);
-        if groups.len() < 2 {
+        let mut groups = break_groups(&flats, keep_holes);
+        let found = groups.len();
+        if let Some(m) = min_size {
+            groups.retain(|g| {
+                let members: Vec<_> = g.iter().map(|&k| flats[k].clone()).collect();
+                longest_side_of(&members) >= m
+            });
+        }
+        let dropped = found - groups.len();
+        if groups.is_empty() {
             fx.notes.push(format!(
-                "'{}' is a single piece already; unchanged.",
+                "'{}': all {found} piece(s) are below min_size_mm; unchanged (lower it, or delete the object).",
                 src.id
             ));
+            continue;
+        }
+        if groups.len() < 2 {
+            if dropped == 0 {
+                fx.notes.push(format!(
+                    "'{}' is a single piece already; unchanged.",
+                    src.id
+                ));
+            } else {
+                // Solo queda una pieza grande: el objeto sigue con su id y sin las migajas.
+                let keep = groups.remove(0);
+                set_world_paths(
+                    &mut b.doc.objects[i],
+                    keep.iter().map(|&k| subs[k].clone()).collect(),
+                );
+                fx.notes.push(format!(
+                    "'{}': dropped {dropped} piece(s) below {} mm; one piece is left and keeps the id.",
+                    src.id,
+                    min_size.unwrap_or(0.0)
+                ));
+                fx.changed.push(src.id.clone());
+            }
             continue;
         }
         // El grupo se llama como el objeto original, salvo que ya lo use otro.
@@ -86,10 +120,15 @@ pub fn split(b: &mut Batch, p: &SplitOp) -> ToolResult<Effects> {
             }
         }
         fx.notes.push(format!(
-            "'{}': split into {} pieces {first}..{last} in group '{group}' (use ids [\"{group}\"] for all). \
+            "'{}': split into {} pieces {first}..{last} in group '{group}' (use ids [\"{group}\"] for all){}. \
              Boxes mm: {}{}",
             src.id,
             pieces.len(),
+            if dropped > 0 {
+                format!(", dropped {dropped} piece(s) below min_size_mm")
+            } else {
+                String::new()
+            },
             named.trim_end_matches("; "),
             if pieces.len() > MAX_NAMED {
                 "; ... (boxes of the rest are in objects)".to_string()

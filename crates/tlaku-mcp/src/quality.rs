@@ -627,13 +627,29 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
         }
         let polys: Vec<Polyline> = closed.iter().map(|pc| pc.poly.clone()).collect();
         let depth = tlaku_geom::nesting_depth(&polys);
+        // Una isla es material suelto dentro de un hueco **del mismo objeto** (el centro de una
+        // «O»). Piezas que son objetos aparte (un rompecabezas dentro de su marco) no cuentan:
+        // son partes separadas a propósito. Por eso la anidación se mide dentro de cada objeto.
         let mut islands: BTreeMap<usize, (usize, Point)> = BTreeMap::new();
-        for (i, pc) in closed.iter().enumerate() {
-            if depth[i] >= 2 && depth[i].is_multiple_of(2) {
-                let b = box_of(&pc.poly.points).unwrap_or([0.0; 4]);
-                let c = Point::new((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-                let e = islands.entry(pc.obj).or_insert((0, c));
-                e.0 += 1;
+        if cutting && layer.output {
+            let mut by_obj: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+            for (i, pc) in closed.iter().enumerate() {
+                by_obj.entry(pc.obj).or_default().push(i);
+            }
+            for (obj, members) in by_obj {
+                if members.len() < 3 {
+                    continue;
+                }
+                let own: Vec<Polyline> = members.iter().map(|&i| closed[i].poly.clone()).collect();
+                let own_depth = tlaku_geom::nesting_depth(&own);
+                for (k, &i) in members.iter().enumerate() {
+                    if own_depth[k] >= 2 && own_depth[k].is_multiple_of(2) {
+                        let b = box_of(&closed[i].poly.points).unwrap_or([0.0; 4]);
+                        let c = Point::new((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+                        let e = islands.entry(obj).or_insert((0, c));
+                        e.0 += 1;
+                    }
+                }
             }
         }
         for (obj, (n, at)) in islands {

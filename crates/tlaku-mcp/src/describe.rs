@@ -55,6 +55,9 @@ pub struct ObjectInfo {
     /// Text content, for `text` objects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Area of material in mm2 (closed contours, holes subtracted). Only in tlaku_list_objects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area_mm2: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -180,6 +183,7 @@ pub fn object_info(doc: &Document, obj: &DesignObject) -> ObjectInfo {
             ObjectKind::Text(t) => Some(t.text.clone()),
             _ => None,
         },
+        area_mm2: None,
     }
 }
 

@@ -291,10 +291,9 @@ async fn check_design_finds_open_duplicate_island_and_outside_and_fixes_apply() 
             // Dos rectángulos idénticos.
             {"op": "add_shape", "id": "a", "shape": "rect", "w_mm": 30, "h_mm": 10, "at": [60, 10]},
             {"op": "add_shape", "id": "b", "shape": "rect", "w_mm": 30, "h_mm": 10, "at": [60, 10]},
-            // Un anillo con isla: tres círculos concéntricos.
-            {"op": "add_shape", "id": "o1", "shape": "circle", "d_mm": 40, "at": [40, 70]},
-            {"op": "add_shape", "id": "o2", "shape": "circle", "d_mm": 30, "at": [40, 70]},
-            {"op": "add_shape", "id": "o3", "shape": "circle", "d_mm": 10, "at": [40, 70]},
+            // Un anillo con isla: UN objeto con tres contornos concéntricos (las piezas que son
+            // objetos aparte no cuentan como isla).
+            {"op": "add_shape", "id": "o3", "shape": "path", "d": "M0 0H40V40H0Z M5 5H35V35H5Z M15 15H25V25H15Z", "at": [20, 50]},
             // Se sale de la cama de 120 x 100.
             {"op": "add_shape", "id": "fuera", "shape": "rect", "w_mm": 20, "h_mm": 10, "at": [110, 50]}
         ]),

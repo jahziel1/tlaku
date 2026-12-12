@@ -52,6 +52,7 @@ mod render;
 mod schema;
 mod server;
 mod state;
+mod svg_names;
 mod tones;
 mod tools;
 

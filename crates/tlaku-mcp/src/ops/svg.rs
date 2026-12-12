@@ -31,6 +31,10 @@ pub struct ImportSvg {
     /// Move the imported block so its bottom-left corner lands at `[x, y]` mm. Default: keep the
     /// SVG's own position (its bottom-left at the origin).
     pub at: Option<[f64; 2]>,
+    /// Keep one object per SVG element (path, rect, circle...) instead of one per color, so
+    /// every state/part of a map or drawing is its own object. The notes list `object id =
+    /// element name` (its inkscape:label, `<title>` or id). Default false.
+    pub one_object_per_element: Option<bool>,
 }
 
 /// Carpeta temporal del proceso para los SVG recibidos como texto.
@@ -41,7 +45,8 @@ fn temp_dir() -> std::path::PathBuf {
 pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     let base = p.id.as_deref().unwrap_or("svg");
     check_id(base)?;
-    let result = match (&p.svg, &p.path) {
+    let per_element = p.one_object_per_element.unwrap_or(false);
+    let (result, names) = match (&p.svg, &p.path) {
         (Some(text), None) => {
             if text.len() > MAX_SVG_BYTES {
                 fail!(
@@ -57,13 +62,13 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
             let file = dir.join(format!("in-{n}.svg"));
             std::fs::write(&file, text)
                 .map_err(|e| ToolError::new(format!("Cannot write the temporary SVG: {e}")))?;
-            let res = crate::project::import_untrusted(&file);
+            let res = crate::project::import_untrusted_named(&file, per_element);
             let _ = std::fs::remove_file(&file);
             res
         }
         (None, Some(path)) => {
             let file = b.allowed.resolve_read(path, &["svg"])?;
-            crate::project::import_untrusted(&file)
+            crate::project::import_untrusted_named(&file, per_element)
         }
         _ => fail!("Give exactly one of svg (the markup) or path (a file in an allowed folder)."),
     }
@@ -74,6 +79,8 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     })?;
 
     let mut objects = result.objects;
+    let mut names = names;
+    names.resize(objects.len(), None);
     if objects.is_empty() {
         fail!("The SVG has no paths to import.");
     }
@@ -114,6 +121,7 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
 
     let many = objects.len() > 1;
     let mut created = Vec::new();
+    let mut named_ids: Vec<(String, String)> = Vec::new();
     // Con varios objetos, el grupo se llama como el id base y los objetos base_1, base_2...
     for (i, mut o) in objects.into_iter().enumerate() {
         let id = if many {
@@ -125,12 +133,19 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
         if many {
             o.group = Some(base.to_string());
         }
+        if let Some(n) = names[i].take() {
+            named_ids.push((id.clone(), n));
+        }
         created.push(id);
         b.push(o);
     }
+    let mut notes = result.warnings;
+    if per_element {
+        notes.extend(crate::svg_names::names_note(&named_ids));
+    }
     Ok(Effects {
         created,
-        notes: result.warnings,
+        notes,
         ..Effects::default()
     })
 }

@@ -43,6 +43,12 @@ pub struct ImportedPath {
 pub struct ImportedCurve {
     pub color: Rgb,
     pub path: BezPath,
+    /// Número del elemento SVG (`<path>`, `<rect>`...) del que sale, en orden de aparición: los
+    /// subtrayectos del mismo elemento comparten número.
+    pub element: usize,
+    /// Nombre del elemento: su `inkscape:label` o su `<title>` si los tiene y, si no, su `id`; si
+    /// el elemento no tiene nada de eso, el del grupo más cercano que sí. `None` si no hay.
+    pub name: Option<String>,
 }
 
 /// Imagen raster incrustada en el SVG (`<image>` con datos `data:`), con su caja en mm.
@@ -108,8 +114,11 @@ fn import_svg_with(
     let mut out = Out {
         polylines: &mut paths,
         curves: &mut curves,
+        labels: scan_labels(data),
+        element: 0,
+        name: None,
     };
-    collect(tree.root(), tolerance_mm, None, &mut out, &mut stats);
+    collect(tree.root(), tolerance_mm, None, None, &mut out, &mut stats);
     let width_mm = tree.size().width() as f64 * PX_TO_MM;
     let height_mm = tree.size().height() as f64 * PX_TO_MM;
     let warnings = build_warnings(data, width_mm, height_mm, paths.is_empty(), &stats);
@@ -316,7 +325,7 @@ impl SvgDocument {
     pub fn into_curves(self, flip_y: bool) -> Vec<(Rgb, Vec<BezPath>)> {
         let height = self.height_mm;
         let mut out: Vec<(Rgb, Vec<BezPath>)> = Vec::new();
-        for ImportedCurve { color, path } in self.curves {
+        for ImportedCurve { color, path, .. } in self.curves {
             let path = if flip_y {
                 path.map_points(|p| Point::new(p.x, height - p.y))
             } else {
@@ -362,6 +371,62 @@ impl SvgDocument {
 struct Out<'a> {
     polylines: &'a mut Vec<ImportedPath>,
     curves: &'a mut Vec<ImportedCurve>,
+    /// `id` -> etiqueta (`inkscape:label` o `<title>`) de los elementos del XML original.
+    labels: std::collections::HashMap<String, String>,
+    /// Número y nombre del elemento que se está recorriendo (se copian a cada curva).
+    element: usize,
+    name: Option<String>,
+}
+
+impl Out<'_> {
+    /// Nombre de un nodo de usvg: su etiqueta, su `id` o `None` si no trae ninguno.
+    fn name_of(&self, id: &str) -> Option<String> {
+        if id.is_empty() {
+            return None;
+        }
+        Some(
+            self.labels
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| id.to_string()),
+        )
+    }
+}
+
+/// Etiquetas de los elementos con `id` del XML original (usvg no conserva `inkscape:label` ni
+/// `<title>`): manda el `inkscape:label`; si no hay, el texto de su primer `<title>` hijo.
+fn scan_labels(data: &[u8]) -> std::collections::HashMap<String, String> {
+    const INKSCAPE: &str = "http://www.inkscape.org/namespaces/inkscape";
+    let mut map = std::collections::HashMap::new();
+    let Some(text) = decode_xml(data) else {
+        return map;
+    };
+    let opts = usvg::roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let Ok(doc) = usvg::roxmltree::Document::parse_with_options(&text, opts) else {
+        return map;
+    };
+    for node in doc.root_element().descendants().filter(|n| n.is_element()) {
+        let Some(id) = node.attribute("id").filter(|i| !i.is_empty()) else {
+            continue;
+        };
+        let label = node
+            .attribute((INKSCAPE, "label"))
+            .map(str::to_owned)
+            .or_else(|| {
+                node.children()
+                    .find(|c| c.is_element() && c.tag_name().name() == "title")
+                    .and_then(|t| t.text().map(str::to_owned))
+            })
+            .map(|l| l.trim().to_owned())
+            .filter(|l| !l.is_empty());
+        if let Some(l) = label {
+            map.entry(id.to_string()).or_insert(l);
+        }
+    }
+    map
 }
 
 /// La imagen raster de un nodo `<image>` con su caja en mm; `None` si es un SVG anidado.
@@ -390,16 +455,36 @@ fn embedded_image(img: &usvg::Image) -> Option<EmbeddedImage> {
     })
 }
 
-fn collect(group: &Group, tolerance: f64, clip: Option<&Region>, out: &mut Out, stats: &mut Stats) {
+fn collect(
+    group: &Group,
+    tolerance: f64,
+    clip: Option<&Region>,
+    group_name: Option<&str>,
+    out: &mut Out,
+    stats: &mut Stats,
+) {
     for node in group.children() {
         match node {
             Node::Group(g) => {
                 let local = group_region(g, tolerance, clip, stats);
-                collect(g, tolerance, local.as_ref().or(clip), out, stats);
+                let name = out
+                    .name_of(g.id())
+                    .or_else(|| group_name.map(str::to_owned));
+                collect(
+                    g,
+                    tolerance,
+                    local.as_ref().or(clip),
+                    name.as_deref(),
+                    out,
+                    stats,
+                );
             }
             Node::Text(t) => {
                 let before = out.polylines.len();
-                collect(t.flattened(), tolerance, clip, out, stats);
+                let name = out
+                    .name_of(t.id())
+                    .or_else(|| group_name.map(str::to_owned));
+                collect(t.flattened(), tolerance, clip, name.as_deref(), out, stats);
                 if out.polylines.len() > before {
                     stats.text_with_paths += 1;
                 } else {
@@ -421,13 +506,22 @@ fn collect(group: &Group, tolerance: f64, clip: Option<&Region>, out: &mut Out, 
                 if !has_solid_paint(p) {
                     stats.non_color_paints += 1;
                 }
+                out.element += 1;
+                out.name = out
+                    .name_of(p.id())
+                    .or_else(|| group_name.map(str::to_owned));
                 match clip {
                     None => {
                         for polyline in flatten(&data, tolerance) {
                             out.polylines.push(ImportedPath { color, polyline });
                         }
                         for path in curves(&data) {
-                            out.curves.push(ImportedCurve { color, path });
+                            out.curves.push(ImportedCurve {
+                                color,
+                                path,
+                                element: out.element,
+                                name: out.name.clone(),
+                            });
                         }
                     }
                     Some(region) => clip_path(p, &data, color, tolerance, region, out),
@@ -612,7 +706,12 @@ fn mask_children(
 
 fn push_clipped(out: &mut Out, color: Rgb, polyline: Polyline, curve: BezPath) {
     out.polylines.push(ImportedPath { color, polyline });
-    out.curves.push(ImportedCurve { color, path: curve });
+    out.curves.push(ImportedCurve {
+        color,
+        path: curve,
+        element: out.element,
+        name: out.name.clone(),
+    });
 }
 
 /// Recorta una trayectoria contra la región activa y agrega lo que queda a la salida. Ver la

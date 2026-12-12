@@ -46,6 +46,10 @@ pub struct ImportDesignInput {
     /// Base for the ids of the created objects: `<prefix>_1`, `<prefix>_2`... (several objects are
     /// also grouped as `<prefix>`). Default: `import`.
     pub id_prefix: Option<String>,
+    /// SVG only: keep one object per SVG element (path, rect...) instead of one per color, so each
+    /// state or part is its own object. `names` in the reply maps object id to the element's
+    /// name (inkscape:label, `<title>` or id). Default false.
+    pub one_object_per_element: Option<bool>,
     /// Revision you based the call on; if the document moved on, the call fails with a conflict.
     pub base_revision: Option<u64>,
     /// Short description for tlaku_undo and the change history.
@@ -69,6 +73,9 @@ pub struct ImportDesignOutput {
     pub bbox_mm: BBox,
     /// Size of that box `[w, h]` in mm.
     pub size_mm: [f64; 2],
+    /// SVG with one_object_per_element: object id -> name of the SVG element (label, title or id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub names: Option<std::collections::BTreeMap<String, String>>,
     /// Size the file had before scaling `[w, h]` in mm.
     pub file_size_mm: [f64; 2],
     /// Factor applied to the size of the file (1 = real size).
@@ -139,9 +146,11 @@ impl TlakuServer {
         let file = self.shared.allowed.resolve_read(&input.path, DESIGN_EXTS)?;
         self.edit_doc(&input.doc_id, |d| {
             d.check_base(input.base_revision)?;
-            let imported = crate::project::import_untrusted(&file)?;
+            let per_element = input.one_object_per_element.unwrap_or(false);
+            let (imported, mut names) = crate::project::import_untrusted_named(&file, per_element)?;
             let mut warnings = imported.warnings;
             let mut objects = imported.objects;
+            names.resize(objects.len(), None);
             if objects.is_empty() {
                 fail!("The file has nothing to import.");
             }
@@ -218,7 +227,8 @@ impl TlakuServer {
             let mut raster_in_vector_layer = false;
             let mut vector_in_image_layer = false;
             let mut layer_colors = Vec::new();
-            for o in &mut objects {
+            let mut named_ids = std::collections::BTreeMap::new();
+            for (oi, o) in objects.iter_mut().enumerate() {
                 if let Some(g) = o.group.take() {
                     let i = file_groups.iter().position(|x| *x == g).unwrap_or_else(|| {
                         file_groups.push(g);
@@ -261,6 +271,9 @@ impl TlakuServer {
                 }
                 let id = batch.fresh_id(&base);
                 o.id = id.clone();
+                if per_element && let Some(n) = names[oi].take() {
+                    named_ids.insert(id.clone(), n);
+                }
                 created.push(id);
             }
             if raster_in_vector_layer {
@@ -306,6 +319,7 @@ impl TlakuServer {
                 layers,
                 bbox_mm: bbox,
                 size_mm: [r3(bbox[2] - bbox[0]), r3(bbox[3] - bbox[1])],
+                names: (!named_ids.is_empty()).then_some(named_ids),
                 file_size_mm: [r3(src_w), r3(src_h)],
                 scale: r3(k),
                 warnings,
@@ -333,6 +347,13 @@ impl TlakuServer {
                     .as_ref()
                     .map_or(String::new(), |g| format!(" (group '{g}')")),
             );
+            if let Some(n) = &out.names {
+                let pairs: Vec<(String, String)> =
+                    n.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                if let Some(note) = crate::svg_names::names_note(&pairs) {
+                    text.push_str(&format!("\n{note}"));
+                }
+            }
             for w in &out.warnings {
                 text.push_str(&format!("\nWarning: {w}"));
             }

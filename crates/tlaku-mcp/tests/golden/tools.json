@@ -361,6 +361,10 @@
                     ],
                     "description": "Put everything in this layer (name, `#rrggbb` or index). Default: one layer per SVG color."
                   },
+                  "one_object_per_element": {
+                    "description": "Keep one object per SVG element (path, rect, circle...) instead of one per color, so\nevery state/part of a map or drawing is its own object. The notes list `object id =\nelement name` (its inkscape:label, `<title>` or id). Default false.",
+                    "type": "boolean"
+                  },
                   "op": {
                     "const": "import_svg",
                     "type": "string"
@@ -928,6 +932,10 @@
                     "description": "Keep the holes of each region with it (default true). With false every contour becomes its\nown object, holes included.",
                     "type": "boolean"
                   },
+                  "min_size_mm": {
+                    "description": "Drop the pieces whose longest side (box) is below this many mm instead of creating them\n(specks and loose islands of a trace). Default: keep every piece.",
+                    "type": "number"
+                  },
                   "op": {
                     "const": "split",
                     "type": "string"
@@ -936,6 +944,93 @@
                 "required": [
                   "op",
                   "ids"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Remove the holes of vector objects and keep only their outer silhouette (all holes, or only\nthose under max_area_mm2). An open outer outline must be closed first.",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids (vector objects). Each one keeps only its outer silhouette."
+                  },
+                  "max_area_mm2": {
+                    "description": "Fill only the holes whose area is below this many mm2 (the default fills every hole).\nWhatever lies inside a filled hole (islands) goes with it.",
+                    "type": "number"
+                  },
+                  "op": {
+                    "const": "fill_holes",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Repeat objects around a center (circular array): count pieces in total over angle_deg,\neach one a real copy, all in one group.",
+                "properties": {
+                  "angle_deg": {
+                    "description": "Total angle in degrees (counter-clockwise). Default 360 (a full circle, evenly spaced). With\nless than 360 the first and last pieces sit at both ends of the arc.",
+                    "type": "number"
+                  },
+                  "center_mm": {
+                    "description": "Center `[x, y]` in mm to rotate around. Default: the center of the box of everything in the\ndocument; if that is the center of these objects themselves, give center_mm (the copies\nwould land on top of each other).",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "count": {
+                    "description": "Total number of pieces around the circle, the original included (2 to 500): count 8 adds\n7 copies.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "description": "Group id for the copies (the original is not in it). Default `<first id>_polar`.",
+                    "type": "string"
+                  },
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids to repeat; they are treated as one block (like transform)."
+                  },
+                  "op": {
+                    "const": "polar_array",
+                    "type": "string"
+                  },
+                  "rotate_copies": {
+                    "description": "Turn every copy with the arrangement (default true, like petals). With false each copy\nkeeps its orientation and only moves along the circle.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids",
+                  "count"
                 ],
                 "type": "object"
               }
@@ -1707,6 +1802,18 @@
               "type": "string"
             }
           ]
+        },
+        "mask_polygon_px": {
+          "description": "Count only what lies inside this polygon of the reference: points `[[x, y], ...]` (3 or\nmore) in pixels of the original file from the top-left corner (same coordinates as\nreference_crop_px). Both the design and the reference are cut by it, and the alignment by\n`bbox` uses only the reference shape inside it. Use it to judge one part of a drawing.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
         },
         "max_px": {
           "description": "Longest side of the comparison grid in pixels (64 up to the server's maximum; default 640).",
@@ -2650,6 +2757,10 @@
         },
         "object": {
           "properties": {
+            "area_mm2": {
+              "description": "Area of material in mm2 (closed contours, holes subtracted). Only in tlaku_list_objects.",
+              "type": "number"
+            },
             "bbox_mm": {
               "description": "Bounding box `[x_min, y_min, x_max, y_max]` in mm; absent if the object draws nothing.",
               "items": {
@@ -2788,6 +2899,10 @@
           ],
           "description": "Put everything in this layer (name, `#rrggbb` or index; created if missing). Default: one\nlayer per color of the file, as when importing in the app."
         },
+        "one_object_per_element": {
+          "description": "SVG only: keep one object per SVG element (path, rect...) instead of one per color, so each\nstate or part is its own object. `names` in the reply maps object id to the element's\nname (inkscape:label, `<title>` or id). Default false.",
+          "type": "boolean"
+        },
         "path": {
           "description": "Vector file inside an allowed folder (`.svg`, `.dxf`, `.pdf`, `.ai`, `.lbrn`, `.lbrn2`).",
           "type": "string"
@@ -2844,6 +2959,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "names": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "SVG with one_object_per_element: object id -> name of the SVG element (label, title or id).",
+          "type": "object"
         },
         "revision": {
           "description": "Revision after the call.",
@@ -3320,7 +3442,7 @@
       "readOnlyHint": true,
       "title": "List objects"
     },
-    "description": "List the objects of a document, paginated (offset, limit up to 200), with id, kind, layer, bounding box in mm, whether the contours are closed, and node counts. Filter by layer, kind (vector, text, image) or a region in mm.",
+    "description": "List the objects of a document, paginated (offset, limit up to 200), with id, kind, layer, bounding box in mm, whether the contours are closed, and node counts. Filter by layer, kind (vector, text, image) or a region in mm. sort (area, size, id) with limit gives e.g. the 10 biggest pieces; each object shows its area in mm2.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3368,6 +3490,26 @@
           "maxItems": 4,
           "minItems": 4,
           "type": "array"
+        },
+        "sort": {
+          "description": "Order of the list: `area` or `size` (largest first), `id` (natural order). Default: document\norder. With limit it gives \"the 10 biggest pieces\".",
+          "oneOf": [
+            {
+              "const": "area",
+              "description": "Largest area of material first.",
+              "type": "string"
+            },
+            {
+              "const": "size",
+              "description": "Largest box (longest side) first.",
+              "type": "string"
+            },
+            {
+              "const": "id",
+              "description": "By id, in natural order (`p_2` before `p_10`).",
+              "type": "string"
+            }
+          ]
         }
       },
       "required": [
@@ -3389,6 +3531,10 @@
         "objects": {
           "items": {
             "properties": {
+              "area_mm2": {
+                "description": "Area of material in mm2 (closed contours, holes subtracted). Only in tlaku_list_objects.",
+                "type": "number"
+              },
               "bbox_mm": {
                 "description": "Bounding box `[x_min, y_min, x_max, y_max]` in mm; absent if the object draws nothing.",
                 "items": {
@@ -4893,7 +5039,7 @@
       "readOnlyHint": false,
       "title": "Trace an image into vector shapes"
     },
-    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -5053,6 +5199,25 @@
               "type": "string"
             }
           ]
+        },
+        "stencil": {
+          "additionalProperties": false,
+          "description": "With levels: instead of the regions to cut, give each band as a stencil: the sheet (common\nbox + margin) minus the band, with bridges and thin strips cleaned. One object per band,\nready to cut its layer. Omit for plain regions.",
+          "properties": {
+            "bridge_width_mm": {
+              "description": "Width in mm of the bridges that tie each loose island (the centre of an \"O\") to the sheet\n(0 = no bridges, at most 100). Default 1.2.",
+              "type": "number"
+            },
+            "margin_mm": {
+              "description": "Sheet around the common box of all the bands, in mm (above 0, at most 1000). Default 5.",
+              "type": "number"
+            },
+            "min_strip_mm": {
+              "description": "Strips of material and cut-outs thinner/smaller than this many mm are cleaned away\n(0 = keep them, at most 50). Default 0.8. Rounds sharp corners by half of it.",
+              "type": "number"
+            }
+          },
+          "type": "object"
         },
         "threshold": {
           "description": "Brightness threshold 0 to 1: darker pixels are ink. Default 0.5. Not with levels.",

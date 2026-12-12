@@ -10,6 +10,7 @@ use crate::describe::{BBox, bbox_of, count_nodes, layer_name, r3};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
 use crate::layers::{LayerRef, default_layer, resolve_layer};
+use crate::ops::stencil::{StencilParams, make_stencil};
 use crate::ops::{Batch, FLATTEN_MM, check_id, new_object, positive};
 use crate::project::write_atomic;
 use crate::render::trace_overlay;
@@ -58,6 +59,20 @@ pub enum StackArg {
     Cumulative,
 }
 
+/// Stencil mode of a trace with levels.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StencilArg {
+    /// Sheet around the common box of all the bands, in mm (above 0, at most 1000). Default 5.
+    pub margin_mm: Option<f64>,
+    /// Width in mm of the bridges that tie each loose island (the centre of an "O") to the sheet
+    /// (0 = no bridges, at most 100). Default 1.2.
+    pub bridge_width_mm: Option<f64>,
+    /// Strips of material and cut-outs thinner/smaller than this many mm are cleaned away
+    /// (0 = keep them, at most 50). Default 0.8. Rounds sharp corners by half of it.
+    pub min_strip_mm: Option<f64>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TraceInput {
@@ -100,6 +115,10 @@ pub struct TraceInput {
     pub stack: Option<StackArg>,
     /// With levels: leave out the lightest band, usually the background. Default true.
     pub skip_lightest: Option<bool>,
+    /// With levels: instead of the regions to cut, give each band as a stencil: the sheet (common
+    /// box + margin) minus the band, with bridges and thin strips cleaned. One object per band,
+    /// ready to cut its layer. Omit for plain regions.
+    pub stencil: Option<StencilArg>,
     /// Blur radius in pixels applied first to smooth noisy edges (0 to 50). Default 0.
     pub blur_px: Option<f64>,
     /// Drop specks smaller than this side in pixels. Default 4.
@@ -299,6 +318,33 @@ fn target_size(
 struct ToneSpec {
     bands: Vec<Band>,
     layers: Option<Vec<LayerRef>>,
+    stencil: Option<StencilParams>,
+}
+
+/// Valida `stencil` y completa sus valores por omisión.
+fn stencil_params(s: &StencilArg) -> ToolResult<StencilParams> {
+    let margin_mm = s.margin_mm.unwrap_or(5.0);
+    let bridge_width_mm = s.bridge_width_mm.unwrap_or(1.2);
+    let min_strip_mm = s.min_strip_mm.unwrap_or(0.8);
+    let ok = |v: f64, lo: f64, hi: f64| v.is_finite() && v >= lo && v <= hi;
+    if !ok(margin_mm, 0.01, 1000.0) {
+        fail!("stencil.margin_mm must be above 0 and at most 1000 mm (got {margin_mm}).");
+    }
+    if !ok(bridge_width_mm, 0.0, 100.0) {
+        fail!(
+            "stencil.bridge_width_mm must be between 0 (no bridges) and 100 mm (got {bridge_width_mm})."
+        );
+    }
+    if !ok(min_strip_mm, 0.0, 50.0) {
+        fail!(
+            "stencil.min_strip_mm must be between 0 (no cleaning) and 50 mm (got {min_strip_mm})."
+        );
+    }
+    Ok(StencilParams {
+        margin_mm,
+        bridge_width_mm,
+        min_strip_mm,
+    })
 }
 
 /// Revisa las combinaciones de ajustes del calco antes de abrir nada. Devuelve el plan de bandas
@@ -323,6 +369,7 @@ fn check_trace_options(input: &TraceInput) -> ToolResult<Option<ToneSpec>> {
             ("layers", input.layers.is_some()),
             ("stack", input.stack.is_some()),
             ("skip_lightest", input.skip_lightest.is_some()),
+            ("stencil", input.stencil.is_some()),
         ] {
             if given {
                 fail!(
@@ -363,9 +410,11 @@ fn check_trace_options(input: &TraceInput) -> ToolResult<Option<ToneSpec>> {
             }
         );
     }
+    let stencil = input.stencil.as_ref().map(stencil_params).transpose()?;
     Ok(Some(ToneSpec {
         bands,
         layers: input.layers.clone(),
+        stencil,
     }))
 }
 
@@ -486,7 +535,7 @@ of the image do not count) and where to place its bottom-left corner (at). Image
 reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and \
 region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones \
 use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, \
-stack bands|cumulative, skip_lightest), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, \
+stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, \
 rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours \
 and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with \
 tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
@@ -832,6 +881,7 @@ impl TlakuServer {
             let mut all_ids: Vec<String> = Vec::new();
             let mut layer_names: Vec<String> = Vec::new();
             let mut single_group = None;
+            let mut stencil_notes: Vec<String> = Vec::new();
             for (gi, paths) in groups.iter().enumerate() {
                 let color = match (&single_color, &tones) {
                     (Some(c), _) => *c,
@@ -846,9 +896,31 @@ impl TlakuServer {
                 };
                 let layer = layer_name(&batch.doc, color);
                 let gbase = if tones.is_some() { format!("{base}_t{}", gi + 1) } else { base.clone() };
-                let many = paths.len() > 1;
+                let stencil = tones.as_ref().and_then(|t| t.stencil);
+                let many = paths.len() > 1 && stencil.is_none();
                 let mut ids = Vec::new();
-                for (i, path) in paths.iter().enumerate() {
+                if let Some(sp) = stencil.filter(|_| !paths.is_empty()) {
+                    // Una plantilla por banda: la hoja menos la banda, en un solo objeto.
+                    let id = batch.claim_id(Some(&gbase), &gbase)?;
+                    let mut o = new_object(
+                        id.clone(),
+                        color,
+                        ObjectKind::Vector(VectorObject::new(paths.clone())),
+                    );
+                    o.transform = place;
+                    batch.push(o);
+                    let sheet = [
+                        at[0] - sp.margin_mm,
+                        at[1] - sp.margin_mm,
+                        at[0] + shape_w * k + sp.margin_mm,
+                        at[1] + shape_h * k + sp.margin_mm,
+                    ];
+                    for n in make_stencil(&mut batch, &id, sheet, &sp)? {
+                        stencil_notes.push(format!("Band {}: {n}", gi + 1));
+                    }
+                    ids.push(id);
+                }
+                for (i, path) in paths.iter().enumerate().filter(|_| stencil.is_none()) {
                     let id = if many {
                         batch.claim_id(Some(&format!("{gbase}_{}", i + 1)), &gbase)?
                     } else {
@@ -913,6 +985,7 @@ impl TlakuServer {
             // Vista previa: el calco en rojo sobre el original (si falla, el calco se aplica igual).
             let mut warnings: Vec<String> = reduction_warning.into_iter().collect();
             warnings.extend(trace_warnings);
+            warnings.extend(stencil_notes);
             if let Some(t) = &tones {
                 for (i, g) in groups.iter().enumerate() {
                     if g.is_empty() {

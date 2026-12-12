@@ -18,6 +18,8 @@
 //! | `remove_small` | quita huecos e islas más chicos que un límite                | `clean.rs`    |
 //! | `bridges`   | puentes de plantilla: une las islas sueltas con tiras           | `bridges.rs`  |
 //! | `split`     | separa un objeto en una pieza por región cerrada (con sus huecos)| `split.rs`    |
+//! | `fill_holes`| quita los huecos y deja la silueta exterior                      | `clean.rs`    |
+//! | `polar_array`| copias reales alrededor de un centro (matriz circular)         | `polar.rs`    |
 //!
 //! **Agregar una operación:** una variante en [`Op`] con su struct de parámetros (documentado con
 //! `///`, es lo que lee el agente), su función `fn(&mut Batch, &Struct) -> ToolResult<Effects>` en
@@ -28,8 +30,10 @@ mod bridges;
 mod clean;
 mod geom;
 mod modify;
+mod polar;
 mod shapes;
 mod split;
+pub mod stencil;
 mod svg;
 mod text;
 
@@ -88,6 +92,12 @@ pub enum Op {
     /// Split an object that holds many regions (an imported map, a trace) into one object per
     /// closed region, keeping each one's holes. Ids `<id>_1`..`<id>_N`, group `<id>`.
     Split(split::SplitOp),
+    /// Remove the holes of vector objects and keep only their outer silhouette (all holes, or only
+    /// those under max_area_mm2). An open outer outline must be closed first.
+    FillHoles(clean::FillHolesOp),
+    /// Repeat objects around a center (circular array): count pieces in total over angle_deg,
+    /// each one a real copy, all in one group.
+    PolarArray(polar::PolarArrayOp),
 }
 
 impl Op {
@@ -107,6 +117,8 @@ impl Op {
             Op::RemoveSmall(_) => "remove_small",
             Op::Bridges(_) => "bridges",
             Op::Split(_) => "split",
+            Op::FillHoles(_) => "fill_holes",
+            Op::PolarArray(_) => "polar_array",
         }
     }
 }
@@ -295,6 +307,8 @@ impl<'a> Batch<'a> {
                 Op::RemoveSmall(p) => clean::remove_small(self, p),
                 Op::Bridges(p) => bridges::bridges(self, p),
                 Op::Split(p) => split::split(self, p),
+                Op::FillHoles(p) => clean::fill_holes(self, p),
+                Op::PolarArray(p) => polar::polar_array(self, p),
             }
             .map_err(|e| fail_at(e.message().to_string()))?;
             if self.doc.objects.len() > MAX_OBJECTS {

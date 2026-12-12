@@ -108,8 +108,10 @@ fn the_op_language_has_no_machine_operation() {
             "close",
             "delete",
             "duplicate",
+            "fill_holes",
             "import_svg",
             "offset",
+            "polar_array",
             "remove_small",
             "set_layer",
             "simplify",
@@ -135,9 +137,10 @@ fn snake(camel: &str) -> String {
 #[test]
 fn ops_match_op_enum() {
     // Los nombres de las funciones de `tlaku.ops` salen del propio motor: el script los devuelve.
-    let src = "tlaku.script({ name: Object.keys(tlaku.ops).join(','), run() {} });";
+    let src =
+        "tlaku.script({ name: 'ops', description: Object.keys(tlaku.ops).join(','), run() {} });";
     let meta = QuickJsEngine.inspect(src, &Limits::default()).unwrap();
-    let mut from_js: Vec<String> = meta.name.split(',').map(snake).collect();
+    let mut from_js: Vec<String> = meta.description.split(',').map(snake).collect();
     from_js.sort();
     // `import_svg` queda fuera en S1 y S2 (lee el disco); todo lo demás debe estar.
     let mut from_enum: Vec<String> = op_names()
@@ -233,7 +236,7 @@ fn tlaku_is_exactly_this() {
     );
     assert_eq!(
         got,
-        "doc,ops,script|addShape,addText,boolean,bridges,close,delete,duplicate,offset,removeSmall,setLayer,simplify,split,transform"
+        "doc,ops,script|addShape,addText,boolean,bridges,close,delete,duplicate,fillHoles,offset,polarArray,removeSmall,setLayer,simplify,split,transform"
     );
 }
 
