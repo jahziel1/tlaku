@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.10" date="2026-12-12">
+      <description>
+        <p>The AI assistant can split a photo into regions by color and depth (for example sky, mountains and ground) and trace each one into its own layer, aligned with the original image. Its comparison with the reference image is more honest, its design check groups repeated warnings and handles heavy designs and several sheets, and its previews can show chosen layers and the dithering. Imported images get an image layer, imports can include or skip layers, and the new flatten operation trims stacked shapes so each one keeps only its visible part.</p>
+        <p xml:lang="es">El asistente con IA puede separar una foto en zonas por color y profundidad (por ejemplo cielo, montañas y suelo) y calcar cada una en su propia capa, alineada con la imagen original. Su comparación con la imagen de referencia es más honesta, la revisión del diseño agrupa avisos repetidos y aguanta diseños pesados y varias hojas, y sus vistas previas pueden mostrar capas elegidas y el tramado. Las imágenes importadas llegan a una capa de imagen, al importar se pueden incluir u omitir capas y la nueva operación de aplanar recorta las formas apiladas para que cada una conserve solo su parte visible.</p>
+      </description>
+    </release>
     <release version="0.1.9" date="2026-12-12">
       <description>
         <p>Variable data: a different power or speed for each copy in the same job, find and replace across all templates, rows marked as done and baking the current row into fixed text. Text: right-to-left writing (Arabic and Hebrew), manual kerning and named stylistic sets. Part generators: feet with tabs, drawer runners, dividers in trays, gears with profile shift for small pinions and joints on the edge of any object. Drag objects between tabs. The AI assistant suggests centerline tracing for line drawings and can set text direction and kerning.</p>
