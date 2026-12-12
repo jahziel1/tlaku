@@ -68,6 +68,9 @@ pub struct OpenDoc {
     pub saved_revision: Option<u64>,
     /// Pestaña de la app con la que se sincroniza (`None`: documento solo en memoria).
     pub linked: Option<Linked>,
+    /// Cómo se calcó cada capa (umbral, banda, plantilla, marco): lo usa
+    /// `tlaku_compare_with_reference` para comparar con la misma regla. Solo en memoria.
+    pub trace_memos: Vec<crate::compare::TraceMemo>,
     undo: Vec<UndoEntry>,
     /// Último lote que se deshizo (para devolverlo si la app no lo acepta).
     last_undone: Option<UndoEntry>,
@@ -243,6 +246,7 @@ impl Workspace {
             bed_mm,
             saved_revision,
             linked: None,
+            trace_memos: Vec::new(),
             undo: Vec::new(),
             last_undone: None,
             log: Vec::new(),

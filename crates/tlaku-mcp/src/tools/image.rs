@@ -6,6 +6,7 @@
 
 use super::inspect::decode_checked;
 use super::{file_uri, finish, next_counter, prune, reply};
+use crate::compare::{TraceMemo, TraceRegion};
 use crate::describe::{BBox, bbox_of, count_nodes, layer_name, r3};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
@@ -75,6 +76,17 @@ pub struct StencilArg {
     pub min_strip_mm: Option<f64>,
 }
 
+/// Where the whole image sits on the sheet, so that every trace of it lines up.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImageFrameArg {
+    /// Bottom-left corner of the whole image, in mm.
+    pub x: f64,
+    pub y: f64,
+    /// Width in mm of the whole image (the height follows its proportions).
+    pub width: f64,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TraceInput {
@@ -86,8 +98,8 @@ pub struct TraceInput {
     /// folder). Give this or path.
     pub object_id: Option<String>,
     /// Width in mm of the traced shape: the box of all the shapes together, not the image with its
-    /// margins; the height follows the proportions. Give this or height_mm. If the user gave no
-    /// size, ask instead of guessing.
+    /// margins; the height follows the proportions. Give this or height_mm (or image_frame_mm). If
+    /// the user gave no size, ask instead of guessing.
     pub width_mm: Option<f64>,
     /// Height in mm of the traced shape (box of all the shapes together); the width follows the
     /// proportions.
@@ -142,6 +154,14 @@ pub struct TraceInput {
     /// Trace only what is inside this polygon: points `[[x, y], ...]` (3 or more) in pixels of the
     /// original file from the top-left corner; the rest counts as background. Not with region_px.
     pub region_polygon_px: Option<Vec<[f64; 2]>>,
+    /// Trace only what is inside this ellipse (or circle): `[cx, cy, rx, ry]` in pixels of the
+    /// original file from the top-left corner. Not with region_px or region_polygon_px.
+    pub region_ellipse_px: Option<[f64; 4]>,
+    /// Place the WHOLE image at `{x, y, width}` mm (bottom-left corner and width of the full
+    /// image, not of the region). Each shape then lands where it is in the image, at one fixed
+    /// mm per pixel, so traces of the same image (regions, thresholds, levels, stencil,
+    /// centerline) line up without rescaling. Replaces width_mm, height_mm and at.
+    pub image_frame_mm: Option<ImageFrameArg>,
     /// Also return a small image with the trace drawn over the original. Default true.
     pub preview: Option<bool>,
     /// Revision you based the call on; if the document moved on, the call fails with a conflict.
@@ -213,7 +233,7 @@ pub struct TraceOutput {
     /// of the original file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub traced_px: Option<[u32; 2]>,
-    /// Millimeters per pixel of the original file.
+    /// Millimeters per pixel of the original file (the scale used; fixed by image_frame_mm).
     pub mm_per_px: f64,
     pub warnings: Vec<String>,
     /// Where the preview PNG (trace in red over the original) was saved.
@@ -357,8 +377,45 @@ fn stencil_params(s: &StencilArg) -> ToolResult<StencilParams> {
 /// Revisa las combinaciones de ajustes del calco antes de abrir nada. Devuelve el plan de bandas
 /// si se pidió `levels`.
 fn check_trace_options(input: &TraceInput) -> ToolResult<Option<ToneSpec>> {
-    if input.region_px.is_some() && input.region_polygon_px.is_some() {
-        fail!("Give region_px (a rectangle) or region_polygon_px (a polygon), not both.");
+    if [
+        input.region_px.is_some(),
+        input.region_polygon_px.is_some(),
+        input.region_ellipse_px.is_some(),
+    ]
+    .iter()
+    .filter(|g| **g)
+    .count()
+        > 1
+    {
+        fail!(
+            "Give only one region: region_px (rectangle), region_polygon_px (polygon) or region_ellipse_px (ellipse), not both."
+        );
+    }
+    if let Some(e) = input.region_ellipse_px {
+        tones::check_ellipse("region_ellipse_px", e).map_err(ToolError::new)?;
+    }
+    if let Some(f) = &input.image_frame_mm {
+        if !f.x.is_finite()
+            || !f.y.is_finite()
+            || !f.width.is_finite()
+            || f.width <= 0.0
+            || f.width > 100_000.0
+        {
+            fail!(
+                "image_frame_mm must be {{x, y, width}} in mm: finite, with width above 0 (at most 100000)."
+            );
+        }
+        for (name, given) in [
+            ("width_mm", input.width_mm.is_some()),
+            ("height_mm", input.height_mm.is_some()),
+            ("at", input.at.is_some()),
+        ] {
+            if given {
+                fail!(
+                    "image_frame_mm already fixes the size and position (the whole image at x, y, width): drop {name}."
+                );
+            }
+        }
     }
     if let Some(poly) = &input.region_polygon_px {
         if poly.len() < 3 {
@@ -549,7 +606,7 @@ undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg,
 document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins \
 of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are \
 reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and \
-region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones \
+region_px (rectangle), region_polygon_px (polygon) or region_ellipse_px (ellipse, in image pixels) to trace only part of the image. To line up several traces of one image (regions, thresholds, levels) give the same image_frame_mm {x, y, width} instead of width_mm/at: every shape lands where it is in the image, at one mm per pixel. For several tones \
 use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, \
 stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, \
 rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours \
@@ -570,14 +627,16 @@ tlaku_check_design and compare it with the source via tlaku_compare_with_referen
         Parameters(mut input): Parameters<TraceInput>,
         peer: Peer<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.ask_missing_width(
-            &peer,
-            &input.doc_id,
-            &mut input.width_mm,
-            input.height_mm,
-            "traced shape",
-        )
-        .await;
+        if input.image_frame_mm.is_none() {
+            self.ask_missing_width(
+                &peer,
+                &input.doc_id,
+                &mut input.width_mm,
+                input.height_mm,
+                "traced shape",
+            )
+            .await;
+        }
         finish(self.trace_image_impl(&input).await)
     }
 
@@ -662,6 +721,11 @@ impl TlakuServer {
             check_id(id)?;
         }
         let tones = check_trace_options(input)?;
+        // La elipse se traza como un polígono de muchos lados.
+        let polygon: Option<Vec<[f64; 2]>> = input
+            .region_polygon_px
+            .clone()
+            .or_else(|| input.region_ellipse_px.map(tones::ellipse_polygon));
         let ceiling = self.shared.max_render_px;
         let preview_px = ceiling.min(1024);
         self.edit_doc(&input.doc_id, |d| {
@@ -679,7 +743,7 @@ impl TlakuServer {
             let full = decoded.image;
 
             // Región: el rectángulo pedido o la caja del polígono (que además enmascara).
-            let region = match (input.region_px, &input.region_polygon_px) {
+            let region = match (input.region_px, &polygon) {
                 (Some([x, y, w, h]), _) => {
                     if w == 0 || h == 0 || u64::from(x) + u64::from(w) > u64::from(iw) || u64::from(y) + u64::from(h) > u64::from(ih) {
                         fail!(
@@ -707,14 +771,14 @@ impl TlakuServer {
             } else {
                 region
             };
-            let has_region = input.region_px.is_some() || input.region_polygon_px.is_some();
+            let has_region = input.region_px.is_some() || polygon.is_some();
             let cropped = if has_region {
                 full.crop_imm(used_region[0], used_region[1], used_region[2], used_region[3])
             } else {
                 full
             };
             // Máscara del polígono en los píxeles del recorte (dentro = true).
-            let mask = input.region_polygon_px.as_ref().map(|poly| {
+            let mask = polygon.as_ref().map(|poly| {
                 let local: Vec<[f64; 2]> = poly
                     .iter()
                     .map(|p| [p[0] * fx - f64::from(used_region[0]), p[1] * fy - f64::from(used_region[1])])
@@ -725,12 +789,17 @@ impl TlakuServer {
                 && !m.iter().any(|v| *v)
             {
                 fail!(
-                    "region_polygon_px covers no pixel of the image (too small or a degenerate polygon). \
-                     Give 3 or more points that enclose an area, in pixels of the original file."
+                    "The region (region_polygon_px or region_ellipse_px) covers no pixel of the image (too small or degenerate). \
+                     Give an area in pixels of the original file."
                 );
             }
             // Medida provisional de todo el recuadro; luego se escala para que la FORMA mida lo pedido.
-            let size = target_size(input.width_mm, input.height_mm, used_region[2], used_region[3], false)?;
+            // Con `image_frame_mm` la escala es fija: mm por píxel del archivo original.
+            let frame_scale = input.image_frame_mm.map(|f| f.width / f64::from(iw));
+            let size = match frame_scale {
+                Some(s) => [f64::from(region[2]) * s, f64::from(region[3]) * s],
+                None => target_size(input.width_mm, input.height_mm, used_region[2], used_region[3], false)?,
+            };
 
             let mut settings = TraceSettings::default();
             if let Some(v) = input.threshold {
@@ -844,18 +913,23 @@ impl TlakuServer {
                 shape_box.max.x - shape_box.min.x,
                 shape_box.max.y - shape_box.min.y,
             );
-            let (wanted, have, axis) = match (input.width_mm, input.height_mm) {
-                (Some(w), _) => (w, shape_w, "width"),
-                (_, Some(h)) => (h, shape_h, "height"),
-                _ => unreachable!("target_size ya comprobó que hay una medida"),
+            let k = if frame_scale.is_some() {
+                // La escala ya es la del marco: la forma queda donde está en la imagen.
+                1.0
+            } else {
+                let (wanted, have, axis) = match (input.width_mm, input.height_mm) {
+                    (Some(w), _) => (w, shape_w, "width"),
+                    (_, Some(h)) => (h, shape_h, "height"),
+                    _ => unreachable!("target_size ya comprobó que hay una medida"),
+                };
+                if have <= 1e-9 {
+                    fail!(
+                        "The traced shape has no {axis} (it is a line), so it cannot be sized by {axis}_mm. \
+                         Give the other measure, or trace with different settings."
+                    );
+                }
+                wanted / have
             };
-            if have <= 1e-9 {
-                fail!(
-                    "The traced shape has no {axis} (it is a line), so it cannot be sized by {axis}_mm. \
-                     Give the other measure, or trace with different settings."
-                );
-            }
-            let k = wanted / have;
             let size = [size[0] * k, size[1] * k];
 
             // Un lote con una sola entrada de deshacer.
@@ -899,13 +973,22 @@ impl TlakuServer {
                     }
                 }
             };
-            let place = affine::compose(
-                &affine::translate(at[0], at[1]),
-                &affine::compose(
-                    &affine::scale(k, k),
-                    &affine::translate(-shape_box.min.x, -shape_box.min.y),
+            let place = match (input.image_frame_mm, frame_scale) {
+                // La esquina inferior izquierda de la región cae donde está en la imagen entera.
+                (Some(f), Some(s)) => affine::translate(
+                    f.x + f64::from(region[0]) * s,
+                    f.y + f64::from(ih - region[1] - region[3]) * s,
                 ),
-            );
+                _ => affine::compose(
+                    &affine::translate(at[0], at[1]),
+                    &affine::compose(
+                        &affine::scale(k, k),
+                        &affine::translate(-shape_box.min.x, -shape_box.min.y),
+                    ),
+                ),
+            };
+            // Esquina inferior izquierda de la caja de las formas, ya en el documento.
+            let box_min = affine::apply(&place, [shape_box.min.x, shape_box.min.y]);
 
             // Crea los objetos de cada grupo (una banda, o todo junto sin `levels`).
             let mut band_out: Vec<BandOut> = Vec::new();
@@ -913,6 +996,8 @@ impl TlakuServer {
             let mut layer_names: Vec<String> = Vec::new();
             let mut single_group = None;
             let mut stencil_notes: Vec<String> = Vec::new();
+            // Capa y banda de cada grupo con formas, para recordar cómo se calcó.
+            let mut memo_layers: Vec<(tlaku_core::Rgb, Option<[f64; 2]>)> = Vec::new();
             for (gi, paths) in groups.iter().enumerate() {
                 let color = match (&single_color, &tones) {
                     (Some(c), _) => *c,
@@ -926,6 +1011,9 @@ impl TlakuServer {
                     (None, None) => unreachable!("sin levels hay una capa única"),
                 };
                 let layer = layer_name(&batch.doc, color);
+                if !paths.is_empty() {
+                    memo_layers.push((color, tones.as_ref().map(|t| t.bands[gi].tone_range())));
+                }
                 let gbase = if tones.is_some() { format!("{base}_t{}", gi + 1) } else { base.clone() };
                 let stencil = tones.as_ref().and_then(|t| t.stencil);
                 let many = paths.len() > 1 && stencil.is_none();
@@ -941,10 +1029,10 @@ impl TlakuServer {
                     o.transform = place;
                     batch.push(o);
                     let sheet = [
-                        at[0] - sp.margin_mm,
-                        at[1] - sp.margin_mm,
-                        at[0] + shape_w * k + sp.margin_mm,
-                        at[1] + shape_h * k + sp.margin_mm,
+                        box_min[0] - sp.margin_mm,
+                        box_min[1] - sp.margin_mm,
+                        box_min[0] + shape_w * k + sp.margin_mm,
+                        box_min[1] + shape_h * k + sp.margin_mm,
                     ];
                     for n in make_stencil(&mut batch, &id, sheet, &sp)? {
                         stencil_notes.push(format!("Band {}: {n}", gi + 1));
@@ -1065,6 +1153,25 @@ impl TlakuServer {
                 .clone()
                 .unwrap_or_else(|| format!("Agent: trace {source_name}"));
             let revision = d.commit(new_doc, &label);
+            let region_memo = match (input.region_px, &polygon) {
+                (Some(r), _) => Some(TraceRegion::Rect(r)),
+                (None, Some(poly)) => Some(TraceRegion::Polygon(poly.clone())),
+                (None, None) => None,
+            };
+            for (color, band) in memo_layers {
+                TraceMemo {
+                    layer: color,
+                    source: source_name.clone(),
+                    image_px: [iw, ih],
+                    threshold: settings.threshold,
+                    invert: settings.invert,
+                    band,
+                    stencil: tones.as_ref().is_some_and(|t| t.stencil.is_some()),
+                    frame_mm: input.image_frame_mm.map(|f| [f.x, f.y, f.width]),
+                    region: region_memo.clone(),
+                }
+                .remember(&mut d.trace_memos);
+            }
             let listed = all_ids.len().min(MAX_LISTED_IDS);
             let out = TraceOutput {
                 doc_id: d.id.clone(),
@@ -1082,7 +1189,7 @@ impl TlakuServer {
                 region_px: region,
                 image_px: [iw, ih],
                 traced_px,
-                mm_per_px: r3(size[0] / f64::from(region[2])),
+                mm_per_px: (size[0] / f64::from(region[2]) * 1e6).round() / 1e6,
                 warnings,
                 preview_png_path: preview_path.as_ref().map(|p| p.display().to_string()),
             };

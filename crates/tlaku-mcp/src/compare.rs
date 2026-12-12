@@ -6,6 +6,50 @@
 //! tiene su centro en `x = x0 + (ix + 0,5) / ppm`, `y = y1 - (iy + 0,5) / ppm` (mm, Y arriba).
 
 use tiny_skia::Pixmap;
+use tlaku_core::Rgb;
+
+/// Qué parte de la imagen se calcó (para repetirla al comparar).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TraceRegion {
+    /// `[x, y, w, h]` en píxeles del archivo.
+    Rect([u32; 4]),
+    /// Polígono (o elipse ya convertida) en píxeles del archivo.
+    Polygon(Vec<[f64; 2]>),
+}
+
+/// Con qué reglas se calcó una capa con `tlaku_trace_image`: así `tlaku_compare_with_reference`
+/// binariza la referencia igual que el calco, en vez de usar un umbral sugerido distinto.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TraceMemo {
+    pub layer: Rgb,
+    /// Nombre de la imagen de origen (el mismo que da `image_source`).
+    pub source: String,
+    /// Tamaño en píxeles del archivo de origen.
+    pub image_px: [u32; 2],
+    pub threshold: f64,
+    pub invert: bool,
+    /// Con `levels`: intervalo de luminancia `[desde, hasta)` de la banda (0 a 1; `hasta` >= 1 = sin tope).
+    pub band: Option<[f64; 2]>,
+    /// La capa lleva la plantilla (hoja menos la banda).
+    pub stencil: bool,
+    /// Con `image_frame_mm`: `[x, y, ancho]` de la imagen entera en mm.
+    pub frame_mm: Option<[f64; 3]>,
+    pub region: Option<TraceRegion>,
+}
+
+/// Cuántos recuerdos de calco guarda un documento (uno por capa; el último de cada capa gana).
+pub const MAX_TRACE_MEMOS: usize = 64;
+
+impl TraceMemo {
+    /// Guarda este recuerdo en la lista, reemplazando el anterior de la misma capa.
+    pub fn remember(self, list: &mut Vec<TraceMemo>) {
+        list.retain(|m| m.layer != self.layer);
+        list.push(self);
+        if list.len() > MAX_TRACE_MEMOS {
+            list.remove(0);
+        }
+    }
+}
 
 /// Rejilla de píxeles y su lugar en el documento.
 #[derive(Debug, Clone, Copy)]

@@ -1854,7 +1854,7 @@
           "type": "array"
         },
         "invert": {
-          "description": "Treat the light pixels as the shape (dark background). Default: as suggested by\ntlaku_inspect_image.",
+          "description": "Treat the light pixels as the shape (dark background). Default: as the trace used, else as\nsuggested by tlaku_inspect_image.",
           "type": "boolean"
         },
         "layers": {
@@ -1877,6 +1877,15 @@
             }
           ]
         },
+        "mask_ellipse_px": {
+          "description": "Same as mask_polygon_px with an ellipse or circle `[cx, cy, rx, ry]` in pixels of the file.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
         "mask_polygon_px": {
           "description": "Count only what lies inside this polygon of the reference: points `[[x, y], ...]` (3 or\nmore) in pixels of the original file from the top-left corner (same coordinates as\nreference_crop_px). Both the design and the reference are cut by it, and the alignment by\n`bbox` uses only the reference shape inside it. Use it to judge one part of a drawing.",
           "items": {
@@ -1897,6 +1906,24 @@
         "object_id": {
           "description": "Id of an image object of the document to use as the reference. Give this or path.",
           "type": "string"
+        },
+        "on_layers": {
+          "description": "Compare only the objects on these layers (name, `#rrggbb` or index): one whole layer or\nseveral together. With ids, only the ids that are on these layers.",
+          "items": {
+            "anyOf": [
+              {
+                "description": "Layer index (0 is the first).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "description": "Layer name or `#rrggbb` color.",
+                "type": "string"
+              }
+            ],
+            "description": "A layer: its name (`\"Cut\"`), its color (`\"#ff0000\"`) or its position in the layer list."
+          },
+          "type": "array"
         },
         "overwrite": {
           "description": "Replace save_to if it exists. Default false.",
@@ -1944,8 +1971,12 @@
           "description": "Save the difference PNG to this path inside an allowed folder (implies diff_image).",
           "type": "string"
         },
+        "stencil": {
+          "description": "The design is a stencil sheet (sheet minus the shape, as the stencil of tlaku_trace_image\ngives): compare what is cut out of the sheet with the reference shape, so the frame of the\nsheet is not an error. Default: on when the layer was traced as a stencil.",
+          "type": "boolean"
+        },
         "threshold": {
-          "description": "Brightness threshold 0 to 1: darker pixels are the shape. Default: the suggested one of\ntlaku_inspect_image.",
+          "description": "Brightness threshold 0 to 1: darker pixels are the shape. Default: the one the layer was\ntraced with (tlaku_trace_image, same session), else the suggested one of tlaku_inspect_image;\nthe reply says which.",
           "type": "number"
         }
       },
@@ -1977,7 +2008,7 @@
               "type": "number"
             },
             "mode": {
-              "description": "`bbox`, `placement` or `box`.",
+              "description": "`bbox`, `placement`, `box` or `frame` (where the trace put the image).",
               "type": "string"
             },
             "reference_box_mm": {
@@ -2025,6 +2056,15 @@
             "mm_per_reference_px"
           ],
           "type": "object"
+        },
+        "band": {
+          "description": "Tone interval `[from, to]` of the reference when it was a band of a trace with levels\n(then threshold does not apply).",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
         },
         "cells": {
           "description": "Cells of the N x N split of the compared area, row by row from the top-left.",
@@ -2139,9 +2179,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "stencil": {
+          "description": "The design was compared as a stencil (the cut-outs of the sheet).",
+          "type": "boolean"
+        },
         "threshold": {
           "description": "Threshold and inversion used to binarize the reference.",
           "type": "number"
+        },
+        "threshold_from": {
+          "description": "Where threshold and invert came from: given, the trace of a layer, or suggested.",
+          "type": "string"
         },
         "verdict": {
           "description": "`excellent` (0.95+), `good` (0.85+), `fair` (0.7+) or `poor`.",
@@ -2174,6 +2222,7 @@
         "alignment",
         "threshold",
         "invert",
+        "threshold_from",
         "grid_px",
         "px_per_mm",
         "cells",
@@ -5235,7 +5284,7 @@
       "readOnlyHint": false,
       "title": "Trace an image into vector shapes"
     },
-    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and region_px (rectangle), region_polygon_px (polygon) or region_ellipse_px (ellipse, in image pixels) to trace only part of the image. To line up several traces of one image (regions, thresholds, levels) give the same image_frame_mm {x, y, width} instead of width_mm/at: every shape lands where it is in the image, at one mm per pixel. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -5271,6 +5320,29 @@
         "id": {
           "description": "Base id of the created objects (one shape keeps it; several become `<id>_1`, `<id>_2`...\nin the group `<id>`). Default: `trace`.",
           "type": "string"
+        },
+        "image_frame_mm": {
+          "additionalProperties": false,
+          "description": "Place the WHOLE image at `{x, y, width}` mm (bottom-left corner and width of the full\nimage, not of the region). Each shape then lands where it is in the image, at one fixed\nmm per pixel, so traces of the same image (regions, thresholds, levels, stencil,\ncenterline) line up without rescaling. Replaces width_mm, height_mm and at.",
+          "properties": {
+            "width": {
+              "description": "Width in mm of the whole image (the height follows its proportions).",
+              "type": "number"
+            },
+            "x": {
+              "description": "Bottom-left corner of the whole image, in mm.",
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width"
+          ],
+          "type": "object"
         },
         "invert": {
           "description": "Trace the light areas instead of the dark ones. Default false. Not with levels.",
@@ -5351,6 +5423,15 @@
           "description": "Also return a small image with the trace drawn over the original. Default true.",
           "type": "boolean"
         },
+        "region_ellipse_px": {
+          "description": "Trace only what is inside this ellipse (or circle): `[cx, cy, rx, ry]` in pixels of the\noriginal file from the top-left corner. Not with region_px or region_polygon_px.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
         "region_polygon_px": {
           "description": "Trace only what is inside this polygon: points `[[x, y], ...]` (3 or more) in pixels of the\noriginal file from the top-left corner; the rest counts as background. Not with region_px.",
           "items": {
@@ -5430,7 +5511,7 @@
           "type": "number"
         },
         "width_mm": {
-          "description": "Width in mm of the traced shape: the box of all the shapes together, not the image with its\nmargins; the height follows the proportions. Give this or height_mm. If the user gave no\nsize, ask instead of guessing.",
+          "description": "Width in mm of the traced shape: the box of all the shapes together, not the image with its\nmargins; the height follows the proportions. Give this or height_mm (or image_frame_mm). If\nthe user gave no size, ask instead of guessing.",
           "type": "number"
         }
       },
@@ -5554,7 +5635,7 @@
           "type": "string"
         },
         "mm_per_px": {
-          "description": "Millimeters per pixel of the original file.",
+          "description": "Millimeters per pixel of the original file (the scale used; fixed by image_frame_mm).",
           "type": "number"
         },
         "nodes": {

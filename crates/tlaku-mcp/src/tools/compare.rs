@@ -8,15 +8,17 @@
 use super::image::IMPORT_EXTS;
 use super::inspect::decode_checked;
 use super::{file_uri, finish, next_counter, prune, reply, select};
-use crate::compare::{Frame, compare_masks, diff_png, ink_box};
-use crate::describe::r3;
+use crate::compare::{Frame, TraceMemo, TraceRegion, compare_masks, diff_png, ink_box};
+use crate::describe::{layer_name, r3};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
 use crate::inspect::{analyze, downscale};
+use crate::layers::{LayerRef, find_layer};
 use crate::project::write_atomic;
 use crate::render::{MaskLayers, MaskRequest, design_shapes, rasterize_mask};
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
+use crate::tones;
 use base64::Engine as _;
 use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::Parameters;
@@ -70,16 +72,24 @@ pub struct CompareInput {
     pub doc_id: String,
     /// Compare only these object or group ids. Default: every visible vector or text object.
     pub ids: Option<Vec<String>>,
+    /// Compare only the objects on these layers (name, `#rrggbb` or index): one whole layer or
+    /// several together. With ids, only the ids that are on these layers.
+    pub on_layers: Option<Vec<LayerRef>>,
     /// Reference image file inside an allowed folder. Give this or object_id.
     pub path: Option<String>,
     /// Id of an image object of the document to use as the reference. Give this or path.
     pub object_id: Option<String>,
-    /// Brightness threshold 0 to 1: darker pixels are the shape. Default: the suggested one of
-    /// tlaku_inspect_image.
+    /// Brightness threshold 0 to 1: darker pixels are the shape. Default: the one the layer was
+    /// traced with (tlaku_trace_image, same session), else the suggested one of tlaku_inspect_image;
+    /// the reply says which.
     pub threshold: Option<f64>,
-    /// Treat the light pixels as the shape (dark background). Default: as suggested by
-    /// tlaku_inspect_image.
+    /// Treat the light pixels as the shape (dark background). Default: as the trace used, else as
+    /// suggested by tlaku_inspect_image.
     pub invert: Option<bool>,
+    /// The design is a stencil sheet (sheet minus the shape, as the stencil of tlaku_trace_image
+    /// gives): compare what is cut out of the sheet with the reference shape, so the frame of the
+    /// sheet is not an error. Default: on when the layer was traced as a stencil.
+    pub stencil: Option<bool>,
     /// How to place the reference over the design: `bbox` (default) or `placement`. Ignored when
     /// reference_box_mm is given.
     pub align: Option<AlignArg>,
@@ -97,6 +107,8 @@ pub struct CompareInput {
     /// reference_crop_px). Both the design and the reference are cut by it, and the alignment by
     /// `bbox` uses only the reference shape inside it. Use it to judge one part of a drawing.
     pub mask_polygon_px: Option<Vec<[f64; 2]>>,
+    /// Same as mask_polygon_px with an ellipse or circle `[cx, cy, rx, ry]` in pixels of the file.
+    pub mask_ellipse_px: Option<[f64; 4]>,
     /// Which layers count as the design. Default `all`.
     pub layers: Option<LayersArg>,
     /// Split the compared area into a grid of 3 x 3 (default) or 4 x 4 cells.
@@ -137,7 +149,7 @@ pub struct CellOut {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Alignment {
-    /// `bbox`, `placement` or `box`.
+    /// `bbox`, `placement`, `box` or `frame` (where the trace put the image).
     pub mode: String,
     /// What was done, in words (which box went into which).
     pub method: String,
@@ -176,6 +188,15 @@ pub struct CompareOutput {
     /// Threshold and inversion used to binarize the reference.
     pub threshold: f64,
     pub invert: bool,
+    /// Where threshold and invert came from: given, the trace of a layer, or suggested.
+    pub threshold_from: String,
+    /// Tone interval `[from, to]` of the reference when it was a band of a trace with levels
+    /// (then threshold does not apply).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub band: Option<[f64; 2]>,
+    /// The design was compared as a stencil (the cut-outs of the sheet).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stencil: Option<bool>,
     /// Size of the comparison grid in pixels and its resolution.
     pub grid_px: [u32; 2],
     pub px_per_mm: f64,
@@ -229,6 +250,77 @@ fn in_polygon(poly: &[[f64; 2]], x: f64, y: f64) -> bool {
         j = i;
     }
     inside
+}
+
+/// Si todas las capas de la selección con recuerdo de calco se calcaron con las mismas reglas,
+/// devuelve ese recuerdo; si no, `None` y un aviso. `only` = objetos elegidos (todos si `None`).
+fn pick_memo<'a>(
+    doc: &tlaku_doc::Document,
+    memos: &'a [TraceMemo],
+    only: Option<&HashSet<usize>>,
+    source: &str,
+    file_px: [u32; 2],
+) -> (Option<&'a TraceMemo>, Option<String>) {
+    let mut found: Vec<&TraceMemo> = Vec::new();
+    for (i, o) in doc.objects.iter().enumerate() {
+        if only.is_some_and(|s| !s.contains(&i)) || o.hidden {
+            continue;
+        }
+        if let Some(m) = memos.iter().find(|m| m.layer == o.layer)
+            && !found.iter().any(|f| f.layer == m.layer)
+        {
+            found.push(m);
+        }
+    }
+    let Some(first) = found.first().copied() else {
+        return (None, None);
+    };
+    let same = |a: &TraceMemo, b: &TraceMemo| {
+        (
+            a.source.as_str(),
+            a.image_px,
+            a.threshold,
+            a.invert,
+            &a.band,
+            a.stencil,
+            &a.frame_mm,
+            &a.region,
+        ) == (
+            b.source.as_str(),
+            b.image_px,
+            b.threshold,
+            b.invert,
+            &b.band,
+            b.stencil,
+            &b.frame_mm,
+            &b.region,
+        )
+    };
+    if !found.iter().all(|m| same(m, first)) {
+        return (
+            None,
+            Some(
+                "The layers were traced with different settings (tones, thresholds or regions), so no trace setting was reused; \
+                 compare one layer at a time (on_layers) or give threshold and invert."
+                    .to_string(),
+            ),
+        );
+    }
+    if first.source != source || first.image_px != file_px {
+        return (
+            None,
+            Some(format!(
+                "The layer was traced from '{}', not from this reference, so its trace settings were not reused.",
+                first.source
+            )),
+        );
+    }
+    (Some(first), None)
+}
+
+/// ¿Cae el punto dentro de la caja `[x0, y0, x1, y1]`?
+fn in_box(b: &[f64; 4], x: f64, y: f64) -> bool {
+    x >= b[0] && x < b[2] && y >= b[1] && y < b[3]
 }
 
 fn invert_apply(t: &affine::Transform, x: f64, y: f64) -> Option<(f64, f64)> {
@@ -319,16 +411,73 @@ impl TlakuServer {
                 input.object_id.as_deref(),
                 IMPORT_EXTS,
             )?;
-            let only: Option<HashSet<usize>> = match &input.ids {
+            let mut only: Option<HashSet<usize>> = match &input.ids {
                 Some(ids) => Some(select(&d.doc, ids)?.into_iter().collect()),
                 None => None,
             };
+            if let Some(refs) = &input.on_layers {
+                if refs.is_empty() {
+                    fail!("on_layers is empty: give at least one layer (name, #rrggbb or index).");
+                }
+                let mut colors = Vec::new();
+                for r in refs {
+                    colors.push(find_layer(&d.doc, r)?);
+                }
+                let on: HashSet<usize> = d
+                    .doc
+                    .objects
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, o)| {
+                        colors.contains(&o.layer) && only.as_ref().is_none_or(|s| s.contains(i))
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                if on.is_empty() {
+                    fail!(
+                        "No object{} is on the layers given in on_layers.",
+                        if only.is_some() { " of ids" } else { "" }
+                    );
+                }
+                only = Some(on);
+            }
 
             // --- Referencia binarizada ------------------------------------------------------
             let decoded = decode_checked(&bytes, &name)?;
             let (file_w, file_h) = (decoded.original_px[0], decoded.original_px[1]);
+            // Cómo se calcó la capa (si se sabe): umbral, banda, plantilla, región y marco.
+            let (memo, memo_warning) =
+                pick_memo(&d.doc, &d.trace_memos, only.as_ref(), &name, [file_w, file_h]);
+            let mut memo_notes: Vec<String> = memo_warning.into_iter().collect();
+            if let Some(e) = input.mask_ellipse_px {
+                tones::check_ellipse("mask_ellipse_px", e).map_err(ToolError::new)?;
+                if input.mask_polygon_px.is_some() {
+                    fail!("Give mask_polygon_px or mask_ellipse_px, not both.");
+                }
+            }
+            let explicit_mask = input.mask_polygon_px.is_some() || input.mask_ellipse_px.is_some();
+            // La región del calco se repite solo si no se pidió otra.
+            let memo_region = memo
+                .filter(|_| input.reference_crop_px.is_none() && !explicit_mask)
+                .and_then(|m| m.region.as_ref());
+            if memo_region.is_some() {
+                memo_notes
+                    .push("The reference was limited to the region the layer was traced from.".to_string());
+            }
+            let crop_req = input.reference_crop_px.or(match memo_region {
+                Some(TraceRegion::Rect(r)) => Some(*r),
+                _ => None,
+            });
+            let mask_px: Option<Vec<[f64; 2]>> = input
+                .mask_polygon_px
+                .clone()
+                .or_else(|| input.mask_ellipse_px.map(tones::ellipse_polygon))
+                .or_else(|| match memo_region {
+                    Some(TraceRegion::Polygon(p)) => Some(p.clone()),
+                    _ => None,
+                });
             // Recorte de la referencia, en píxeles del archivo (la imagen usada puede estar reducida).
-            let crop = match input.reference_crop_px {
+            let crop = match crop_req {
                 Some([x, y, w, h]) => {
                     if w == 0
                         || h == 0
@@ -345,7 +494,7 @@ impl TlakuServer {
                 None => None,
             };
             // Polígono de la máscara en (u, v) de la imagen usada (0..1, v hacia abajo).
-            let mask_uv: Option<Vec<[f64; 2]>> = match &input.mask_polygon_px {
+            let mask_uv: Option<Vec<[f64; 2]>> = match &mask_px {
                 None => None,
                 Some(poly) => {
                     if poly.len() < 3 || poly.iter().any(|p| !p[0].is_finite() || !p[1].is_finite()) {
@@ -381,14 +530,47 @@ impl TlakuServer {
                 Some([_, _, w, h]) => (f64::from(w), f64::from(h)),
                 None => (f64::from(file_w), f64::from(file_h)),
             };
-            let suggestion = analyze(full);
-            let threshold = input.threshold.unwrap_or(suggestion.threshold);
-            let invert = input.invert.unwrap_or(suggestion.invert);
+            // Umbral e inversión: lo dado, si no lo del calco de la capa, si no lo sugerido.
+            let suggestion = (memo.is_none()
+                && (input.threshold.is_none() || input.invert.is_none()))
+            .then(|| analyze(full));
+            let threshold = input
+                .threshold
+                .or(memo.map(|m| m.threshold))
+                .unwrap_or_else(|| suggestion.as_ref().map_or(0.5, |a| a.threshold));
+            let invert = input
+                .invert
+                .or(memo.map(|m| m.invert))
+                .unwrap_or_else(|| suggestion.as_ref().is_some_and(|a| a.invert));
+            let band = memo
+                .filter(|_| input.threshold.is_none() && input.invert.is_none())
+                .and_then(|m| m.band);
+            let threshold_from = match (input.threshold, memo) {
+                (Some(_), _) => "given".to_string(),
+                (None, Some(m)) => format!(
+                    "the trace of layer '{}' (from {}){}",
+                    layer_name(&d.doc, m.layer),
+                    m.source,
+                    m.band
+                        .map_or(String::new(), |b| format!(", tone band {} to {}", b[0], b[1]))
+                ),
+                (None, None) => "suggested by tlaku_inspect_image (no trace of this design is known; pass threshold if it was traced with another)".to_string(),
+            };
             let small = downscale(full, REFERENCE_MAX_PX);
             let gray = from_dynamic(&small, Luma::Rec601);
             let (rw, rh) = (gray.width, gray.height);
             let limit = threshold as f32;
-            let mut ink: Vec<bool> = gray.data.iter().map(|&l| (l < limit) != invert).collect();
+            let mut ink: Vec<bool> = match band {
+                // Una banda de tonos del calco con levels: lo que cae en su intervalo.
+                Some([lo, hi]) => {
+                    let (lo, hi) = (lo as f32, hi as f32);
+                    gray.data
+                        .iter()
+                        .map(|&l| l >= lo && (hi >= 1.0 || l < hi))
+                        .collect()
+                }
+                None => gray.data.iter().map(|&l| (l < limit) != invert).collect(),
+            };
             if let Some(poly) = &mask_uv {
                 for py in 0..rh {
                     for px in 0..rw {
@@ -430,7 +612,49 @@ impl TlakuServer {
                     }
                 );
             };
-            let design_box = [db.min.x, db.min.y, db.max.x, db.max.y];
+            let sheet_box = [db.min.x, db.min.y, db.max.x, db.max.y];
+            let stencil = input.stencil.unwrap_or(memo.is_some_and(|m| m.stencil));
+            // Una plantilla se compara por lo que se recorta de la hoja: su caja es la de los huecos.
+            let design_box = if stencil {
+                let (sw, sh) = (sheet_box[2] - sheet_box[0], sheet_box[3] - sheet_box[1]);
+                let ppm0 = f64::from(max_px) / sw.max(sh).max(1e-6);
+                let (gw0, gh0) = ((sw * ppm0).ceil() as usize + 2, (sh * ppm0).ceil() as usize + 2);
+                let x0 = sheet_box[0] - 1.0 / ppm0;
+                let y1 = sheet_box[3] + 1.0 / ppm0;
+                let view0 = [x0, y1 - gh0 as f64 / ppm0, x0 + gw0 as f64 / ppm0, y1];
+                let mat = rasterize_mask(&MaskRequest {
+                    doc: &d.doc,
+                    only: only.as_ref(),
+                    layers,
+                    view: view0,
+                    width: gw0 as u32,
+                    height: gh0 as u32,
+                })?;
+                let f0 = Frame {
+                    width: gw0,
+                    height: gh0,
+                    view: view0,
+                    px_per_mm: ppm0,
+                };
+                let holes: Vec<bool> = (0..gw0 * gh0)
+                    .map(|i| {
+                        let (x, y) = f0.center(i % gw0, i / gw0);
+                        in_box(&sheet_box, x, y) && !mat[i]
+                    })
+                    .collect();
+                let Some(([bx0, by0, bx1, by1], _)) = ink_box(&holes, gw0, gh0) else {
+                    fail!(
+                        "The design has no cut-outs inside its sheet, so there is no stencil to compare. \
+                         Drop stencil, or choose the layer of the stencil."
+                    );
+                };
+                let (ax, ay) = f0.center(bx0, by0);
+                let (bx, by) = f0.center(bx1 - 1, by1 - 1);
+                let h = 0.5 / ppm0;
+                [ax - h, by - h, bx + h, ay + h]
+            } else {
+                sheet_box
+            };
             let (dw, dh) = (design_box[2] - design_box[0], design_box[3] - design_box[1]);
 
             // --- Alineación: (u, v) de la imagen a mm del documento ---------------------------
@@ -464,6 +688,20 @@ impl TlakuServer {
                             ],
                         )
                     }
+                } else if input.align.is_none()
+                    && let Some([fx, fy, fw]) = memo.and_then(|m| m.frame_mm)
+                {
+                    // El calco puso la imagen entera en un marco: la referencia cae igual.
+                    let s = fw / f64::from(file_w);
+                    let (cx, cy) = crop.map_or((0.0, 0.0), |c| (f64::from(c[0]), f64::from(c[1])));
+                    (
+                        "frame",
+                        format!(
+                            "the reference placed where the trace put the image (image_frame_mm, {} mm per pixel)",
+                            r3(s)
+                        ),
+                        [orig_w * s, 0.0, 0.0, -orig_h * s, fx + cx * s, fy + (f64::from(file_h) - cy) * s],
+                    )
                 } else if input.align == Some(AlignArg::Placement) {
                     let Some(id) = &input.object_id else {
                         fail!("align placement needs object_id (an image object of the document); with a file use bbox or reference_box_mm.");
@@ -564,6 +802,16 @@ impl TlakuServer {
                 width: gw as u32,
                 height: gh as u32,
             })?;
+            if stencil {
+                // Solo cuentan los huecos de la hoja; el marco de la hoja no es material.
+                for iy in 0..gh {
+                    for ix in 0..gw {
+                        let (x, y) = frame.center(ix, iy);
+                        let i = iy * gw + ix;
+                        design_mask[i] = in_box(&sheet_box, x, y) && !design_mask[i];
+                    }
+                }
+            }
             let mut reference_mask = vec![false; gw * gh];
             for iy in 0..gh {
                 for ix in 0..gw {
@@ -628,6 +876,7 @@ impl TlakuServer {
                 })
                 .collect();
 
+            warnings.extend(memo_notes);
             if open_ignored > 0 {
                 warnings.push(format!(
                     "{open_ignored} open contour(s) were ignored (only closed shapes count as material)."
@@ -686,6 +935,9 @@ impl TlakuServer {
                 },
                 threshold: (threshold * 1000.0).round() / 1000.0,
                 invert,
+                threshold_from,
+                band,
+                stencil: stencil.then_some(true),
                 grid_px: [gw as u32, gh as u32],
                 px_per_mm: r3(ppm),
                 cells,
@@ -710,6 +962,10 @@ Aligned by {}: {}; reference threshold {}{}.",
                 out.threshold,
                 if out.invert { " (inverted)" } else { "" }
             );
+            text.push_str(&format!(" Threshold from {}.", out.threshold_from));
+            if out.stencil == Some(true) {
+                text.push_str(" Compared as a stencil: only what is cut out of the sheet counts.");
+            }
             if out.worst.is_empty() {
                 text.push_str(" Every region matches.");
             } else {
