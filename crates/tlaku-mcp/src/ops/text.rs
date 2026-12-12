@@ -8,8 +8,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use tlaku_doc::affine;
 use tlaku_doc::{
-    ObjectKind, TextAlign, TextDirection, TextKernGap, TextKernPair, TextKerning, TextObject,
-    TextVAlign,
+    LayerMode, ObjectKind, TextAlign, TextDirection, TextKernGap, TextKernPair, TextKerning,
+    TextObject, TextVAlign,
 };
 use tlaku_text::{Align, FontLibrary, KernGap, KernPair, TextDir, TextSpec, VAlign};
 
@@ -412,9 +412,21 @@ fn add_text_with(b: &mut Batch, p: &AddText, lib: &FontLibrary) -> ToolResult<Ef
     let mut obj = new_object(id.clone(), layer, ObjectKind::Text(text));
     obj.transform = affine::translate(at[0], at[1]);
     b.push(obj);
+    let mut notes = out.warnings;
+    // Un trazo abierto no se rellena: con la Hershey en una capa de relleno no saldría nada.
+    if lib.line_font(&spec.font_family).is_some()
+        && b.doc
+            .layer(layer)
+            .is_some_and(|l| l.mode == LayerMode::Fill)
+    {
+        notes.push(format!(
+            "'{id}' uses the single-line font '{}' in a fill layer: fill only hatches closed shapes, so the text would not engrave. Use an outline font (tlaku_list_fonts, kind outline) or put the text in a line layer.",
+            spec.font_family
+        ));
+    }
     Ok(Effects {
         created: vec![id],
-        notes: out.warnings,
+        notes,
         ..Effects::default()
     })
 }

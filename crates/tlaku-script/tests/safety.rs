@@ -110,6 +110,7 @@ fn the_op_language_has_no_machine_operation() {
             "duplicate",
             "fill_holes",
             "import_svg",
+            "morph",
             "offset",
             "polar_array",
             "remove_small",
@@ -246,7 +247,7 @@ fn tlaku_is_exactly_this() {
     );
     assert_eq!(
         got,
-        "doc,geo,measure,ops,rng,script|addShape,addText,boolean,bridges,close,delete,duplicate,fillHoles,importSvg,offset,polarArray,removeSmall,setLayer,simplify,split,transform"
+        "doc,geo,measure,ops,rng,script|addShape,addText,boolean,bridges,close,delete,duplicate,fillHoles,importSvg,morph,offset,polarArray,removeSmall,setLayer,simplify,split,transform"
     );
 }
 

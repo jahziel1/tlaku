@@ -79,7 +79,7 @@
       "readOnlyHint": false,
       "title": "Apply a batch of edits"
     },
-    "description": "Edit a document with an ATOMIC batch of operations: all are applied or none (an invalid one leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), offset, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later operations in the same batch can use them, and a group id selects all its objects. Pass base_revision to detect concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
+    "description": "Edit a document with an ATOMIC batch of operations: all are applied or none (an invalid one leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), offset, morph, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later operations in the same batch can use them, a group id (or `prefix_*`) selects many objects. Pass base_revision to detect concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -94,6 +94,10 @@
         },
         "dry_run": {
           "description": "Compute and report the result without changing the document. Default false.",
+          "type": "boolean"
+        },
+        "full_ids": {
+          "description": "List every id. Default false: lists over 20 show the first 20 (rest counted in `more`).",
           "type": "boolean"
         },
         "label": {
@@ -417,6 +421,10 @@
                     "minItems": 2,
                     "type": "array"
                   },
+                  "height_mm": {
+                    "description": "Scale proportionally so the box is this tall (mm).",
+                    "type": "number"
+                  },
                   "id": {
                     "description": "Base id of the imported objects: one object keeps it as is; several (one per color) become\n`<id>_1`, `<id>_2`... and share the group `<id>`, so `ids: [\"<id>\"]` in later\noperations moves them all. Omit to use \"svg\".",
                     "type": "string"
@@ -439,6 +447,13 @@
                     "description": "Keep one object per SVG element (path, rect, circle...) instead of one per color, so\nevery state/part of a map or drawing is its own object. The notes list `object id =\nelement name` (its inkscape:label, `<title>` or id). Default false.",
                     "type": "boolean"
                   },
+                  "only": {
+                    "description": "Import only elements with these names (inkscape:label, `<title>`, id, or the nearest\nnamed group's id); `abc*` is a prefix. Implies one_object_per_element.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "op": {
                     "const": "import_svg",
                     "type": "string"
@@ -447,9 +462,20 @@
                     "description": "Path of an `.svg` file inside an allowed folder. Give this or `svg`.",
                     "type": "string"
                   },
+                  "skip": {
+                    "description": "Leave out elements with these names (same rules as only).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "svg": {
                     "description": "SVG markup (up to 4 MB). Give this or `path`. Units: mm if the SVG says so, otherwise\n96 px per inch. The SVG's Y axis is flipped to the document's (Y up).",
                     "type": "string"
+                  },
+                  "width_mm": {
+                    "description": "Scale proportionally so the box is this wide (mm), e.g. an SVG in px. Not with height_mm.",
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -635,6 +661,10 @@
                     "description": "Distance in mm: positive grows the shapes outward (holes shrink), negative shrinks them.",
                     "type": "number"
                   },
+                  "each": {
+                    "description": "One result per object, nothing merges (shrink all puzzle pieces by the kerf). Default false.",
+                    "type": "boolean"
+                  },
                   "ids": {
                     "anyOf": [
                       {
@@ -647,7 +677,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Object or group ids; their closed shapes are offset together (overlaps merge)."
+                    "description": "Object or group ids; their closed shapes are offset together (overlaps merge) unless each."
                   },
                   "join": {
                     "description": "Corner style. Default round.",
@@ -659,7 +689,7 @@
                     "type": "string"
                   },
                   "keep_inputs": {
-                    "description": "Keep the input objects. Default true (an offset is usually an extra outline).",
+                    "description": "Keep the input objects. Default true (an offset is usually an extra outline). With each\nand false, each object changes in place (same id).",
                     "type": "boolean"
                   },
                   "layer": {
@@ -674,14 +704,14 @@
                         "type": "string"
                       }
                     ],
-                    "description": "Layer of the result. Default: the layer of the first object."
+                    "description": "Layer of the result. Default: the layer of the first object (with each, of each one)."
                   },
                   "op": {
                     "const": "offset",
                     "type": "string"
                   },
                   "result": {
-                    "description": "Id for the resulting object (default `offset_1`...).",
+                    "description": "Id for the resulting object (default `offset_1`...); with each, the base: `<result>_1`...",
                     "type": "string"
                   }
                 },
@@ -689,6 +719,63 @@
                   "op",
                   "ids",
                   "distance_mm"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Open (drop thin parts) or close (fill thin gaps) each object separately, in place.",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Each object is processed alone and changed in place (same id and layer); nothing merges."
+                  },
+                  "join": {
+                    "description": "Corner style. Default round.",
+                    "enum": [
+                      "round",
+                      "miter",
+                      "bevel"
+                    ],
+                    "type": "string"
+                  },
+                  "kind": {
+                    "oneOf": [
+                      {
+                        "const": "open",
+                        "description": "Shrink then grow: removes slivers and parts narrower than 2 x radius.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "close",
+                        "description": "Grow then shrink: fills gaps and slits narrower than 2 x radius.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "op": {
+                    "const": "morph",
+                    "type": "string"
+                  },
+                  "radius_mm": {
+                    "description": "Radius in mm, above 0, at most 100.",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids",
+                  "kind",
+                  "radius_mm"
                 ],
                 "type": "object"
               },
@@ -739,7 +826,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Object or group ids to delete."
+                    "description": "Object or group ids to delete (`prefix_*` works)."
                   },
                   "op": {
                     "const": "delete",
@@ -1164,12 +1251,30 @@
         "label": {
           "type": "string"
         },
+        "more": {
+          "description": "Ids not listed above (lists over 20 show only the first 20; see full_ids).",
+          "properties": {
+            "changed": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "created": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "deleted": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "object_count": {
           "minimum": 0,
           "type": "integer"
         },
         "objects": {
-          "description": "Boxes of the created and changed objects (at most 40).",
+          "description": "Boxes of the created and changed objects (first 20).",
           "items": {
             "properties": {
               "bbox_mm": {
@@ -1200,6 +1305,13 @@
           },
           "type": "array"
         },
+        "ranges": {
+          "description": "First .. last id and total of each long list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "results": {
           "items": {
             "properties": {
@@ -1225,6 +1337,24 @@
                 "description": "Position of the operation in the batch (0-based).",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "more": {
+                "description": "Cuántos ids de cada lista no se listan (solo las listas largas).",
+                "properties": {
+                  "changed": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "created": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "deleted": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
               },
               "notes": {
                 "description": "Warnings and useful details for this operation.",
@@ -3032,7 +3162,7 @@
       "readOnlyHint": false,
       "title": "Import a vector design"
     },
-    "description": "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one layer per color of the file; with layer, all of them to that layer. Returns the ids, group, layers and box in mm. For a bitmap use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
+    "description": "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one layer per color of the file; with layer, all of them to that layer. SVG: only/skip import just some named elements. The reply counts loose pieces and holes. Returns the ids, group, layers and box in mm. For a bitmap use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3052,6 +3182,10 @@
         },
         "doc_id": {
           "type": "string"
+        },
+        "full_ids": {
+          "description": "List every created id and name (default: the first 20 ids, 100 names).",
+          "type": "boolean"
         },
         "height_mm": {
           "description": "Scale everything proportionally so its box is this tall (mm).",
@@ -3083,9 +3217,23 @@
           "description": "SVG only: keep one object per SVG element (path, rect...) instead of one per color, so each\nstate or part is its own object. `names` in the reply maps object id to the element's\nname (inkscape:label, `<title>` or id). Default false.",
           "type": "boolean"
         },
+        "only": {
+          "description": "SVG only: import just elements with these names (inkscape:label, `<title>`, id, or the\nnearest named group's id); `abc*` is a prefix. Implies one_object_per_element.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "path": {
           "description": "Vector file inside an allowed folder (`.svg`, `.dxf`, `.pdf`, `.ai`, `.lbrn`, `.lbrn2`).",
           "type": "string"
+        },
+        "skip": {
+          "description": "SVG only: leave out elements with these names (same rules as only): labels, sea...",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "width_mm": {
           "description": "Scale everything proportionally so its box is this wide (mm). Give this or height_mm, or\nneither to keep the real size of the file.",
@@ -3111,11 +3259,20 @@
           "type": "array"
         },
         "created": {
-          "description": "Ids of the objects created.",
+          "description": "Ids of the objects created (first 20 when there are more; use group, or full_ids).",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "created_more": {
+          "description": "How many created ids are not listed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created_range": {
+          "description": "First .. last id and total, when the list is cut.",
+          "type": "string"
         },
         "doc_id": {
           "type": "string"
@@ -3139,6 +3296,37 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "material": {
+          "description": "Loose pieces, holes and open lines of what was imported (a lace-like file shows thousands\nof tiny pieces).",
+          "properties": {
+            "holes": {
+              "description": "Closed contours nested inside a piece.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "open_lines": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pieces": {
+              "description": "Loose pieces of material (outer closed contours).",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tiny_pieces": {
+              "description": "Pieces under 1 mm on their longest side.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "pieces",
+            "tiny_pieces",
+            "holes",
+            "open_lines"
+          ],
+          "type": "object"
         },
         "names": {
           "additionalProperties": {

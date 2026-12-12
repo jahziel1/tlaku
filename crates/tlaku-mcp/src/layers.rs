@@ -185,6 +185,27 @@ pub fn resolve_layer(doc: &mut Document, layer: &LayerRef, create: bool) -> Tool
     }
 }
 
+/// Como [`resolve_layer`] (creando si falta), pero una capa **nueva** nace en el modo `new_mode`
+/// (con la velocidad habitual de grabado si es de imagen). Una capa que ya existe no se toca.
+pub fn resolve_layer_as(
+    doc: &mut Document,
+    layer: &LayerRef,
+    new_mode: Option<LayerMode>,
+) -> ToolResult<Rgb> {
+    let existed = find_layer(doc, layer).is_ok();
+    let color = resolve_layer(doc, layer, true)?;
+    if !existed
+        && let Some(mode) = new_mode
+        && let Some(l) = doc.layers.iter_mut().find(|l| l.color == color)
+    {
+        l.mode = mode;
+        if mode == LayerMode::Image {
+            l.speed = LayerSettings::for_images().speed;
+        }
+    }
+    Ok(color)
+}
+
 /// Capa por omisión de un objeto nuevo: la primera del documento (se crea una si no hay).
 pub fn default_layer(doc: &mut Document) -> Rgb {
     if let Some(l) = doc.layers.first() {

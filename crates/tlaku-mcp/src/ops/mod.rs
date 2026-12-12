@@ -11,7 +11,8 @@
 //! | `import_svg`| texto SVG o archivo permitido                                   | `svg.rs`      |
 //! | `transform` | mover, escalar, rotar, espejo, `fit_into`                       | `modify.rs`   |
 //! | `boolean`   | unión, diferencia, intersección, xor (`tlaku-geom`)             | `modify.rs`   |
-//! | `offset`    | contorno paralelo hacia afuera o adentro                        | `modify.rs`   |
+//! | `offset`    | contorno paralelo hacia afuera o adentro (`each`: objeto por objeto) | `modify.rs` |
+//! | `morph`     | apertura o cierre morfológico de cada objeto, en su sitio       | `morph.rs`    |
 //! | `close`     | cierra contornos casi cerrados                                  | `modify.rs`   |
 //! | `delete`, `duplicate`, `set_layer`                                              | `modify.rs`   |
 //! | `simplify`  | menos nodos dentro de una tolerancia (`tlaku-geom`)             | `clean.rs`    |
@@ -30,6 +31,7 @@ mod bridges;
 mod clean;
 mod geom;
 mod modify;
+mod morph;
 mod polar;
 mod shapes;
 mod split;
@@ -37,6 +39,7 @@ pub mod stencil;
 mod svg;
 mod text;
 
+pub use svg::{PieceStats, filter_by_names, piece_stats};
 pub use text::{MeasureText, measure_text};
 
 use crate::error::{ToolError, ToolResult};
@@ -75,6 +78,8 @@ pub enum Op {
     Boolean(modify::BooleanOp),
     /// Grow (positive distance) or shrink (negative) closed shapes; creates a new object.
     Offset(modify::OffsetOp),
+    /// Open (drop thin parts) or close (fill thin gaps) each object separately, in place.
+    Morph(morph::MorphOp),
     /// Close open contours whose end points are within a tolerance.
     Close(modify::CloseOp),
     /// Delete objects (or whole groups).
@@ -111,6 +116,7 @@ impl Op {
             Op::Transform(_) => "transform",
             Op::Boolean(_) => "boolean",
             Op::Offset(_) => "offset",
+            Op::Morph(_) => "morph",
             Op::Close(_) => "close",
             Op::Delete(_) => "delete",
             Op::Duplicate(_) => "duplicate",
@@ -125,7 +131,26 @@ impl Op {
     }
 }
 
-/// Uno o varios ids: `"base"` o `["base", "aro"]`. Un id puede ser de objeto o de grupo.
+/// Ids que una respuesta lista completos; con más se resume (los primeros y cuántos faltan).
+pub const MAX_IDS: usize = 20;
+
+/// Los primeros [`MAX_IDS`] ids y cuántos se quedaron fuera (0 con `full` o si caben).
+pub fn compact_ids(mut ids: Vec<String>, full: bool) -> (Vec<String>, usize) {
+    if full || ids.len() <= MAX_IDS {
+        return (ids, 0);
+    }
+    let more = ids.len() - MAX_IDS;
+    ids.truncate(MAX_IDS);
+    (ids, more)
+}
+
+/// `a_1 .. a_250 (250 ids)` para una lista larga; `None` si es corta.
+pub fn id_range(ids: &[String]) -> Option<String> {
+    (ids.len() > MAX_IDS)
+        .then(|| format!("{} .. {} ({} ids)", ids[0], ids[ids.len() - 1], ids.len()))
+}
+
+/// Object or group ids; a trailing `*` is a prefix: `"state_*"`.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum IdList {
@@ -301,6 +326,7 @@ impl<'a> Batch<'a> {
                 Op::Transform(p) => modify::transform(self, p),
                 Op::Boolean(p) => modify::boolean(self, p),
                 Op::Offset(p) => modify::offset(self, p),
+                Op::Morph(p) => morph::morph(self, p),
                 Op::Close(p) => modify::close(self, p),
                 Op::Delete(p) => modify::delete(self, p),
                 Op::Duplicate(p) => modify::duplicate(self, p),
@@ -367,7 +393,21 @@ impl<'a> Batch<'a> {
         let mut out: Vec<usize> = Vec::new();
         for r in refs {
             let mut found = false;
-            if let Some(i) = self.doc.objects.iter().position(|o| o.id == *r) {
+            if let Some(prefix) = r.strip_suffix('*') {
+                if prefix.is_empty() {
+                    fail!("Give a prefix before '*' (for example \"state_*\"), not just '*'.");
+                }
+                for (i, o) in self.doc.objects.iter().enumerate() {
+                    let hit = o.id.starts_with(prefix)
+                        || o.group.as_deref().is_some_and(|g| g.starts_with(prefix));
+                    if hit {
+                        found = true;
+                        if !out.contains(&i) {
+                            out.push(i);
+                        }
+                    }
+                }
+            } else if let Some(i) = self.doc.objects.iter().position(|o| o.id == *r) {
                 found = true;
                 if !out.contains(&i) {
                     out.push(i);

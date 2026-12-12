@@ -10,7 +10,7 @@ use crate::compare::{TraceMemo, TraceRegion};
 use crate::describe::{BBox, bbox_of, count_nodes, layer_name, r3};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
-use crate::layers::{LayerRef, default_layer, resolve_layer};
+use crate::layers::{LayerRef, default_layer, resolve_layer, resolve_layer_as};
 use crate::ops::stencil::{StencilParams, make_stencil};
 use crate::ops::{Batch, FLATTEN_MM, check_id, new_object, positive};
 use crate::project::write_atomic;
@@ -1252,7 +1252,7 @@ impl TlakuServer {
 
             let mut batch = Batch::new(d.doc.clone(), &self.shared.allowed);
             let color = match &input.layer {
-                Some(l) => resolve_layer(&mut batch.doc, l, true)?,
+                Some(l) => resolve_layer_as(&mut batch.doc, l, Some(LayerMode::Image))?,
                 None => {
                     match batch
                         .doc
