@@ -79,6 +79,12 @@ export interface DocumentSlice {
   cutObjects: (ids: string[]) => number;
   /** Pega el portapapeles (desplazado, o en el mismo lugar con `inPlace`) y devuelve los ids nuevos. */
   pasteObjects: (opts?: { inPlace?: boolean }) => string[];
+  /**
+   * Inserta copias de `clip` (ids nuevos, capas que falten con sus ajustes de origen) como UN paso de
+   * historial con `label`, desplazadas `offset` mm (0 = en el mismo lugar). Es lo que comparten pegar y
+   * «Copiar a la pestaña…». Devuelve los ids nuevos.
+   */
+  insertCopies: (clip: Pick<ClipboardData, 'objects' | 'layers'>, opts?: { offset?: number; label?: I18nKey }) => string[];
   setObjectFlags: (ids: string[], flags: Partial<Pick<DesignObject, 'locked' | 'hidden'>>) => void;
 
   /**
@@ -413,12 +419,10 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
       return n;
     },
 
-    pasteObjects: ({ inPlace = false } = {}) => {
-      const clip = get().clipboard;
-      if (!clip || clip.objects.length === 0) return [];
-      const offset = inPlace ? 0 : get().prefs.duplicateOffset * (clip.pastes + 1);
+    insertCopies: (clip, { offset = 0, label = 'history.paste' } = {}) => {
       const created: string[] = [];
-      commit('history.paste', (doc) => {
+      if (clip.objects.length === 0) return created;
+      commit(label, (doc) => {
         created.length = 0;
         const taken = new Set(doc.objects.map((o) => o.id));
         const copies = regroupCopies(
@@ -439,6 +443,14 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set, get) => {
           .map((c) => makeLayer(c, paletteName(c)));
         return { ...doc, objects: [...doc.objects, ...copies], layers: [...doc.layers, ...missing, ...stray] };
       });
+      return created;
+    },
+
+    pasteObjects: ({ inPlace = false } = {}) => {
+      const clip = get().clipboard;
+      if (!clip || clip.objects.length === 0) return [];
+      const offset = inPlace ? 0 : get().prefs.duplicateOffset * (clip.pastes + 1);
+      const created = get().insertCopies(clip, { offset, label: 'history.paste' });
       if (!inPlace) set((s) => ({ clipboard: s.clipboard && { ...s.clipboard, pastes: s.clipboard.pastes + 1 } }));
       return created;
     },

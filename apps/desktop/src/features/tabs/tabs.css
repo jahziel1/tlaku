@@ -163,3 +163,13 @@
 .tabmenu__item[aria-disabled='true'] {
   color: var(--text-faint);
 }
+
+/* Una selección arrastrada desde el lienzo está sobre esta pestaña: al soltarla se copia (o se mueve con Mayús). */
+.tab[data-drop] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-subtle);
+}
+.tab[data-drop='move'] {
+  outline-style: solid;
+}

@@ -118,6 +118,13 @@ export interface TabsSlice {
    */
   runInTab: <T>(id: string, fn: () => T) => T | undefined;
   noteJobOrigin: (origin: JobOrigin | null) => void;
+  /**
+   * Manda objetos de la pestaña activa a la pestaña `targetId`: los copia (con las capas que falten) en el
+   * mismo lugar, como UN paso de deshacer del destino, y deja esa pestaña activa con las copias seleccionadas.
+   * Con `move` además los quita del origen (otro paso de deshacer, aparte; los bloqueados no se mueven).
+   * Devuelve los ids nuevos, o `null` si no había nada que mandar o el destino no existe / es el activo.
+   */
+  sendObjectsToTab: (ids: string[], targetId: string, opts?: { move?: boolean }) => string[] | null;
 }
 
 /** Datos de una pestaña, vistos por la barra y los diálogos. */
@@ -434,6 +441,30 @@ export const createTabsSlice: SliceCreator<TabsSlice> = (set, get) => {
     },
 
     noteJobOrigin: (jobOrigin) => set({ jobOrigin }),
+
+    sendObjectsToTab: (ids, targetId, opts) => {
+      const s = get();
+      const move = opts?.move === true;
+      if (targetId === s.activeTabId || !s.tabs.some((e) => e.id === targetId && e.data)) return null;
+      const want = new Set(ids);
+      const objects = s.doc.objects.filter((o) => want.has(o.id) && !(move && o.locked));
+      if (objects.length === 0) return null;
+      const used = new Set(objects.map((o) => o.layer.toLowerCase()));
+      const layers = s.doc.layers.filter((l) => used.has(l.color.toLowerCase()));
+      const made = s.runInTab(targetId, () => {
+        const created = get().insertCopies({ objects, layers }, { label: 'history.sendToTab' });
+        get().select(created);
+        return created;
+      });
+      if (!made || made.length === 0) return null;
+      if (move) {
+        const gone = new Set(objects.map((o) => o.id));
+        get().applyDocChange('history.moveToTab', (doc) => ({ ...doc, objects: doc.objects.filter((o) => !gone.has(o.id)) }));
+        get().pruneSelection();
+      }
+      get().activateTab(targetId);
+      return made;
+    },
   };
 };
 

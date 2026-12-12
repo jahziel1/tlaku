@@ -19,11 +19,22 @@ El botón **+** (o `Ctrl/Cmd+T`) abre una pestaña vacía. Arrastra una pestaña
 | Cerrar las demás pestañas | Deja solo esta. Si varias tienen cambios, una sola pregunta con la lista |
 | Duplicar pestaña | Copia el documento a una pestaña nueva, a su derecha. La copia **no tiene archivo** y cuenta como con cambios sin guardar: guárdala para conservarla |
 | Mover a la izquierda / a la derecha | Reordena sin arrastrar (sirve con teclado) |
+| Copiar aquí la selección / Mover aquí la selección | Mandan a **esta** pestaña lo que tienes seleccionado en la pestaña activa (ver [Mandar objetos a otra pestaña](#mandar-objetos-a-otra-pestana)). Apagadas en la pestaña activa o sin selección |
 | Mover a una ventana nueva | Pasa la pestaña a otra ventana de Tlaku (ver abajo). No está disponible si es la única pestaña |
 
 > **Todavía no hay** «Mostrar en la carpeta»: la app no tiene permiso para abrir el explorador de archivos del sistema.
 
 Con muchas pestañas, la barra se desplaza y la activa siempre queda a la vista. En el [modo sencillo](01b-modo-sencillo.md) la barra solo aparece si ya hay más de una pestaña.
+
+## Mandar objetos a otra pestaña
+
+Tres formas, con el mismo resultado: los objetos llegan al **mismo lugar** (mismas coordenadas), con sus capas (si la capa no existe en el destino, se crea con los ajustes de origen, como al pegar), la pestaña de destino pasa a ser la activa y las copias quedan **seleccionadas**. En el destino es **un solo paso** de Deshacer («Recibir de otra pestaña»).
+
+- **Arrastrando:** agarra la selección en el lienzo y suéltala sobre otra pestaña de la barra (se resalta con un borde punteado y el consejo junto al puntero lo dice). Suéltala con **Mayús** apretada para **mover** en vez de copiar. Si sueltas sobre la pestaña activa o fuera de la barra, es un movimiento normal dentro del documento.
+- **Con el menú de la pestaña:** clic derecho (o la tecla de menú) en la pestaña de destino › **Copiar aquí la selección** o **Mover aquí la selección**.
+- **Con comandos (teclado):** menú Edición › **Copiar la selección a la pestaña…** o **Mover la selección a la pestaña…**; un cuadro pregunta a cuál. Se pueden asignar atajos en Preferencias › Atajos.
+
+**Mover** quita los objetos del documento de origen (un paso de Deshacer propio, ahí) y los pone en el destino (otro paso, allá): se deshace en cada pestaña por separado. Los objetos **bloqueados** se pueden copiar, pero no mover: se quedan donde están. El portapapeles no se toca.
 
 ## Qué es de cada pestaña y qué es de toda la ventana
 
