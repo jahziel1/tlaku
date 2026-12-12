@@ -420,14 +420,29 @@ fn auto_shift(teeth: u32, alpha: f64) -> f64 {
 struct Shift {
     x: f64,
     tip_cut: f64,
+    /// Acortamiento extra de la cabeza (mm) del modo automático, para que el diente no acabe en
+    /// punta.
+    tip_trim: f64,
 }
 
 impl Shift {
     const NONE: Shift = Shift {
         x: 0.0,
         tip_cut: 0.0,
+        tip_trim: 0.0,
     };
+
+    fn of(x: f64, tip_cut: f64) -> Shift {
+        Shift {
+            x,
+            tip_cut,
+            tip_trim: 0.0,
+        }
+    }
 }
+
+/// Espesor mínimo de la cabeza del diente que busca el modo automático, en módulos.
+const MIN_TIP_WIDTH: f64 = 0.25;
 
 /// Datos de funcionamiento de un par exterior con desplazamientos.
 #[derive(Debug, Clone, Copy)]
@@ -508,13 +523,47 @@ impl Ctx {
             teeth,
             module: m,
             alpha: self.alpha,
-            tip_radius: m * (f64::from(teeth) / 2.0 + 1.0 + shift.x - shift.tip_cut),
+            tip_radius: m * (f64::from(teeth) / 2.0 + 1.0 + shift.x - shift.tip_cut)
+                - shift.tip_trim,
             root_radius: m * (f64::from(teeth) / 2.0 - 1.0 + shift.x) - self.clearance,
             thickness: self.thickness() + 2.0 * shift.x * m * self.alpha.tan(),
             fillet_max: if self.fillet { 0.3 * self.module } else { 0.0 },
             clearance: self.clearance,
             tolerance: self.tol,
         }
+    }
+
+    /// Cuánto hay que acortar la cabeza (mm) para que el diente mida `MIN_TIP_WIDTH·m` en la
+    /// punta; 0 si ya alcanza o si ni siquiera acortando hasta el círculo base se llega (entonces
+    /// el generador da el error de punta).
+    fn tip_trim_for(&self, teeth: u32, shift: Shift) -> f64 {
+        let prof = self.external(teeth, shift);
+        let want = MIN_TIP_WIDTH * self.module;
+        let top = prof.tip_radius;
+        if width_at(&prof, top) >= want {
+            return 0.0;
+        }
+        // El espesor sube al bajar por el flanco (hasta casi el círculo base): se busca desde la
+        // cabeza hacia adentro el primer radio que alcanza el mínimo y se afina por bisección.
+        let floor = prof.base_radius().max(prof.root_radius) + 1e-6;
+        if top <= floor {
+            return 0.0;
+        }
+        const STEPS: usize = 400;
+        let radius_at = |i: usize| top - (top - floor) * i as f64 / STEPS as f64;
+        let Some(hit) = (1..=STEPS).find(|&i| width_at(&prof, radius_at(i)) >= want) else {
+            return 0.0;
+        };
+        let (mut thin, mut thick) = (radius_at(hit - 1), radius_at(hit));
+        for _ in 0..60 {
+            let mid = 0.5 * (thin + thick);
+            if width_at(&prof, mid) >= want {
+                thick = mid;
+            } else {
+                thin = mid;
+            }
+        }
+        top - thick
     }
 
     /// Hueco de la corona: engranaje exterior con cabeza y pie intercambiados.
@@ -532,6 +581,12 @@ impl Ctx {
             tolerance: self.tol,
         }
     }
+}
+
+/// Espesor del diente sobre el arco del círculo de radio `radius`: `s_a = d_a·(s/d + inv α −
+/// inv α_a)` de los libros de texto (negativo si los flancos ya se cruzaron).
+fn width_at(prof: &Profile, radius: f64) -> f64 {
+    2.0 * radius * prof.half_angle(radius)
 }
 
 fn profile_error(e: ProfileError, ctx: &Ctx, field: &str, teeth: u32) -> PartsError {
@@ -704,9 +759,17 @@ fn external_gear(
     if tip_width > 0.0 && tip_width < 0.2 * ctx.module {
         warnings.push(tr!("parts.gears.thin_tip", width = round2(tip_width)));
     }
-    let outline = prof
-        .outline(rotation)
-        .map_err(|e| profile_error(e, ctx, tooth_field, teeth))?;
+    let outline = prof.outline(rotation).map_err(|e| match e {
+        ProfileError::PointedTip if p.shift_mode != ShiftMode::Auto => PartsError::field(
+            tooth_field,
+            tr!(
+                "parts.gears.pointed_shift",
+                teeth = teeth,
+                angle = ctx.alpha.to_degrees().round()
+            ),
+        ),
+        e => profile_error(e, ctx, tooth_field, teeth),
+    })?;
     let mut contours = vec![poly(outline, center)];
 
     let root = prof.root_radius;
@@ -795,13 +858,66 @@ fn path_of_contact(tip: f64, base: f64) -> f64 {
     (tip * tip - base * base).max(0.0).sqrt()
 }
 
-/// Avisa si la relación de contacto transversal (largo del camino de contacto entre el paso
-/// base) es baja: con menos de 1,2 el par engrana a tirones.
-fn warn_contact(ctx: &Ctx, line: f64, warnings: &mut Vec<String>) {
-    let eps = line / (PI * ctx.module * ctx.alpha.cos());
+/// Largo del camino de contacto de un par exterior a la distancia `center` y ángulo de
+/// funcionamiento `alpha_w`.
+fn pair_line(p1: &Profile, p2: &Profile, center: f64, alpha_w: f64) -> f64 {
+    path_of_contact(p1.tip_radius, p1.base_radius())
+        + path_of_contact(p2.tip_radius, p2.base_radius())
+        - center * alpha_w.sin()
+}
+
+/// Relación de contacto transversal: largo del camino de contacto entre el paso base.
+fn contact_ratio(ctx: &Ctx, line: f64) -> f64 {
+    line / (PI * ctx.module * ctx.alpha.cos())
+}
+
+/// Avisa si la relación de contacto transversal es baja: con menos de 1,2 el par engrana a
+/// tirones.
+fn warn_contact(eps: f64, warnings: &mut Vec<String>) {
     if eps < 1.2 {
         warnings.push(tr!("parts.gears.contact", ratio = round2(eps)));
     }
+}
+
+/// Avisos del modo automático: cuánto se acortó la cabeza de cada engranaje (`antes` → `después`).
+fn trim_notes(ctx: &Ctx, gears: &[(u32, Shift, Shift)], warnings: &mut Vec<String>) {
+    for &(teeth, before, after) in gears {
+        if after.tip_trim <= 0.0 {
+            continue;
+        }
+        let (pb, pa) = (ctx.external(teeth, before), ctx.external(teeth, after));
+        warnings.push(tr!(
+            "parts.gears.tip_trim",
+            teeth = teeth,
+            cut = round2(after.tip_trim),
+            from = round2(2.0 * pb.tip_radius),
+            to = round2(2.0 * pa.tip_radius),
+            width = round2(width_at(&pa, pa.tip_radius)),
+            min = round2(MIN_TIP_WIDTH * ctx.module)
+        ));
+    }
+}
+
+/// Tras acortar la cabeza: avisa cómo baja la relación de contacto, y si queda por debajo de 1 el
+/// par ya no engrana de forma continua (error).
+fn check_trimmed_contact(
+    warnings: &mut Vec<String>,
+    before: f64,
+    after: f64,
+) -> Result<(), PartsError> {
+    if after < 1.0 {
+        return Err(PartsError::general(tr!(
+            "parts.gears.contact_lost",
+            before = round2(before),
+            after = round2(after)
+        )));
+    }
+    warnings.push(tr!(
+        "parts.gears.tip_trim_contact",
+        before = round2(before),
+        after = round2(after)
+    ));
+    Ok(())
 }
 
 fn to_u32(field: &str, v: i32, lo: i32, hi: i32) -> Result<u32, PartsError> {
@@ -810,6 +926,17 @@ fn to_u32(field: &str, v: i32, lo: i32, hi: i32) -> Result<u32, PartsError> {
 }
 
 impl GearParams {
+    /// Con el modo automático, acorta la cabeza lo justo para que el diente no acabe en punta.
+    fn trimmed(&self, ctx: &Ctx, teeth: u32, shift: Shift) -> Shift {
+        if self.shift_mode != ShiftMode::Auto {
+            return shift;
+        }
+        Shift {
+            tip_trim: ctx.tip_trim_for(teeth, shift),
+            ..shift
+        }
+    }
+
     /// Coeficiente de desplazamiento del engranaje de `teeth` dientes (`second` = el segundo de un
     /// par) según el modo.
     fn shift_for(&self, teeth: u32, alpha: f64, second: bool) -> f64 {
@@ -872,10 +999,9 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
     match p.kind {
         Kind::Single => {
             let z = to_u32("teeth", p.teeth, 6, 200)?;
-            let shift = Shift {
-                x: p.shift_for(z, ctx.alpha, false),
-                tip_cut: 0.0,
-            };
+            let plain = Shift::of(p.shift_for(z, ctx.alpha, false), 0.0);
+            let shift = p.trimmed(&ctx, z, plain);
+            trim_notes(&ctx, &[(z, plain, shift)], &mut warnings);
             let g = external_gear(
                 &ctx,
                 p,
@@ -910,16 +1036,8 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                     nominal = round2(module * f64::from(z1 + z2) / 2.0)
                 ));
             }
-            let (s1, s2) = (
-                Shift {
-                    x: x1,
-                    tip_cut: w.tip_cut,
-                },
-                Shift {
-                    x: x2,
-                    tip_cut: w.tip_cut,
-                },
-            );
+            let (u1, u2) = (Shift::of(x1, w.tip_cut), Shift::of(x2, w.tip_cut));
+            let (s1, s2) = (p.trimmed(&ctx, z1, u1), p.trimmed(&ctx, z2, u2));
             let (second_at, second_rot) = match p.layout {
                 Layout::Meshed => (Point::new(c, 0.0), PI - PI / f64::from(z2)),
                 Layout::Separate => (origin, PI - PI / f64::from(z2)),
@@ -953,10 +1071,17 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                 &mut warnings,
             )?;
             let (p1, p2) = (ctx.external(z1, s1), ctx.external(z2, s2));
-            let line = path_of_contact(p1.tip_radius, p1.base_radius())
-                + path_of_contact(p2.tip_radius, p2.base_radius())
-                - c * w.alpha.sin();
-            warn_contact(&ctx, line, &mut warnings);
+            let line = pair_line(&p1, &p2, c, w.alpha);
+            let ratio = contact_ratio(&ctx, line);
+            if s1.tip_trim > 0.0 || s2.tip_trim > 0.0 {
+                let before = contact_ratio(
+                    &ctx,
+                    pair_line(&ctx.external(z1, u1), &ctx.external(z2, u2), c, w.alpha),
+                );
+                trim_notes(&ctx, &[(z1, u1, s1), (z2, u2, s2)], &mut warnings);
+                check_trimmed_contact(&mut warnings, before, ratio)?;
+            }
+            warn_contact(ratio, &mut warnings);
             sets.push((
                 "gear_1",
                 tr!("parts.gears.name.gear", teeth = z1),
@@ -1010,7 +1135,7 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
             let line = path_of_contact(p1.tip_radius, p1.base_radius())
                 - path_of_contact(ring_tip, rb2)
                 + c * ctx.alpha.sin();
-            warn_contact(&ctx, line, &mut warnings);
+            warn_contact(contact_ratio(&ctx, line), &mut warnings);
             sets.push((
                 "pinion",
                 tr!("parts.gears.name.pinion", teeth = z1),
@@ -1046,6 +1171,8 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                 let z1 = to_u32("teeth", p.teeth, 6, 200)?;
                 let r1 = module * f64::from(z1) / 2.0;
                 let x1 = p.shift_for(z1, ctx.alpha, false);
+                let u1 = Shift::of(x1, 0.0);
+                let s1 = p.trimmed(&ctx, z1, u1);
                 let rot = -PI / 2.0 - PI / f64::from(z1);
                 let (pinion_at, dx, dy) = match p.layout {
                     // El diente central de la cremallera queda bajo el centro del piñón; su línea
@@ -1067,10 +1194,7 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                         bore_field: "bore_mm",
                         center: pinion_at,
                         rotation: rot,
-                        shift: Shift {
-                            x: x1,
-                            tip_cut: 0.0,
-                        },
+                        shift: s1,
                     },
                     &mut warnings,
                 )?;
@@ -1078,16 +1202,17 @@ pub fn gears_parts(p: &GearParams) -> Result<Generated, PartsError> {
                     .into_iter()
                     .map(|q| Point::new(q.x + dx, q.y + dy))
                     .collect();
-                let p1 = ctx.external(
-                    z1,
-                    Shift {
-                        x: x1,
-                        tip_cut: 0.0,
-                    },
-                );
-                let line = path_of_contact(p1.tip_radius, p1.base_radius()) - r1 * ctx.alpha.sin()
-                    + (1.0 - x1) * ctx.module / ctx.alpha.sin();
-                warn_contact(&ctx, line, &mut warnings);
+                let rack_line = |p1: &Profile| {
+                    path_of_contact(p1.tip_radius, p1.base_radius()) - r1 * ctx.alpha.sin()
+                        + (1.0 - x1) * ctx.module / ctx.alpha.sin()
+                };
+                let ratio = contact_ratio(&ctx, rack_line(&ctx.external(z1, s1)));
+                if s1.tip_trim > 0.0 {
+                    let before = contact_ratio(&ctx, rack_line(&ctx.external(z1, u1)));
+                    trim_notes(&ctx, &[(z1, u1, s1)], &mut warnings);
+                    check_trimmed_contact(&mut warnings, before, ratio)?;
+                }
+                warn_contact(ratio, &mut warnings);
                 sets.push((
                     "pinion",
                     tr!("parts.gears.name.pinion", teeth = z1),
