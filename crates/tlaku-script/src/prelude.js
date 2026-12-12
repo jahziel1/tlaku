@@ -220,7 +220,7 @@
       const o = opts === undefined || opts === null ? {} : opts;
       if (typeof o !== 'object' || Array.isArray(o)) throw new TypeError('measure.text: the options must be an object.');
       if (o.size_mm === undefined) throw new TypeError('measure.text: `size_mm` is required.');
-      return JSON.parse(native.measure(JSON.stringify({ text, font: o.font, size_mm: o.size_mm, bold: o.bold, italic: o.italic, letter_spacing_mm: o.letter_spacing_mm })));
+      return JSON.parse(native.measure(JSON.stringify({ text, font: o.font, size_mm: o.size_mm, bold: o.bold, italic: o.italic, letter_spacing_mm: o.letter_spacing_mm, direction: o.direction, kerning: o.kerning })));
     },
   });
 

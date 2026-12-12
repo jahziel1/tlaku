@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use tlaku_core::Bounds;
 use tlaku_core::bezpath::{BezPath, PathSeg};
-use tlaku_doc::{DesignObject, Document, LayerMode, LayerSettings, ObjectKind};
+use tlaku_doc::{DesignObject, Document, LayerMode, LayerSettings, ObjectKind, TextDirection};
 
 /// Caja `[x_min, y_min, x_max, y_max]` en mm (origen abajo a la izquierda, Y hacia arriba).
 pub type BBox = [f64; 4];
@@ -55,9 +55,40 @@ pub struct ObjectInfo {
     /// Text content, for `text` objects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Base direction of a `text` object when it is forced: `ltr` or `rtl`; absent means `auto`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    /// Manual kerning of a `text` object (thousandths of an em); absent when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kerning: Option<KerningInfo>,
     /// Area of material in mm2 (closed contours, holes subtracted). Only in tlaku_list_objects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub area_mm2: Option<f64>,
+}
+
+/// Kerning manual de un texto, tal como se pidió a `add_text`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct KerningInfo {
+    /// Rules for every occurrence of a pair of characters.
+    pub pairs: Vec<KernPairInfo>,
+    /// Adjustments of specific gaps.
+    pub gaps: Vec<KernGapInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct KernPairInfo {
+    /// The two characters, in logical order.
+    pub pair: String,
+    /// Thousandths of an em.
+    pub value: f64,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct KernGapInfo {
+    /// Position of the character after the gap, from 0, over the whole text.
+    pub index: u32,
+    /// Thousandths of an em.
+    pub value: f64,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -181,6 +212,39 @@ pub fn object_info(doc: &Document, obj: &DesignObject) -> ObjectInfo {
         locked: obj.locked,
         text: match &obj.kind {
             ObjectKind::Text(t) => Some(t.text.clone()),
+            _ => None,
+        },
+        direction: match &obj.kind {
+            ObjectKind::Text(t) => match t.direction {
+                Some(TextDirection::Ltr) => Some("ltr".to_string()),
+                Some(TextDirection::Rtl) => Some("rtl".to_string()),
+                _ => None,
+            },
+            _ => None,
+        },
+        kerning: match &obj.kind {
+            ObjectKind::Text(t) => t
+                .kerning
+                .as_ref()
+                .filter(|k| !k.pairs.is_empty() || !k.gaps.is_empty())
+                .map(|k| KerningInfo {
+                    pairs: k
+                        .pairs
+                        .iter()
+                        .map(|p| KernPairInfo {
+                            pair: p.pair.clone(),
+                            value: p.value,
+                        })
+                        .collect(),
+                    gaps: k
+                        .gaps
+                        .iter()
+                        .map(|g| KernGapInfo {
+                            index: g.index,
+                            value: g.value,
+                        })
+                        .collect(),
+                }),
             _ => None,
         },
         area_mm2: None,

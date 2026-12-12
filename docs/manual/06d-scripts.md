@@ -49,6 +49,7 @@ tlaku.script({
 - `run(p)` recibe en `p` los valores del formulario, ya validados.
 - `tlaku.doc` es el diseño **de solo lectura**: `layers`, `objects`, `selection`, `bounds_mm`, la cama de la máquina `bed_mm` y la función `outline(id, tol_mm)` (ver abajo).
 - `tlaku.ops.*` son las operaciones de diseño. Son las mismas del servidor MCP (`tlaku_apply_ops`): `addShape`, `addText`, `transform`, `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer`, `simplify`, `removeSmall`, `bridges`, `split`, `fillHoles`, `polarArray` e `importSvg` (el SVG va como **texto**, ver abajo). Cada una devuelve el id de lo que crea, para usarlo en la siguiente.
+- `addText` acepta, además de `text`, `size_mm`, `at`, `align`, `valign`, `font`, `bold`, `italic`, `letter_spacing_mm` y `line_spacing`, la **dirección** del texto y el **kerning manual**, igual que el panel de texto: `direction: 'auto' | 'ltr' | 'rtl'` (árabe y hebreo se escriben en orden lógico y el motor los reordena) y `kerning: { pairs: [{ pair: 'AV', value: -80 }], gaps: [{ index: 3, value: 25 }] }`, con valores en milésimas de em de -1000 a 1000 (negativo acerca las letras); `pair` son exactamente dos caracteres (hasta 200 pares) y `index` es la posición del carácter que va después del hueco, de 1 en adelante (hasta 500 huecos). Un valor fuera de rango o un campo desconocido es un error en la línea de la llamada. La fuente por omisión (de un trazo) no trae letras árabes ni hebreas: elige una con `font`.
 - El orden de las operaciones importa; todas se aplican juntas o ninguna.
 
 ## Parámetros
@@ -80,7 +81,7 @@ Todas son funciones puras: no tocan nada y no cambian entre una vista previa y l
 | `tlaku.geo.range(n)`, `range(a, b)`, `range(a, b, paso)` | lista de números (hasta 100 000) |
 | `tlaku.geo.round(n, decimales)` | redondea |
 | `tlaku.geo.bboxUnion(...cajas)`, `bboxCenter(caja)` | caja que envuelve varias cajas `[x0, y0, x1, y1]` y su centro |
-| `tlaku.measure.text(texto, { size_mm, font, bold, italic, letter_spacing_mm })` | `{ w_mm, h_mm }`: la caja que tendría ese texto con `addText` (el mismo motor de texto; hasta 500 llamadas y 2000 caracteres) |
+| `tlaku.measure.text(texto, { size_mm, font, bold, italic, letter_spacing_mm, direction, kerning })` | `{ w_mm, h_mm }`: la caja que tendría ese texto con `addText` (el mismo motor de texto; `direction` y `kerning` son los de `addText`; hasta 500 llamadas y 2000 caracteres) |
 | `tlaku.rng(semilla)` | generador con semilla: `r()` da un número en [0, 1); `r.int(a, b)`, `r.range(a, b)`, `r.pick(lista)` y `r.shuffle(lista)`. La misma semilla da siempre lo mismo |
 | `tlaku.doc.find(id)` | el objeto con ese id, o `null` |
 | `tlaku.doc.byLayer(nombre)` | los objetos de una capa (sin distinguir mayúsculas) |

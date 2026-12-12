@@ -464,14 +464,24 @@ fn measure<'js>(
         ));
     }
     let num = |k: &str| v.get(k).and_then(Json::as_f64);
-    let m = MeasureText {
+    let mut m = MeasureText {
         text: text.to_string(),
         font: v.get("font").and_then(Json::as_str).map(String::from),
         size_mm: num("size_mm").unwrap_or(f64::NAN),
         bold: v.get("bold").and_then(Json::as_bool).unwrap_or(false),
         italic: v.get("italic").and_then(Json::as_bool).unwrap_or(false),
         letter_spacing_mm: num("letter_spacing_mm").unwrap_or(0.0),
+        ..MeasureText::default()
     };
+    m.set_text_options(v.get("direction"), v.get("kerning"))
+        .map_err(|e| {
+            throw_coded(
+                ctx,
+                "measure",
+                &format!("tlaku.measure.text: {}", e.message()),
+                None,
+            )
+        })?;
     let (w, h) = measure_text(&m).map_err(|e| {
         throw_coded(
             ctx,

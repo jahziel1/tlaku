@@ -49,6 +49,7 @@ tlaku.script({
 - `run(p)` receives the form values in `p`, already validated.
 - `tlaku.doc` is the design, **read-only**: `layers`, `objects`, `selection`, `bounds_mm`, the machine bed `bed_mm` and the function `outline(id, tol_mm)` (see below).
 - `tlaku.ops.*` are the design operations. They are the same as the MCP server's (`tlaku_apply_ops`): `addShape`, `addText`, `transform`, `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer`, `simplify`, `removeSmall`, `bridges`, `split`, `fillHoles`, `polarArray` and `importSvg` (the SVG goes as **text**, see below). Each returns the id of what it creates, to use in the next one.
+- Besides `text`, `size_mm`, `at`, `align`, `valign`, `font`, `bold`, `italic`, `letter_spacing_mm` and `line_spacing`, `addText` takes the text **direction** and **manual kerning**, just like the text panel: `direction: 'auto' | 'ltr' | 'rtl'` (Arabic and Hebrew are written in logical order and the engine reorders them) and `kerning: { pairs: [{ pair: 'AV', value: -80 }], gaps: [{ index: 3, value: 25 }] }`, with values in thousandths of an em from -1000 to 1000 (negative brings the letters closer); `pair` is exactly two characters (up to 200 pairs) and `index` is the position of the character after the gap, from 1 on (up to 500 gaps). An out-of-range value or an unknown field is an error on the line of the call. The default (single-stroke) font has no Arabic or Hebrew letters: pick one with `font`.
 - The order of operations matters; they are all applied together or none is.
 
 ## Parameters
@@ -80,7 +81,7 @@ All are pure functions: they touch nothing and do not change from one preview to
 | `tlaku.geo.range(n)`, `range(a, b)`, `range(a, b, step)` | list of numbers (up to 100,000) |
 | `tlaku.geo.round(n, decimals)` | rounds |
 | `tlaku.geo.bboxUnion(...boxes)`, `bboxCenter(box)` | box that wraps several `[x0, y0, x1, y1]` boxes, and its center |
-| `tlaku.measure.text(text, { size_mm, font, bold, italic, letter_spacing_mm })` | `{ w_mm, h_mm }`: the box that text would have with `addText` (the same text engine; up to 500 calls and 2000 characters) |
+| `tlaku.measure.text(text, { size_mm, font, bold, italic, letter_spacing_mm, direction, kerning })` | `{ w_mm, h_mm }`: the box that text would have with `addText` (the same text engine; `direction` and `kerning` are the ones of `addText`; up to 500 calls and 2000 characters) |
 | `tlaku.rng(seed)` | seeded generator: `r()` gives a number in [0, 1); `r.int(a, b)`, `r.range(a, b)`, `r.pick(list)` and `r.shuffle(list)`. The same seed always gives the same values |
 | `tlaku.doc.find(id)` | the object with that id, or `null` |
 | `tlaku.doc.byLayer(name)` | the objects of a layer (case-insensitive) |
