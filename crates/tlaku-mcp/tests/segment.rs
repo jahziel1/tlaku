@@ -258,9 +258,21 @@ async fn masks_of_a_region_have_the_size_of_the_region_and_carry_the_trace_hint(
     }
     // 0,5 mm por píxel: el cielo (filas 0..50) va de y 45 a 70, la montaña (50..100) de 20 a 45.
     let close = |a: f64, b: f64| (a - b).abs() < 1.0;
-    assert!(close(boxes[0][1], 45.0) && close(boxes[0][3], 70.0), "cielo {:?}", boxes[0]);
-    assert!(close(boxes[1][1], 20.0) && close(boxes[1][3], 45.0), "montaña {:?}", boxes[1]);
-    assert!(close(boxes[0][0], 10.0) && close(boxes[0][2], 60.0), "ancho {:?}", boxes[0]);
+    assert!(
+        close(boxes[0][1], 45.0) && close(boxes[0][3], 70.0),
+        "cielo {:?}",
+        boxes[0]
+    );
+    assert!(
+        close(boxes[1][1], 20.0) && close(boxes[1][3], 45.0),
+        "montaña {:?}",
+        boxes[1]
+    );
+    assert!(
+        close(boxes[0][0], 10.0) && close(boxes[0][2], 60.0),
+        "ancho {:?}",
+        boxes[0]
+    );
     // Las cajas de los grupos se dan en píxeles de la imagen original.
     let g = v["groups"][0]["bbox_px"].as_array().unwrap();
     assert_eq!(g[0], 40);
