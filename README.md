@@ -124,7 +124,10 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   single-line fonts (Hershey) and an SHX font reader, and QR, Data Matrix and barcodes (Code 128, Code
   39, EAN-13, EAN-8, UPC-A, ITF and Codabar). **Variable text:** serial numbers, data from one or several
   CSV files (with per-row images and QR codes), date and time, advancing after each job and one copy
-  per row; you can pick a range of rows and take a layer's power or speed from a CSV column. **Advanced text:** OpenType features and variable fonts.
+  per row; you can pick a range of rows, take a layer's power or speed from a CSV column (different for
+  each copy in the same job), find and replace across all templates, mark rows as done and bake the
+  current row into fixed text. **Advanced text:** OpenType features and variable fonts, right-to-left
+  writing (Arabic and Hebrew) and manual kerning.
 - **Geometry operations:** union, difference, intersection, weld, offset, join paths, close paths and
   remove duplicates.
 - **Import:** LightBurn projects (`.lbrn`, `.lbrn2`) with their layers and settings, SVG (with real
@@ -193,10 +196,11 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   [Scripts](docs/manual/en/06d-scripts.md).
 - **Tabs and live view:** several designs open as tabs in one window, and a **live view** of the
   running job (the head and what has already been engraved) in a floating window, a separate window
-  or on the phone; it can be turned off.
-- **Part generators:** finger-joint boxes (with dividers, base and feet), trays and drawers, living
-  hinges (straight, wave, zigzag, brick and diamond), gears, dovetail and slot-and-tab joints, a
-  rounded box and a fit-test piece to calibrate the kerf of your material.
+  or on the phone; it can be turned off. Drag objects from one tab to another to copy or move them.
+- **Part generators:** finger-joint boxes (with dividers, base and feet with tabs), trays and drawers
+  (with dividers and drawer runners), living hinges (straight, wave, zigzag, brick and diamond), gears
+  (with profile shift for small pinions), dovetail and slot-and-tab joints, also on the edge of any
+  object in your design, a rounded box and a fit-test piece to calibrate the kerf of your material.
 - **Costs and price:** per-piece calculator with machine time, material, electricity, labor,
   commission and taxes, with a **printable quote** for your customer.
 - **Jobs:** **job history** with the settings of each job, a **guided queue** that always stops
