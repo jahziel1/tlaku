@@ -128,25 +128,7 @@ pub(crate) fn select(
     doc: &tlaku_doc::Document,
     refs: &[String],
 ) -> crate::error::ToolResult<Vec<usize>> {
-    if refs.is_empty() {
-        crate::fail!("The list of ids is empty.");
-    }
-    let mut out: Vec<usize> = Vec::new();
-    for r in refs {
-        let mut found = false;
-        for (i, o) in doc.objects.iter().enumerate() {
-            if o.id == *r || o.group.as_deref() == Some(r.as_str()) {
-                found = true;
-                if !out.contains(&i) {
-                    out.push(i);
-                }
-            }
-        }
-        if !found {
-            crate::fail!("{}", unknown_object_msg(r));
-        }
-    }
-    Ok(out)
+    crate::ops::resolve_refs(doc, refs, unknown_object_msg)
 }
 
 /// Mensaje de «id desconocido». Si el id trae comillas (el agente metió JSON dentro del texto),

@@ -13,6 +13,7 @@
 //! | `boolean`   | unión, diferencia, intersección, xor (`tlaku-geom`)             | `modify.rs`   |
 //! | `offset`    | contorno paralelo hacia afuera o adentro (`each`: objeto por objeto) | `modify.rs` |
 //! | `morph`     | apertura o cierre morfológico de cada objeto, en su sitio       | `morph.rs`    |
+//! | `flatten`   | orden de pintado: cada objeto menos lo que otro pinta encima    | `flatten.rs`  |
 //! | `close`     | cierra contornos casi cerrados                                  | `modify.rs`   |
 //! | `delete`, `duplicate`, `set_layer`                                              | `modify.rs`   |
 //! | `simplify`  | menos nodos dentro de una tolerancia (`tlaku-geom`)             | `clean.rs`    |
@@ -29,6 +30,7 @@
 
 mod bridges;
 mod clean;
+mod flatten;
 mod geom;
 mod modify;
 mod morph;
@@ -80,6 +82,9 @@ pub enum Op {
     Offset(modify::OffsetOp),
     /// Open (drop thin parts) or close (fill thin gaps) each object separately, in place.
     Morph(morph::MorphOp),
+    /// Resolve overlaps from a painting order (stacked map states, layered SVG): each object keeps
+    /// only what no later one covers, in place, without merging. Drops what ends up empty.
+    Flatten(flatten::FlattenOp),
     /// Close open contours whose end points are within a tolerance.
     Close(modify::CloseOp),
     /// Delete objects (or whole groups).
@@ -100,7 +105,8 @@ pub enum Op {
     /// closed region, keeping each one's holes. Ids `<id>_1`..`<id>_N`, group `<id>`.
     Split(split::SplitOp),
     /// Remove the holes of vector objects and keep only their outer silhouette (all holes, or only
-    /// those under max_area_mm2). An open outer outline must be closed first.
+    /// those under max_area_mm2) and drop tiny sliver pieces. An open outer outline must be closed
+    /// first.
     FillHoles(clean::FillHolesOp),
     /// Repeat objects around a center (circular array): count pieces in total over angle_deg,
     /// each one a real copy, all in one group.
@@ -117,6 +123,7 @@ impl Op {
             Op::Boolean(_) => "boolean",
             Op::Offset(_) => "offset",
             Op::Morph(_) => "morph",
+            Op::Flatten(_) => "flatten",
             Op::Close(_) => "close",
             Op::Delete(_) => "delete",
             Op::Duplicate(_) => "duplicate",
@@ -327,6 +334,7 @@ impl<'a> Batch<'a> {
                 Op::Boolean(p) => modify::boolean(self, p),
                 Op::Offset(p) => modify::offset(self, p),
                 Op::Morph(p) => morph::morph(self, p),
+                Op::Flatten(p) => flatten::flatten(self, p),
                 Op::Close(p) => modify::close(self, p),
                 Op::Delete(p) => modify::delete(self, p),
                 Op::Duplicate(p) => modify::duplicate(self, p),
@@ -384,76 +392,88 @@ impl<'a> Batch<'a> {
         self.ids.remove(id);
     }
 
-    /// Índices (en `doc.objects`) de los objetos que nombran las referencias: un id de objeto o
-    /// un id de grupo.
+    /// Índices (en `doc.objects`) de los objetos que nombran las referencias: un id de objeto, un
+    /// id de grupo o un prefijo con `*`.
     pub fn targets(&self, refs: &[String]) -> ToolResult<Vec<usize>> {
-        if refs.is_empty() {
-            fail!("The list of ids is empty.");
-        }
-        let mut out: Vec<usize> = Vec::new();
-        for r in refs {
-            let mut found = false;
-            if let Some(prefix) = r.strip_suffix('*') {
-                if prefix.is_empty() {
-                    fail!("Give a prefix before '*' (for example \"state_*\"), not just '*'.");
+        resolve_refs(&self.doc, refs, |r| {
+            let sample: Vec<&str> = self
+                .doc
+                .objects
+                .iter()
+                .take(12)
+                .map(|o| o.id.as_str())
+                .collect();
+            format!(
+                "No object or group with id '{r}'. {}",
+                if sample.is_empty() {
+                    "The document has no objects.".to_string()
+                } else {
+                    format!(
+                        "Existing ids{}: {}. Use tlaku_list_objects to see them all.",
+                        if self.doc.objects.len() > sample.len() {
+                            " (first 12)"
+                        } else {
+                            ""
+                        },
+                        sample.join(", ")
+                    )
                 }
-                for (i, o) in self.doc.objects.iter().enumerate() {
-                    let hit = o.id.starts_with(prefix)
-                        || o.group.as_deref().is_some_and(|g| g.starts_with(prefix));
-                    if hit {
-                        found = true;
-                        if !out.contains(&i) {
-                            out.push(i);
-                        }
-                    }
-                }
-            } else if let Some(i) = self.doc.objects.iter().position(|o| o.id == *r) {
-                found = true;
-                if !out.contains(&i) {
-                    out.push(i);
-                }
-            } else {
-                for (i, o) in self.doc.objects.iter().enumerate() {
-                    if o.group.as_deref() == Some(r.as_str()) {
-                        found = true;
-                        if !out.contains(&i) {
-                            out.push(i);
-                        }
-                    }
-                }
-            }
-            if !found {
-                let sample: Vec<&str> = self
-                    .doc
-                    .objects
-                    .iter()
-                    .take(12)
-                    .map(|o| o.id.as_str())
-                    .collect();
-                fail!(
-                    "No object or group with id '{r}'. {}",
-                    if sample.is_empty() {
-                        "The document has no objects.".to_string()
-                    } else {
-                        format!(
-                            "Existing ids{}: {}. Use tlaku_list_objects to see them all.",
-                            if self.doc.objects.len() > sample.len() {
-                                " (first 12)"
-                            } else {
-                                ""
-                            },
-                            sample.join(", ")
-                        )
-                    }
-                );
-            }
-        }
-        Ok(out)
+            )
+        })
     }
 
     pub fn push(&mut self, obj: DesignObject) {
         self.doc.objects.push(obj);
     }
+}
+
+/// Resuelve una lista de referencias (id de objeto, id de grupo o prefijo `"abc_*"`) a índices de
+/// `doc.objects`, sin repetir. Es la resolución común de `apply_ops` y de las demás herramientas;
+/// `missing` arma el mensaje cuando una referencia no existe.
+pub fn resolve_refs(
+    doc: &Document,
+    refs: &[String],
+    missing: impl Fn(&str) -> String,
+) -> ToolResult<Vec<usize>> {
+    if refs.is_empty() {
+        fail!("The list of ids is empty.");
+    }
+    let mut out: Vec<usize> = Vec::new();
+    let add = |i: usize, out: &mut Vec<usize>| {
+        if !out.contains(&i) {
+            out.push(i);
+        }
+    };
+    for r in refs {
+        let mut found = false;
+        if let Some(prefix) = r.strip_suffix('*') {
+            if prefix.is_empty() {
+                fail!("Give a prefix before '*' (for example \"state_*\"), not just '*'.");
+            }
+            for (i, o) in doc.objects.iter().enumerate() {
+                let hit = o.id.starts_with(prefix)
+                    || o.group.as_deref().is_some_and(|g| g.starts_with(prefix));
+                if hit {
+                    found = true;
+                    add(i, &mut out);
+                }
+            }
+        } else if let Some(i) = doc.objects.iter().position(|o| o.id == *r) {
+            found = true;
+            add(i, &mut out);
+        } else {
+            for (i, o) in doc.objects.iter().enumerate() {
+                if o.group.as_deref() == Some(r.as_str()) {
+                    found = true;
+                    add(i, &mut out);
+                }
+            }
+        }
+        if !found {
+            return Err(ToolError::new(missing(r)));
+        }
+    }
+    Ok(out)
 }
 
 pub fn check_id(id: &str) -> ToolResult<()> {

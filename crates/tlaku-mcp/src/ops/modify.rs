@@ -625,7 +625,7 @@ pub struct DuplicateOp {
     /// Object or group ids to copy.
     pub ids: IdList,
     /// Ids for the copies, one per source object in document order (only with count 1).
-    /// Default: `<id>_copy_1`, `<id>_copy_2`...
+    /// Default (also when empty): `<id>_copy_1`, `<id>_copy_2`...
     pub new_ids: Option<IdList>,
     /// Displacement `[dx, dy]` in mm between one copy and the next. Default `[0, 0]` (copies on
     /// top of the original).
@@ -656,7 +656,12 @@ pub fn duplicate(b: &mut Batch, p: &DuplicateOp) -> ToolResult<Effects> {
         fail!("count must be between 1 and 500 (got {count}).");
     }
     let [dx, dy] = check_pair("offset_mm", p.offset_mm.unwrap_or([0.0, 0.0]))?;
-    let given: Option<Vec<String>> = p.new_ids.as_ref().map(IdList::to_vec);
+    // `new_ids` vacío vale como ausente: los ids se generan solos (y se devuelven en `created`).
+    let given: Option<Vec<String>> = p
+        .new_ids
+        .as_ref()
+        .map(IdList::to_vec)
+        .filter(|g| !g.is_empty());
     if let Some(g) = &given
         && (count != 1 || g.len() != idx.len())
     {

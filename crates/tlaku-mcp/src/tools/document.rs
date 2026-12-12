@@ -237,22 +237,10 @@ pub struct UndoOutput {
 
 /// Ids de grupo u objeto de una selección, ya validados contra el documento.
 pub(crate) fn selection(doc: &Document, ids: &[String]) -> ToolResult<Vec<String>> {
-    let mut out: Vec<String> = Vec::new();
-    for r in ids {
-        let mut found = false;
-        for o in &doc.objects {
-            if o.id == *r || o.group.as_deref() == Some(r.as_str()) {
-                found = true;
-                if !out.contains(&o.id) {
-                    out.push(o.id.clone());
-                }
-            }
-        }
-        if !found {
-            fail!("{}", super::unknown_object_msg(r));
-        }
-    }
-    Ok(out)
+    Ok(super::select(doc, ids)?
+        .into_iter()
+        .map(|i| doc.objects[i].id.clone())
+        .collect())
 }
 
 impl TlakuServer {

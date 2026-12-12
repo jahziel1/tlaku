@@ -780,6 +780,38 @@
                 "type": "object"
               },
               {
+                "description": "Resolve overlaps from a painting order (stacked map states, layered SVG): each object keeps\nonly what no later one covers, in place, without merging. Drops what ends up empty.",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids in painting order: the last one is on top. Each one keeps only what no\nlater one covers. Nothing merges; ids, layers and groups stay."
+                  },
+                  "min_area_mm2": {
+                    "description": "Objects left with less area than this (mm2) are deleted. Default 0.05.",
+                    "type": "number"
+                  },
+                  "op": {
+                    "const": "flatten",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "Close open contours whose end points are within a tolerance.",
                 "properties": {
                   "ids": {
@@ -873,7 +905,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Ids for the copies, one per source object in document order (only with count 1).\nDefault: `<id>_copy_1`, `<id>_copy_2`..."
+                    "description": "Ids for the copies, one per source object in document order (only with count 1).\nDefault (also when empty): `<id>_copy_1`, `<id>_copy_2`..."
                   },
                   "offset_mm": {
                     "description": "Displacement `[dx, dy]` in mm between one copy and the next. Default `[0, 0]` (copies on\ntop of the original).",
@@ -1109,7 +1141,7 @@
                 "type": "object"
               },
               {
-                "description": "Remove the holes of vector objects and keep only their outer silhouette (all holes, or only\nthose under max_area_mm2). An open outer outline must be closed first.",
+                "description": "Remove the holes of vector objects and keep only their outer silhouette (all holes, or only\nthose under max_area_mm2) and drop tiny sliver pieces. An open outer outline must be closed\nfirst.",
                 "properties": {
                   "ids": {
                     "anyOf": [

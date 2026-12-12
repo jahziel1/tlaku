@@ -585,7 +585,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
     }
 
     // --- fuera de la cama ---------------------------------------------------------------------
-    let eps = 1e-6;
+    // Tolerancia de 0,05 mm: el redondeo del trazado deja formas 0,01 mm fuera de la mesa.
+    let eps = 0.05;
     if let Some(s) = &p.sheets
         && (s.size_mm[0] > p.bed_mm[0] + eps || s.size_mm[1] > p.bed_mm[1] + eps)
     {

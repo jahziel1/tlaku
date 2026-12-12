@@ -146,22 +146,7 @@ impl TlakuServer {
         };
         self.with_doc(&input.doc_id, |d| {
             let only: Option<HashSet<usize>> = match &input.ids {
-                Some(ids) => {
-                    let mut set = HashSet::new();
-                    for r in ids {
-                        let mut found = false;
-                        for (i, o) in d.doc.objects.iter().enumerate() {
-                            if o.id == *r || o.group.as_deref() == Some(r.as_str()) {
-                                set.insert(i);
-                                found = true;
-                            }
-                        }
-                        if !found {
-                            fail!("{}", super::unknown_object_msg(r));
-                        }
-                    }
-                    Some(set)
-                }
+                Some(ids) => Some(super::select(&d.doc, ids)?.into_iter().collect()),
                 None => None,
             };
             let layer_filter: Option<Vec<tlaku_core::Rgb>> = match &input.layers {
