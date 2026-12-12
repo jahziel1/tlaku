@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.9" date="2026-12-12">
+      <description>
+        <p>Variable data: a different power or speed for each copy in the same job, find and replace across all templates, rows marked as done and baking the current row into fixed text. Text: right-to-left writing (Arabic and Hebrew), manual kerning and named stylistic sets. Part generators: feet with tabs, drawer runners, dividers in trays, gears with profile shift for small pinions and joints on the edge of any object. Drag objects between tabs. The AI assistant suggests centerline tracing for line drawings and can set text direction and kerning.</p>
+        <p xml:lang="es">Datos variables: potencia o velocidad distinta en cada copia del mismo trabajo, buscar y reemplazar en todas las plantillas, filas marcadas como hechas y hornear la fila actual a texto fijo. Texto: escritura de derecha a izquierda (árabe y hebreo), kerning manual y nombres de los conjuntos estilísticos. Generadores de piezas: patas con pestañas, guías de cajón, divisores en bandejas, engranajes con corrección de perfil para piñones chicos y uniones en la arista de cualquier objeto. Arrastrar objetos entre pestañas. El asistente con IA sugiere la línea central para dibujos a línea y puede ajustar la dirección y el kerning del texto.</p>
+      </description>
+    </release>
     <release version="0.1.8" date="2026-12-12">
       <description>
         <p>Centerline tracing for line drawings and single-stroke lettering. Design scripts gain a settings form, helpers, examples and a highlighted editor, run in a separate process that is stopped if it hangs, can be saved in a My scripts folder and used from the tablet, and the manual has a gallery of recipes.</p>
