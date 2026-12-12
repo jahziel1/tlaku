@@ -37,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use tlaku_i18n::tr;
 
 pub use dividers::DividerJoint;
+pub(crate) use dividers::divider_parts;
 pub use feet::Feet;
 
 /// Si las medidas pedidas son exteriores o interiores.
@@ -242,6 +243,8 @@ pub(crate) struct Built {
     pub sizes: Sizes,
     pub panels: Vec<Panel>,
     pub dividers: Vec<dividers::Divider>,
+    /// Patas con pestañas (vacío si no se pidieron).
+    pub legs: Vec<feet::Leg>,
     pub warnings: Vec<String>,
 }
 
@@ -255,6 +258,7 @@ pub(crate) fn build_all(p: &BoxParams) -> Result<Built, PartsError> {
         build_panel(panel, &snapshot, p, &mut warnings)?;
     }
     let dividers = dividers::build_dividers(p, &sizes, &mut panels, &mut warnings)?;
+    let legs = feet::build_tabbed_legs(p, &sizes, &mut panels, &mut warnings)?;
     if p.labels {
         for panel in &mut panels {
             label_panel(panel, p, &mut warnings);
@@ -265,6 +269,7 @@ pub(crate) fn build_all(p: &BoxParams) -> Result<Built, PartsError> {
         sizes,
         panels,
         dividers,
+        legs,
         warnings,
     })
 }
@@ -320,6 +325,7 @@ pub fn box_parts(p: &BoxParams) -> Result<Generated, PartsError> {
         sizes,
         panels,
         dividers,
+        legs,
         mut warnings,
     } = build_all(p)?;
     if p.fit_mm != 0.0 {
@@ -350,6 +356,7 @@ pub fn box_parts(p: &BoxParams) -> Result<Generated, PartsError> {
         })
         .collect();
     parts.extend(dividers::divider_parts(dividers));
+    parts.extend(feet::leg_parts(legs));
     let (feet, feet_warnings) = feet::feet_parts(p, &sizes)?;
     parts.extend(feet);
     warnings.extend(feet_warnings);
@@ -392,8 +399,13 @@ pub fn schema() -> Vec<ParamSpec> {
             d.divider_clearance_mm,
         )
         .when("divider_joint", &["loose"]),
-        ParamSpec::choice("feet", "feet", &["none", "plinth", "legs"], "none"),
+        ParamSpec::choice(
+            "feet",
+            "feet",
+            &["none", "plinth", "legs", "tabbed_legs"],
+            "none",
+        ),
         ParamSpec::length("foot_height_mm", "feet", 1.0, 60.0, 1.0, d.foot_height_mm)
-            .when("feet", &["plinth", "legs"]),
+            .when("feet", &["plinth", "legs", "tabbed_legs"]),
     ]
 }

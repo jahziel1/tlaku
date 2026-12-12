@@ -263,6 +263,9 @@ function trayParts(p: Params): Generated {
     }
   }
   warnings.push('Modo simulado: las asas no se dibujan en la vista previa; el motor real las recorta.');
+  if (num(p, 'dividers_x', 0) + num(p, 'dividers_y', 0) > 0 || str(p, 'guides', 'none') !== 'none') {
+    warnings.push('Modo simulado: los divisores y las guías del cajón no se dibujan en la vista previa; el motor real los genera.');
+  }
   return { parts, warnings };
 }
 

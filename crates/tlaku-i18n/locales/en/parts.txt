@@ -93,7 +93,7 @@ parts.gears.name.rack = Rack, {teeth} teeth
 parts.gears.name.pair = Gear pair, {z1} and {z2} teeth
 parts.gears.name.ring_pair = Pinion of {z1} teeth and ring gear of {z2}
 parts.gears.name.rack_pair = Pinion of {z1} teeth and rack of {z2}
-parts.gears.undercut = With {teeth} teeth at {angle} degrees the tooth root is undercut (weakened) and the gear may bind: use at least {min} teeth or raise the pressure angle.
+parts.gears.undercut = With {teeth} teeth at {angle} degrees the tooth root is undercut (weakened) and the gear may bind: use at least {min} teeth, raise the pressure angle or apply a profile shift of at least x = {xmin}.
 parts.gears.thin_tip = The tooth tips are {width} mm wide: they are fragile and may break when cutting. Add teeth or lower the pressure angle.
 parts.gears.pointed = With {teeth} teeth at {angle} degrees the teeth end in a point: add teeth or lower the pressure angle.
 parts.gears.overlap = The teeth touch at the root: lower the tip clearance or the pressure angle, or add teeth.
@@ -108,6 +108,8 @@ parts.gears.no_room = The lightening does not fit in the gear of {teeth} teeth w
 parts.gears.ring_more = The ring gear must have more teeth than the pinion ({teeth}).
 parts.gears.ring_diff = The ring gear has only {diff} more teeth than the pinion (at least {min} are recommended): the teeth may interfere.
 parts.gears.contact = The contact ratio is {ratio} (below 1.2): the pair may mesh roughly or skip teeth. Add teeth or lower the pressure angle.
+parts.gears.shift_invalid = Those profile shifts are not possible together: their sum is too negative or too large to mesh. Bring them closer to zero.
+parts.gears.shift_center = With shifts x = {x1} and {x2} the pair meshes at {center} mm between centers (with x = 0 it would be {nominal} mm). If you separate them, place them at that distance.
 
 # boxes: dividers, plinth and legs
 parts.box.div.name_x = Divider X {n}
@@ -124,6 +126,9 @@ parts.box.feet.too_tall = That would be more than {max} layers of material: lowe
 parts.box.feet.too_small = The box is too small for a plinth or legs.
 parts.box.feet.note_plinth = Plinth of {layers} layers ({height} mm): glue the layers together and the stack under the base, set back {inset} mm from the edge.
 parts.box.feet.note_legs = Legs of {layers} layers ({height} mm): cut each piece (four squares) and glue the layers together; one leg at each corner of the base.
+parts.box.feet.tab_leg = Tabbed leg {n}
+parts.box.feet.note_tabbed = Four legs of {height} mm with tabs that go into slots in the base, {inset} mm from the edge (two in front and two at the back, running along the width). Push them in; glue only if you want them fixed. The slots are in the base, so the box grows taller by the leg height.
+parts.box.feet.slot_conflict = A leg slot falls on a divider slot in the base. Change the number or widths of the dividers, or use glued legs or a plinth.
 
 # tray
 parts.tray.range = Must be between {min} and {max}.
@@ -139,3 +144,9 @@ parts.tray.handle_skipped = The handle does not fit on the straight edge of some
 parts.tray.front_glue = The front is {w} x {h} mm: glue it on the outside of the body's front wall, centred, so it covers the opening.
 parts.tray.front_short = The front only overhangs {overlap} mm per side and the drawer clearance is {clearance} mm: less than 2 mm is left to cover the gap. Increase the front overhang.
 parts.tray.case_note = Outer case: inside {w} x {h} mm and {d} mm deep, with {c} mm of clearance around the drawer. Open at the front; the drawer slides in there and its front stays outside.
+parts.tray.handle_vs_divider = The handle opening falls on a divider slot. Make the handle narrower or shallower, or change the number or widths of the dividers.
+parts.tray.guide.runner = Drawer runner {n}
+parts.tray.guide.rail = Outer case rail {n}
+parts.tray.guide_tall = The guides do not fit the drawer height: reduce their height to {max} mm at most.
+parts.tray.guide_short = The drawer is too shallow to carry runners.
+parts.tray.guide_note = Guides: glue one runner on the outer face of each drawer side, centered in height ({runner_z} mm from its base) and starting at the front. In the outer case glue two rails on the inner face of each side, starting at the back ({rail_len} mm long): one with its lower edge {low} mm from the case base and the other with its lower edge {high} mm from it, so the channel between them is {gap} mm and the runner ({runner_len} mm long) slides inside. The case interior was widened by one thickness per side to make room for rails and runners.

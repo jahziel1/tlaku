@@ -93,7 +93,7 @@ parts.gears.name.rack = Cremallera de {teeth} dientes
 parts.gears.name.pair = Par de engranajes de {z1} y {z2} dientes
 parts.gears.name.ring_pair = Piñón de {z1} dientes y corona de {z2}
 parts.gears.name.rack_pair = Piñón de {z1} dientes y cremallera de {z2}
-parts.gears.undercut = Con {teeth} dientes y {angle}° el pie del diente queda socavado (debilitado) y el engranaje puede trabarse: usa al menos {min} dientes o sube el ángulo de presión.
+parts.gears.undercut = Con {teeth} dientes y {angle}° el pie del diente queda socavado (debilitado) y el engranaje puede trabarse: usa al menos {min} dientes, sube el ángulo de presión o aplica un desplazamiento de perfil de al menos x = {xmin}.
 parts.gears.thin_tip = La punta de los dientes mide {width} mm: es frágil y puede romperse al cortar. Sube los dientes o baja el ángulo de presión.
 parts.gears.pointed = Con {teeth} dientes y {angle}° los dientes terminan en punta: sube el número de dientes o baja el ángulo de presión.
 parts.gears.overlap = Los dientes se tocan en el fondo: baja la holgura de cabeza o el ángulo de presión, o sube los dientes.
@@ -108,6 +108,8 @@ parts.gears.no_room = En el engranaje de {teeth} dientes no cabe el aligeramient
 parts.gears.ring_more = La corona debe tener más dientes que el piñón ({teeth}).
 parts.gears.ring_diff = La corona tiene solo {diff} dientes más que el piñón (se recomiendan al menos {min}): los dientes pueden interferir.
 parts.gears.contact = La relación de contacto es {ratio} (menos de 1,2): el par puede engranar a tirones o saltarse dientes. Sube el número de dientes o baja el ángulo de presión.
+parts.gears.shift_invalid = Esos desplazamientos de perfil no son posibles juntos: su suma es demasiado negativa o demasiado grande para engranar. Acércalos a cero.
+parts.gears.shift_center = Con desplazamientos x = {x1} y {x2} el par engrana a {center} mm entre centros (con x = 0 serían {nominal} mm). Si los separas, colócalos a esa distancia.
 
 # boxes: divisores, zócalo y patas
 parts.box.div.name_x = Divisor X {n}
@@ -124,6 +126,9 @@ parts.box.feet.too_tall = Serían más de {max} capas de material: baja la altur
 parts.box.feet.too_small = La caja es demasiado pequeña para llevar zócalo o patas.
 parts.box.feet.note_plinth = Zócalo de {layers} capas ({height} mm): pega las capas entre sí y la pila bajo la base, retranqueada {inset} mm del borde.
 parts.box.feet.note_legs = Patas de {layers} capas ({height} mm): corta cada pieza (cuatro cuadrados) y pega las capas entre sí; una pata en cada esquina de la base.
+parts.box.feet.tab_leg = Pata con pestañas {n}
+parts.box.feet.note_tabbed = Cuatro patas de {height} mm con pestañas que entran en ranuras de la base, a {inset} mm del borde (las dos de adelante y las dos de atrás, corriendo a lo largo del ancho). Encájalas; pega solo si quieres que no se muevan. Las ranuras están en la base, así que la altura de la caja crece lo que miden las patas.
+parts.box.feet.slot_conflict = Una ranura de pata cae sobre una ranura de divisor en la base. Cambia el número o los anchos de los divisores, o usa patas o zócalo pegados.
 
 # tray
 parts.tray.range = Debe estar entre {min} y {max}.
@@ -139,3 +144,9 @@ parts.tray.handle_skipped = El asa no cabe en el borde recto de alguna pieza y s
 parts.tray.front_glue = El frente mide {w} × {h} mm: pégalo por fuera de la pared frontal del cuerpo, centrado, para que tape el hueco.
 parts.tray.front_short = El frente solo sobresale {overlap} mm por lado y el juego del cajón es de {clearance} mm: queda menos de 2 mm para tapar la rendija. Sube el sobrante del frente.
 parts.tray.case_note = Caja exterior: interior de {w} × {h} mm y {d} mm de fondo, con {c} mm de juego alrededor del cajón. Abierta por el frente; el cajón entra por ahí y su frente queda por fuera.
+parts.tray.handle_vs_divider = El hueco del asa cae sobre una ranura de un divisor. Haz el asa más angosta o menos honda, o cambia el número o los anchos de los divisores.
+parts.tray.guide.runner = Corredera del cajón {n}
+parts.tray.guide.rail = Riel de la caja exterior {n}
+parts.tray.guide_tall = Las guías no caben en la altura del cajón: reduce su alto a {max} mm como máximo.
+parts.tray.guide_short = El cajón es demasiado poco profundo para llevar correderas.
+parts.tray.guide_note = Guías: pega una corredera en la cara exterior de cada lateral del cajón, centrada en altura ({runner_z} mm desde su base) y empezando en el frente. En la caja exterior pega dos rieles en la cara interior de cada lateral, arrancando del fondo ({rail_len} mm de largo): uno con su borde inferior a {low} mm de la base de la caja y otro con su borde inferior a {high} mm, de modo que el canal entre ellos mide {gap} mm y la corredera ({runner_len} mm de largo) corre dentro. El interior de la caja se ensanchó un grosor por lado para dar lugar a rieles y correderas.
