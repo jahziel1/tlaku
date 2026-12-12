@@ -6,6 +6,7 @@ import { t } from '@/i18n';
 import { tabLabel, tabViews, useStore, type TabView } from '@/store';
 import { closeOtherTabs, closeTab } from './actions';
 import { sendTabToNewWindow } from './handoff';
+import { sendSelectionToTab, useTabDrop } from './transfer';
 import './tabs.css';
 
 /** Id de la zona del diseño (el `tabpanel` que controla la pestaña activa). */
@@ -38,6 +39,8 @@ export function TabBar() {
   const newTab = useCommand('tabs.new');
   const views = useMemo(() => tabViews({ tabs, activeTabId, filePath, dirty }), [tabs, activeTabId, filePath, dirty]);
 
+  const dropOver = useTabDrop((d) => d.over);
+  const dropMove = useTabDrop((d) => d.move);
   const listRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -135,6 +138,8 @@ export function TabBar() {
               className="tab"
               role="presentation"
               data-tab-slot=""
+              data-tab-id={v.id}
+              data-drop={dropOver === v.id ? (dropMove ? 'move' : 'copy') : undefined}
               data-active={v.active || undefined}
               data-dragging={dragging === v.id || undefined}
               onContextMenu={(e) => {
@@ -211,6 +216,8 @@ function TabMenu({ menu, views, onClose }: { menu: MenuState; views: TabView[]; 
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const moveTab = useStore((s) => s.moveTab);
   const duplicateTab = useStore((s) => s.duplicateTab);
+  const picked = useStore((s) => s.selectedIds);
+  const movable = useStore((s) => s.doc.objects.some((o) => !o.locked && s.selectedIds.includes(o.id)));
   const at = views.findIndex((v) => v.id === menu.id);
   const view = views[at];
   const many = views.length > 1;
@@ -267,6 +274,20 @@ function TabMenu({ menu, views, onClose }: { menu: MenuState; views: TabView[]; 
     },
     { id: 'left', label: t('tabs.menu.moveLeft'), enabled: at > 0, reason: t('tabs.reason.atStart'), run: () => moveTab(menu.id, at - 1) },
     { id: 'right', label: t('tabs.menu.moveRight'), enabled: at < views.length - 1, reason: t('tabs.reason.atEnd'), run: () => moveTab(menu.id, at + 1) },
+    {
+      id: 'copyHere',
+      label: t('tabs.menu.copyHere'),
+      enabled: !view.active && picked.length > 0,
+      reason: view.active ? t('tabs.reason.sameTab') : t('tabs.reason.noSelection'),
+      run: () => void sendSelectionToTab(menu.id, false),
+    },
+    {
+      id: 'moveHere',
+      label: t('tabs.menu.moveHere'),
+      enabled: !view.active && movable,
+      reason: view.active ? t('tabs.reason.sameTab') : t('tabs.reason.noSelection'),
+      run: () => void sendSelectionToTab(menu.id, true),
+    },
     { id: 'window', label: t('tabs.cmd.moveToWindow'), enabled: many, reason: t('tabs.reason.onlyOne'), run: () => void sendTabToNewWindow(menu.id) },
   ];
 

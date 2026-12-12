@@ -44,8 +44,10 @@ usuarios de LightBurn (de pago), no una encuesta de usuarios de Tlaku.
 > las inactivas son una foto que se intercambia; las operaciones asíncronas se fijan a su pestaña (`pinTab` /
 > `runInTab`); el historial de las inactivas se acota (30 pasos, ~200 mil puntos) y se midió con un documento
 > grande; la recuperación es una copia por pestaña; el trabajo en curso lleva su pestaña de origen. Lo de (b) que
-> sigue pendiente: arrastrar objetos de un documento a otro (queda copiar y pegar: el portapapeles es común a las
-> pestañas), «Mostrar en la carpeta» y un menú «Ventana». El texto de abajo es la evaluación original.
+> sigue pendiente: «Mostrar en la carpeta» y un menú «Ventana». **Arrastrar objetos de un documento a otro quedó
+> hecho (2026-12):** se arrastra la selección del lienzo hasta una pestaña (copia; con Mayús, mueve), o con el menú de la
+> pestaña / «Copiar la selección a la pestaña…» (accesible, por teclado); un solo paso de deshacer en el destino
+> (`sendObjectsToTab`, `features/tabs/transfer.ts`; manual [03f](manual/03f-pestanas-de-documentos.md)). El texto de abajo es la evaluación original.
 
 **(a) Estado: Parcial.** Existe «Nueva ventana» (`Ctrl/Cmd+Mayús+N`): fila D19 de
 [diseno.md](spec/cobertura/diseno.md) (Hecho, probada con ventanas reales en `npm run smoke:tauri`). Cada
@@ -55,7 +57,7 @@ estado vive en `AppState`), las preferencias (`preferences.json` más el evento 
 (`new_window`, etiqueta `doc-N`, capacidad `doc-*`), `features/shell/templates.ts`, `commands/definitions/designAdvanced.ts`.
 
 **(b) Qué falta.** No hay barra de pestañas, ni lista de documentos abiertos, ni menú «Ventana», ni forma de
-arrastrar objetos de un documento a otro (queda copiar y pegar SVG, D16). Con dos ventanas el usuario las
+arrastrar objetos de un documento a otro (hoy sí se puede: ver la actualización de arriba; antes quedaba copiar y pegar SVG, D16). Con dos ventanas el usuario las
 gestiona con el administrador del sistema operativo. Límite documentado en D19: el registro de copias vivas es
 de un proceso, y dos instancias de la app no se ven.
 
@@ -1038,7 +1040,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 
 | Mejora | Estado | Viabilidad | Demanda | Esfuerzo |
 |---|---|---|---|---|
-| 1. Pestañas | **Hecho** (v0.1.0: pestañas de documentos en una misma ventana, `features/tabs/`; «Nueva ventana» en el menú, D19) | Media (rediseño del estado por documento) | Alta (33, 24 votos; 8 486 vistas) | L (S la barra de documentos) |
+| 1. Pestañas | **Hecho** (v0.1.0: pestañas de documentos en una misma ventana, `features/tabs/`; «Nueva ventana» en el menú, D19; arrastrar/copiar/mover objetos entre pestañas) | Media (rediseño del estado por documento) | Alta (33, 24 votos; 8 486 vistas) | L (S la barra de documentos) |
 | 2. Generadores de piezas | **Hecho en lo técnico (v0.1.0 a v0.1.8 y siguientes)**: cajas con dientes, divisores, patas con pestañas, bandejas con divisores y guías de cajón, bisagras, engranajes con corrección de perfil, uniones y caja redondeada en `crates/tlaku-parts`; falta validar con material real y aplicar uniones a una arista del diseño | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
 | 3. Calculadora de costos | **Hecho**, con cotización imprimible para el cliente | Alta | Media-alta (30 y 27 votos) | S-M |
 | 4. Cola e historial | **Hecho** (historial en archivo con ajustes, cola guiada, retomar tras un cierre) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |

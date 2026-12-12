@@ -30,6 +30,7 @@ import { createPolylineGesture } from './polylineGesture';
 import { createShapeGesture } from './shapeGesture';
 import { createSnapping } from './toolSnapping';
 import { createTransformGesture } from './transformGesture';
+import { dropTip, sendSelectionToTab, tabIdAt, useTabDrop } from '@/features/tabs/transfer';
 
 /**
  * Interacción del lienzo con el ratón: selección, mover, escalar, rotar y herramientas de dibujo.
@@ -85,6 +86,7 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
     });
 
     const cancel = () => {
+      useTabDrop.getState().set(null, false);
       if (state.g) release(state.g.pointerId);
       state.g = null;
       state.poly = null;
@@ -209,7 +211,15 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
       const gs = state.g as Gesture | null;
       if (!gs) return;
       switch (gs.kind) {
-        case 'move': updateMove(gs, sx, sy, mods); break;
+        case 'move': {
+          updateMove(gs, sx, sy, mods);
+          // Sobre una pestaña de la barra: al soltar, la selección se copia (Mayús: se mueve) a ese documento.
+          const r = el.getBoundingClientRect();
+          const over = tabIdAt(sx + r.left, sy + r.top);
+          useTabDrop.getState().set(over, mods.shift);
+          if (over) setTip(sx, sy, dropTip(over, mods.shift));
+          break;
+        }
         case 'scale': updateScale(gs, sx, sy, mods); break;
         case 'rotate': updateRotate(gs, sx, sy, mods); break;
         case 'marquee': {
@@ -358,7 +368,14 @@ export function useCanvasTools(areaRef: RefObject<HTMLElement | null>, canvasRef
           }
           break;
         }
-        case 'move': commitMove(cur); break;
+        case 'move': {
+          // Soltada sobre una pestaña: va a ese documento y en este no cambia nada (la vista previa del gesto se limpia abajo).
+          const target = tabIdAt(e.clientX, e.clientY);
+          useTabDrop.getState().set(null, false);
+          if (target) sendSelectionToTab(target, mods.shift);
+          else commitMove(cur);
+          break;
+        }
         case 'scale':
           if (cur.active && !isIdentity(cur.matrix)) s.transformObjects(cur.ids, cur.matrix, dragKey());
           break;

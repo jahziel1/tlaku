@@ -5,6 +5,8 @@ export const history: { [K in keyof typeof Source]?: string } = {
   // ---- history steps (HistoryEntry labels) --------------------------------
   'history.cut': 'Cut',
   'history.paste': 'Paste',
+  'history.sendToTab': 'Receive from another tab',
+  'history.moveToTab': 'Move to another tab',
   'history.initial': 'Initial state',
   'history.group': 'Group',
   'history.ungroup': 'Ungroup',

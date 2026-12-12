@@ -26,7 +26,7 @@ export const MENUS: MenuDef[] = [
     label: 'menu.edit',
     items: [
       'edit.undo', 'edit.redo', '-',
-      'edit.cut', 'edit.copy', 'edit.copySvg', 'edit.paste', 'edit.duplicate', '-',
+      'edit.cut', 'edit.copy', 'edit.copySvg', 'edit.paste', 'edit.duplicate', 'tabs.copyTo', 'tabs.moveTo', '-',
       'edit.selectAll', 'edit.delete', '-',
       'edit.selectLayer', 'edit.selectOpen', 'edit.selectOpenFill', 'edit.selectContained', 'edit.selectSmaller', 'edit.selectCircles', '-',
       'edit.group', 'edit.ungroup', '-',

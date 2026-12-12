@@ -178,7 +178,7 @@ describe('menú de la pestaña', () => {
   const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   const item = (text: string) => items().find((e) => e.textContent === text)!;
 
-  it('lista cerrar, cerrar las demás, duplicar, mover y mover a ventana nueva', async () => {
+  it('lista cerrar, cerrar las demás, duplicar, mover, mandar la selección y mover a ventana nueva', async () => {
     await mount(ui);
     await open(1);
     expect(items().map((e) => e.textContent)).toEqual([
@@ -187,6 +187,8 @@ describe('menú de la pestaña', () => {
       'Duplicar pestaña',
       'Mover a la izquierda',
       'Mover a la derecha',
+      'Copiar aquí la selección',
+      'Mover aquí la selección',
       'Mover a una ventana nueva',
     ]);
     expect(document.querySelector('[role="menu"]')!.getAttribute('aria-label')).toContain('b.tlaku');

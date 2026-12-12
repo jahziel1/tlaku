@@ -19,11 +19,22 @@ The **+** button (or `Ctrl/Cmd+T`) opens an empty tab. Drag a tab to **reorder**
 | Close other tabs | Leaves only this one. If several have changes, a single question with the list |
 | Duplicate tab | Copies the document to a new tab on its right. The copy **has no file** and counts as having unsaved changes: save it to keep it |
 | Move left / Move right | Reorders without dragging (works with the keyboard) |
+| Copy selection here / Move selection here | Send what is selected in the active tab to **this** tab (see [Sending objects to another tab](#sending-objects-to-another-tab)). Off on the active tab or with nothing selected |
 | Move to a new window | Moves the tab to another Tlaku window (see below). Not available if it is the only tab |
 
 > **There is no** "Show in folder" yet: the app is not allowed to open the system file explorer.
 
 With many tabs the bar scrolls, and the active one always stays in view. In [simple mode](01b-modo-sencillo.md) the bar only appears if there is already more than one tab.
+
+## Sending objects to another tab
+
+Three ways, same result: the objects arrive at the **same place** (same coordinates) with their layers (a layer missing in the target is created with the source settings, as when pasting), the target tab becomes the active one and the copies are **selected**. In the target it is **a single** Undo step ("Receive from another tab").
+
+- **By dragging:** grab the selection on the canvas and drop it on another tab in the bar (it gets a dashed outline and the tip next to the pointer says so). Hold **Shift** when dropping to **move** instead of copy. Dropping on the active tab or outside the bar is an ordinary move inside the document.
+- **From the tab menu:** right-click (or the menu key) the target tab › **Copy selection here** or **Move selection here**.
+- **With commands (keyboard):** Edit menu › **Copy selection to tab…** or **Move selection to tab…**; a dialog asks which one. You can assign shortcuts in Preferences › Shortcuts.
+
+**Move** removes the objects from the source document (its own Undo step there) and puts them in the target (another step, there): each tab is undone separately. **Locked** objects can be copied but not moved: they stay where they are. The clipboard is not touched.
 
 ## What belongs to each tab and what belongs to the whole window
 

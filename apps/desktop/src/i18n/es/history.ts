@@ -3,6 +3,8 @@ export const history = {
   // ---- pasos del historial (etiquetas de HistoryEntry) ---------------------
   'history.cut': 'Cortar',
   'history.paste': 'Pegar',
+  'history.sendToTab': 'Recibir de otra pestaña',
+  'history.moveToTab': 'Mover a otra pestaña',
   'history.initial': 'Estado inicial',
   'history.group': 'Agrupar',
   'history.ungroup': 'Desagrupar',
