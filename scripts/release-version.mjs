@@ -3,6 +3,7 @@
 //
 //   node scripts/release-version.mjs bump X.Y.Z        antes de la etiqueta
 //   node scripts/release-version.mjs after vX.Y.Z      después de publicar la Release
+//   node scripts/release-version.mjs flathub-fuentes vX.Y.Z   solo la carpeta de Flathub que compila desde fuentes
 //
 // `bump` cambia la versión en los tres lugares que compara el paso «Verificar versión» de
 // release.yml (Cargo.toml de la raíz, tauri.conf.json y package.json) más package-lock.json y
@@ -11,9 +12,10 @@
 // los botones de descarga de README.md y README.es.md, el cask de Homebrew (versión y SHA256 del
 // .dmg), los manifiestos de winget (packaging/winget/.../X.Y.Z, con scripts/winget-manifests.mjs) y la
 // carpeta del PR a Flathub (copia de packaging/flatpak con los .deb por URL + SHA256 de la Release).
-// No sube nada: el tap y el PR de winget los envía el autor (docs/publicar.md#dar-de-alta-en-tiendas).
+// Con `--fuentes`, `after` también genera la carpeta de Flathub en modo B (compila desde el código; ver
+// `flathub-fuentes`). No sube nada: el tap y el PR de winget los envía el autor (docs/publicar.md#dar-de-alta-en-tiendas).
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -109,13 +111,68 @@ export function manifiestoFlathub(texto, version, shaAmd64, shaArm64) {
   return CABECERA_FLATHUB(version) + t;
 }
 
+const FLATHUB_B = 'packaging/flathub/io.github.jahziel1.tlaku-fuentes';
+const CABECERA_FLATHUB_B = (version) => `# Manifiesto para el PR a Flathub (estrategia B: compila Tlaku desde la etiqueta v${version}, sin red).
+# Lo genera \`node scripts/release-version.mjs flathub-fuentes v${version}\` desde
+# packaging/flatpak/${APP_ID}.fuentes.yml, con la fuente local cambiada por la etiqueta y el commit.
+# Junto a este archivo van cargo-sources.json y node-sources.json (scripts/flathub-fuentes.sh).
+# No lo edites a mano: cambia el de packaging/flatpak. Pasos y riesgos: docs/publicar.md#flathub-linux.
+#
+# Probar en Linux (con flatpak-builder):
+#   flatpak-builder --user --install-deps-from=flathub --force-clean \\
+#     --repo=repo build-dir ${APP_ID}.yml
+`;
+
+/**
+ * Manifiesto de Flathub en modo B a partir de packaging/flatpak/<id>.fuentes.yml: cabecera propia y la
+ * fuente `type: dir` (copia local del repositorio) cambiada por `type: git` con la etiqueta y el commit.
+ */
+export function manifiestoFlathubFuentes(texto, version, commit) {
+  if (!/^[0-9a-f]{40}$/.test(commit ?? '')) throw new Error('el commit debe ser un SHA-1 de 40 caracteres');
+  const cuerpo = texto.replace(/^(#[^\n]*\n)+/, '');
+  const t = sustituir(
+    cuerpo,
+    /^( +)- type: dir\n +path: \.\.\/\.\.\n +skip: \[[^\]\n]*\]\n/m,
+    `$1- type: git\n$1  url: https://github.com/${REPO}.git\n$1  tag: v${version}\n$1  commit: ${commit}\n`,
+    'manifiesto flatpak desde fuentes (fuente dir)',
+  );
+  return CABECERA_FLATHUB_B(version) + t;
+}
+
+/** Commit al que apunta la etiqueta en GitHub (API pública, sin token). */
+async function commitDeEtiqueta(tag) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/commits/${tag}`, {
+    headers: { accept: 'application/vnd.github+json' },
+  });
+  if (!r.ok) throw new Error(`La etiqueta ${tag} no está en GitHub (HTTP ${r.status})`);
+  return (await r.json()).sha;
+}
+
+/**
+ * Carpeta del PR a Flathub en modo B: el manifiesto con la etiqueta y el commit, y los cargo-sources.json y
+ * node-sources.json que genera scripts/flathub-fuentes.sh (necesita red, git y python3; unos minutos).
+ */
+async function flathubFuentes(tag, { generar = true } = {}) {
+  if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '')) throw new Error('uso: flathub-fuentes vX.Y.Z');
+  const version = tag.slice(1);
+  if (version !== versionActual()) throw new Error(`tauri.conf.json dice ${versionActual()}, no ${version}`);
+  const commit = await commitDeEtiqueta(tag);
+  mkdirSync(join(RAIZ, FLATHUB_B), { recursive: true });
+  const yml = `${APP_ID}.yml`;
+  escribir(`${FLATHUB_B}/${yml}`, manifiestoFlathubFuentes(leer(`${FLATPAK}/${APP_ID}.fuentes.yml`), version, commit));
+  if (generar) {
+    execFileSync('bash', [join(RAIZ, 'scripts/flathub-fuentes.sh'), join(RAIZ, FLATHUB_B)], { stdio: 'inherit' });
+  }
+  console.log(`\nCarpeta de Flathub (compila desde fuentes) lista para ${tag} (${commit.slice(0, 12)}): ${FLATHUB_B}`);
+}
+
 const shaDe = (asset, nombre) => {
   const sha = (asset?.digest ?? '').replace(/^sha256:/, '');
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error(`GitHub no dio el SHA256 de ${nombre}`);
   return sha;
 };
 
-async function after(tag) {
+async function after(tag, fuentes = false) {
   if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '')) throw new Error('uso: after vX.Y.Z');
   const version = tag.slice(1);
   if (version !== versionActual()) throw new Error(`tauri.conf.json dice ${versionActual()}, no ${version}`);
@@ -144,6 +201,7 @@ async function after(tag) {
   }
   const yml = `${APP_ID}.yml`;
   escribir(`${FLATHUB}/${yml}`, manifiestoFlathub(leer(`${FLATPAK}/${yml}`), version, shaAmd64, shaArm64));
+  if (fuentes) await flathubFuentes(tag);
   const fecha = rel.published_at.slice(0, 10);
   execFileSync(
     'node',
@@ -156,9 +214,13 @@ Siguiente: commit, copiar el cask al tap jahziel1/homebrew-tlaku y abrir el PR "
 
 const [cmd, ...args] = process.argv.slice(2);
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const accion = { bump: () => bump(args[0]), after: () => after(args[0]) }[cmd];
+  const accion = {
+    bump: () => bump(args[0]),
+    after: () => after(args[0], args.includes('--fuentes')),
+    'flathub-fuentes': () => flathubFuentes(args[0], { generar: !args.includes('--sin-generar') }),
+  }[cmd];
   if (!accion) {
-    console.error('uso: release-version.mjs bump X.Y.Z | after vX.Y.Z');
+    console.error('uso: release-version.mjs bump X.Y.Z | after vX.Y.Z [--fuentes] | flathub-fuentes vX.Y.Z [--sin-generar]');
     process.exit(2);
   }
   Promise.resolve(accion()).catch((e) => {

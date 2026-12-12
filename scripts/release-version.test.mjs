@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { botonesReadme, cask, manifiestoFlathub, sustituir } from './release-version.mjs';
+import { botonesReadme, cask, manifiestoFlathub, manifiestoFlathubFuentes, sustituir } from './release-version.mjs';
 
 const leer = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
@@ -38,4 +38,18 @@ test('el manifiesto de Flathub cambia los .deb locales por URL y SHA256', () => 
   assert.match(t, new RegExp(`Tlaku_9\\.8\\.7_arm64\\.deb\\n +sha256: ${b}`));
   assert.match(t, /^# Manifiesto para el PR a Flathub .*v9\.8\.7\)/);
   assert.match(t, /path: io\.github\.jahziel1\.tlaku\.mime\.xml/);
+});
+
+test('el manifiesto de Flathub desde fuentes cambia la carpeta local por la etiqueta y el commit', () => {
+  const sha = 'c'.repeat(40);
+  const original = leer('packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml');
+  const t = manifiestoFlathubFuentes(original, '9.8.7', sha);
+  assert.doesNotMatch(t, /type: dir|path: \.\.\/\.\./);
+  assert.match(t, /- type: git\n +url: https:\/\/github\.com\/jahziel1\/tlaku\.git\n +tag: v9\.8\.7\n +commit: c{40}\n/);
+  assert.match(t, /^# Manifiesto para el PR a Flathub .*v9\.8\.7/);
+  assert.match(t, /^id: io\.github\.jahziel1\.tlaku$/m);
+  // Las dos fuentes generadas siguen ahí, con la sangría de la lista.
+  assert.match(t, /\n {6}- cargo-sources\.json\n {6}- node-sources\.json\n/);
+  assert.throws(() => manifiestoFlathubFuentes(original, '9.8.7', 'corto'), /40 caracteres/);
+  assert.throws(() => manifiestoFlathubFuentes('id: x\n', '9.8.7', sha), /esperaba 1/);
 });

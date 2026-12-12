@@ -1,0 +1,81 @@
+name: Flatpak desde fuentes
+
+# Prueba el manifiesto Flatpak que COMPILA Tlaku desde el código (estrategia B, la que Flathub prefiere):
+# packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml, sin red durante la compilación. Solo se lanza
+# a mano: compila ~700 crates de Rust y tarda mucho, así que no corre en cada PR ni en cada etiqueta.
+# Guía: docs/publicar.md#estrategia-b-compilar-desde-fuentes
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Rama, etiqueta o commit a probar (vacío = la rama desde la que se lanza)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  # Genera cargo-sources.json y node-sources.json con flatpak-builder-tools (necesita Python y red; el
+  # contenedor de flatpak-builder no los tiene). También valida los metadatos.
+  fuentes:
+    name: Generar las fuentes de Cargo y npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Generar cargo-sources.json y node-sources.json
+        run: bash scripts/flathub-fuentes.sh packaging/flatpak
+
+      - name: Validar metadatos y .desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils
+          appstreamcli validate --no-net packaging/flatpak/io.github.jahziel1.tlaku.metainfo.xml
+          desktop-file-validate packaging/flatpak/io.github.jahziel1.tlaku.desktop
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-fuentes
+          path: |
+            packaging/flatpak/cargo-sources.json
+            packaging/flatpak/node-sources.json
+          if-no-files-found: error
+
+  construir:
+    name: Compilar el Flatpak (x86_64)
+    needs: fuentes
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    container:
+      # La imagen debe corresponder al runtime del manifiesto (runtime-version).
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: flatpak-fuentes
+          path: packaging/flatpak
+
+      # Solo x86_64: aarch64 con QEMU tardaría muchas horas compilando todo Rust.
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: tlaku-fuentes-x86_64.flatpak
+          manifest-path: packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml
+          arch: x86_64
+          cache-key: flatpak-fuentes-x86_64-${{ hashFiles('packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml', 'Cargo.lock', 'apps/desktop/package-lock.json') }}
+          upload-artifact: false
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-fuentes-x86_64
+          path: tlaku-fuentes-x86_64.flatpak
+          retention-days: 7
+          if-no-files-found: error
