@@ -9,6 +9,7 @@ trace.lib.bad_threshold = El umbral debe estar entre 0 y 1
 trace.lib.bad_blur = El desenfoque debe estar entre 0 y 50 px
 trace.lib.bad_corner = El ángulo de esquina debe estar entre 0 y 180 grados
 trace.lib.bad_smoothness = La suavidad debe estar entre 0 y 1
+trace.lib.bad_spur = El largo de ramita (spur_px) debe estar entre 0 y {max} px
 trace.lib.empty_image = La imagen está vacía
 trace.lib.too_big = La imagen de {w}x{h} px es demasiado grande: el máximo es {max_side} px por lado y {max_mp} megapíxeles en total. Redúcela antes de trazar
 trace.lib.specks_removed = Se descartaron {n} manchas menores de {side} px de lado

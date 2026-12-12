@@ -679,7 +679,7 @@ export interface TraceSettings {
   speckle_px: number;
   corner_threshold_deg: number;
   smoothing: number;
-  mode: 'spline' | 'polygon';
+  mode: 'spline' | 'polygon' | 'centerline';
 }
 
 export interface TraceResult {

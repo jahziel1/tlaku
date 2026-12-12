@@ -48,6 +48,8 @@ pub enum TraceModeArg {
     Spline,
     /// Straight segments only.
     Polygon,
+    /// Axis of each stroke as an open line, not its outline (line art, one-stroke letters).
+    Centerline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -127,8 +129,11 @@ pub struct TraceInput {
     pub corner_threshold_deg: Option<f64>,
     /// 0 to 1: higher gives fewer nodes and longer curves. Default 0.2.
     pub smoothing: Option<f64>,
-    /// `spline` (default) or `polygon`.
+    /// `spline` (default), `polygon` or `centerline` (the axis of each stroke as an open path).
     pub mode: Option<TraceModeArg>,
+    /// Only with centerline: drop side stubs shorter than this many pixels. Default 5; 0 keeps all;
+    /// about the stroke width for thick lines.
+    pub spur_px: Option<u32>,
     /// Trace only this part of the image: `[x, y, w, h]` in pixels of the original file from the
     /// top-left corner.
     pub region_px: Option<[u32; 4]>,
@@ -364,6 +369,15 @@ fn check_trace_options(input: &TraceInput) -> ToolResult<Option<ToneSpec>> {
             fail!("region_polygon_px points must be finite numbers.");
         }
     }
+    if input.spur_px.is_some() && input.mode != Some(TraceModeArg::Centerline) {
+        fail!("spur_px only applies with mode: \"centerline\". Add that mode, or drop spur_px.");
+    }
+    if input.mode == Some(TraceModeArg::Centerline) && input.levels.is_some() {
+        fail!(
+            "mode centerline does not combine with levels (it traces the lines of one threshold). \
+             Trace each tone in its own call with threshold and region_polygon_px, or drop levels."
+        );
+    }
     let Some(levels) = &input.levels else {
         for (name, given) in [
             ("layers", input.layers.is_some()),
@@ -532,7 +546,7 @@ impl TlakuServer {
 undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the \
 document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins \
 of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are \
-reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline or polygon), and \
+reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline for the axis of each stroke as an open line: line art, hatching, one-stroke letters; spur_px prunes stubs), and \
 region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones \
 use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, \
 stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, \
@@ -739,8 +753,13 @@ impl TlakuServer {
                 settings.mode = match m {
                     TraceModeArg::Spline => TraceMode::Spline,
                     TraceModeArg::Polygon => TraceMode::Polygon,
+                    TraceModeArg::Centerline => TraceMode::Centerline,
                 };
             }
+            if let Some(v) = input.spur_px {
+                settings.spur_px = v;
+            }
+            let centerline = settings.mode == TraceMode::Centerline;
             let trace_size = size;
 
             // Un grupo de formas por banda (uno solo, sin tono, si no se pidió `levels`).
@@ -842,6 +861,16 @@ impl TlakuServer {
             let single_color = if tones.is_none() {
                 Some(match &input.layer {
                     Some(l) => resolve_layer(&mut batch.doc, l, true)?,
+                    // Las líneas centrales son para cortar o marcar: la primera capa de línea.
+                    None if centerline => {
+                        let line = batch
+                            .doc
+                            .layers
+                            .iter()
+                            .find(|l| l.mode == LayerMode::Line)
+                            .map(|l| l.color);
+                        line.unwrap_or_else(|| default_layer(&mut batch.doc))
+                    }
                     None => default_layer(&mut batch.doc),
                 })
             } else {
@@ -997,10 +1026,20 @@ impl TlakuServer {
                     }
                 }
             }
+            if centerline
+                && let Some(color) = single_color
+                && let Some(l) = new_doc.layer(color)
+                && l.mode != LayerMode::Line
+            {
+                warnings.push(format!(
+                    "Layer '{}' is not in line mode, so these open lines will not be cut or marked there; use a line-mode layer (omit layer, or tlaku_set_layer with mode line).",
+                    layer_name(&new_doc, color)
+                ));
+            }
             let mut preview_path = None;
             let mut preview_png = None;
             if input.preview.unwrap_or(true) {
-                match trace_overlay(&cropped, &all_paths, trace_size, preview_px) {
+                match trace_overlay(&cropped, &all_paths, trace_size, preview_px, !centerline) {
                     Ok(png) => {
                         std::fs::create_dir_all(&self.shared.render_dir).map_err(|e| {
                             ToolError::new(format!("Cannot create the temporary render folder: {e}"))

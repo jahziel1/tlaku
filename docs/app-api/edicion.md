@@ -77,7 +77,9 @@ Todos corren fuera del hilo principal y los argumentos van en `snake_case` (`ima
 ```ts
 interface TraceSettings {
   threshold: number; invert: boolean; blur_px: number; speckle_px: number;
-  corner_threshold_deg: number; smoothing: number; mode: "spline" | "polygon";
+  corner_threshold_deg: number; smoothing: number;
+  mode: "spline" | "polygon" | "centerline";  // centerline = eje de cada trazo, trayectorias abiertas
+  spur_px?: number;                           // solo centerline: poda ramitas más cortas (px); por omisión 5
 }
 
 interface LensCalibration {            // modelo de Brown-Conrady

@@ -378,12 +378,14 @@ fn draw_image(
 
 /// Vista del calco: la imagen original (aclarada) con los contornos y el relleno del calco en rojo.
 ///
-/// `size_mm` es el tamaño con que se calcó; `max_px` el lado mayor del PNG.
+/// `size_mm` es el tamaño con que se calcó; `max_px` el lado mayor del PNG; `fill` rellena los
+/// contornos (no tiene sentido con líneas centrales abiertas).
 pub fn trace_overlay(
     original: &image::DynamicImage,
     paths: &[tlaku_core::bezpath::BezPath],
     size_mm: [f64; 2],
     max_px: u32,
+    fill: bool,
 ) -> Result<Vec<u8>, String> {
     let scale = f64::from(max_px.clamp(32, 4096)) / size_mm[0].max(size_mm[1]);
     let (w, h) = (
@@ -418,13 +420,15 @@ pub fn trace_overlay(
         add_polylines(&mut pb, &p.flatten((0.4 * px_mm).max(0.002)), false);
     }
     if let Some(path) = pb.finish() {
-        pixmap.fill_path(
-            &path,
-            &paint(Color::from_rgba8(220, 0, 0, 60)),
-            FillRule::EvenOdd,
-            t,
-            None,
-        );
+        if fill {
+            pixmap.fill_path(
+                &path,
+                &paint(Color::from_rgba8(220, 0, 0, 60)),
+                FillRule::EvenOdd,
+                t,
+                None,
+            );
+        }
         let stroke = Stroke {
             width: (1.5 * px_mm) as f32,
             ..Stroke::default()

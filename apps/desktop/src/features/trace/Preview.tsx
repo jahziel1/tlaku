@@ -14,13 +14,15 @@ interface Props {
   onShowImage: (v: boolean) => void;
   /** Hay un cálculo en curso: el resultado dibujado es el anterior. */
   stale: boolean;
+  /** Líneas centrales (trayectorias abiertas): se dibujan sin relleno. */
+  lineOnly?: boolean;
 }
 
 /**
  * Imagen y trazado en un mismo SVG (unidades: mm, Y hacia abajo), así se alinean exactamente.
  * Las curvas del motor tienen Y hacia arriba: se voltean con una matriz.
  */
-export function Preview({ sourcePath, size, paths, showImage, onShowImage, stale }: Props) {
+export function Preview({ sourcePath, size, paths, showImage, onShowImage, stale, lineOnly = false }: Props) {
   const [w, h] = size;
   const [view, setView] = useState<TraceView>(() => fitView(w, h));
   const [panning, setPanning] = useState(false);
@@ -121,7 +123,7 @@ export function Preview({ sourcePath, size, paths, showImage, onShowImage, stale
           <rect className="tr-paper" x={0} y={0} width={w} height={h} />
           {showImage && <image href={imageUrl(sourcePath)} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
           <g transform={`matrix(1 0 0 -1 0 ${h})`}>
-            <path className="tr-ink" d={d} vectorEffect="non-scaling-stroke" />
+            <path className="tr-ink" data-lines={lineOnly} d={d} vectorEffect="non-scaling-stroke" />
           </g>
         </svg>
         {stale && <span className="tr-busy" role="status">{t('trace.preview.computing')}</span>}

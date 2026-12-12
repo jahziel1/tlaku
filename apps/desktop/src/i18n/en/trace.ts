@@ -46,6 +46,7 @@ export const trace: { [K in keyof typeof Source]?: string } = {
   'trace.set.mode': 'Mode',
   'trace.mode.spline': 'Curves',
   'trace.mode.polygon': 'Polygon',
+  'trace.mode.centerline': 'Centerline',
   'trace.set.reset': 'Reset settings',
 
   'trace.out.layer': 'It will be added to layer {name}',
