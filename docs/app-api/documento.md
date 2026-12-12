@@ -81,7 +81,9 @@ interface VariableText {          // Document.variable_text (opcional)
   layer_vars: LayerVariable[];    // potencia y velocidad de capa desde el CSV, una entrada por color
   done_rows: number[];            // filas del CSV principal ya grabadas (desde 0, ordenadas); viven en el proyecto, no en el CSV
   skip_done: boolean;             // saltar las filas hechas al elegir qué filas salen
+  copy_marks: CopyMark[];         // copia de «Una copia por fila» de cada objeto (id, desplazamiento de fila)
 }
+interface CopyMark { id: string; row: number }   // la copia 1 no necesita marca (0)
 interface LayerVariable { color: string; power: string; speed: string }   // plantillas; "" = el valor fijo de la capa
 interface DataSource { name: string; path: string; on_short: "repeat" | "block" }
 // name: letras, números, _ y -; único sin distinguir mayúsculas. path: absoluta en memoria; en el
@@ -99,7 +101,11 @@ interface VariableCode { kind: string; data: string; ecc: string; size_mm: numbe
 - `row_filter`/`skip_empty` eligen qué filas del CSV principal salen; `csv_row` sigue siendo una fila real y,
   con una selección, `{csv:X@N}` toma la fila N lugares después en la lista. `layer_vars` se resuelve al
   enviar, previsualizar o exportar: una celda vacía, que no es un número o fuera de los límites de los campos
-  de la capa (potencia 0-100 %, velocidad 1-60 000 mm/min) bloquea el envío.
+  de la capa (potencia 0-100 %, velocidad 1-60 000 mm/min) bloquea el envío. Cada copia lleva su propio
+  valor: al resolver, la capa se parte en una capa derivada por valor distinto (la copia 1 conserva la
+  original; las derivadas heredan todos sus ajustes, siguen a la original y, con `order`, ocupan posiciones
+  seguidas) y los objetos pasan a la capa de su copia, solo en el trabajo resuelto. La copia de un objeto es
+  la que dicen sus variables de fila (`{csv:X@2}` = 2) o, si no, la de `copy_marks`; sin ninguna es indeterminada y, si los valores de su capa cambian entre copias, el envío se bloquea.
 - `done_rows` las marca la interfaz al terminar bien un trabajo (y a mano); con `skip_done` salen solo las no marcadas (si no queda ninguna, el envío se bloquea). Cambiar el CSV principal las borra. Documentos anteriores las leen vacías.
 - `source` de una imagen variable y `data` de un código son plantillas (`{csv:Logo}`,
   `{csv.productos:Sku}`) que la interfaz resuelve antes de calcular el trabajo (`resolveDocForOutput`):

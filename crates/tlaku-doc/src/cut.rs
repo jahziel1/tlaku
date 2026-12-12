@@ -2,7 +2,7 @@
 //! pausas, modo punto, rampa y agrupación del relleno. Todos tienen un valor por defecto que
 //! no cambia nada, así que los documentos viejos se comportan igual.
 
-use crate::variables::{DataSource, LayerVariable};
+use crate::variables::{CopyMark, DataSource, LayerVariable};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -305,6 +305,10 @@ pub struct VariableText {
     pub done_rows: Vec<u32>,
     /// Saltar las filas marcadas como hechas al elegir qué filas salen.
     pub skip_done: bool,
+    /// Copia de «Una copia por fila» a la que pertenece cada objeto (ver `CopyMark`); da a cada
+    /// copia su propia potencia y velocidad de capa. Los objetos sin marca van con la copia que
+    /// dicen sus variables de fila o, si no tienen, con la primera.
+    pub copy_marks: Vec<CopyMark>,
 }
 
 impl Default for VariableText {
@@ -322,6 +326,7 @@ impl Default for VariableText {
             layer_vars: Vec::new(),
             done_rows: Vec::new(),
             skip_done: false,
+            copy_marks: Vec::new(),
         }
     }
 }

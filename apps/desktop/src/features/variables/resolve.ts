@@ -77,7 +77,7 @@ export type IssueCode =
   | 'layerNotNumber' // variable de capa: la celda no es un número
   | 'layerRange' //  variable de capa: el valor está fuera del rango permitido
   | 'layerBelowMin' // variable de capa: la potencia queda por debajo de la mínima de la capa
-  | 'layerVaries'; // variable de capa: el trabajo lleva varias filas y el valor cambia entre ellas
+  | 'layerAmbiguous'; // variable de capa: el valor cambia entre copias y hay objetos sin copia conocida
 
 export interface Issue {
   code: IssueCode;

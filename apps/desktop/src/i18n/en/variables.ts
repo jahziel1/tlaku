@@ -231,7 +231,7 @@ export const variables = {
 
   // ---- layer settings from the CSV (improvement 14) ------------------------------------------
   'variables.layers.title': 'Layer settings from the CSV',
-  'variables.layers.hint': 'A layer power or speed can come from a column, for example {csv:Power}. Power is 0 to 100 %, speed is in mm/min. An empty cell, a value that is not a number or one out of range is never fixed silently: it blocks sending and names the row. A job carries one value per layer: if it joins several rows (one copy per row) and the value changes between them, sending is blocked.',
+  'variables.layers.hint': 'A layer power or speed can come from a column, for example {csv:Power}. Power is 0 to 100 %, speed is in mm/min. An empty cell, a value that is not a number or one out of range is never fixed silently: it blocks sending and names the row. If the job joins several rows (one copy per row), each copy carries its own power and speed: when sending, the layer is split into one per distinct value (only in the job, not in your design).',
   'variables.layers.none': 'The design has no layers.',
   'variables.layers.power': 'Power (%)',
   'variables.layers.speed': 'Speed (mm/min)',
@@ -244,8 +244,8 @@ export const variables = {
   'variables.issue.layerEmpty': 'The cell of "{raw}" is empty in row {row}: the {field} of layer {layer} needs a number.',
   'variables.issue.layerNotNumber': 'In row {row}, "{value}" is not a number for the {field} of layer {layer} (in "{raw}").',
   'variables.issue.layerRange': 'In row {row}, the {field} of layer {layer} is {value}, but it must be between {min} and {max} {unit}. It is not clamped: fix the data.',
+  'variables.issue.layerAmbiguous': 'Layer {layer} takes different values from the CSV depending on the copy, and {count} of its objects have no known copy (neither row variables nor the "One copy per row" mark): it is not known which power or speed to engrave them with. Redo the copies with "One copy per row" or move those objects to another layer.',
   'variables.issue.layerBelowMin': 'In row {row}, the power of layer {layer} ({value} %) is below its minimum power ({min} %).',
-  'variables.issue.layerVaries': 'The {field} of layer {layer} changes across the {count} rows of this job, and a layer carries one value per job. Engrave one row at a time or make that data equal.',
 
   // ---- start dialog -----------------------------------------------------------------------------
   'variables.start.title': 'Variable data:',
@@ -257,6 +257,6 @@ export const variables = {
   'variables.start.left.other': 'Chosen rows "{filter}": {n} left to engrave, counting this job.',
   'variables.start.leftSkipDone.one': 'Skipping done rows: {n} left to engrave, counting this job.',
   'variables.start.leftSkipDone.other': 'Skipping done rows: {n} left to engrave, counting this job.',
-  'variables.start.layerVars': 'A layer power or speed comes from the CSV: the time and power above are those of the first row of this job.',
+  'variables.start.layerVars': 'A layer power or speed comes from the CSV: the time and power above are those of the first row of this job; each copy carries those of its own row, and the preview shows them.',
   'variables.start.short': 'The job asks for {pieces} rows and only {remaining} are left: it will not go out until you change the chosen rows or the number of copies.',
 } as const;

@@ -1,15 +1,21 @@
-import type { Document, LayerSettings, LayerVariable, VariableText } from '@/api/types';
+import type { DesignObject, Document, LayerSettings, LayerVariable, VariableText } from '@/api/types';
 import { FIELD_SPECS, formatNumber, parseDecimal } from '@/features/layers/fields';
 import { t } from '@/i18n';
 import { rowNumberOf, resolveTemplate, type Issue, type VarContext } from './resolve';
-import { shiftTemplate } from './syntax';
+import { shiftTemplate, variablesOf } from './syntax';
+import { objectTemplates } from './varObjects';
 
 /**
  * Variables de ajuste de capa (mejora 14): la potencia y la velocidad de una capa pueden salir de una
  * columna del CSV (`{csv:Potencia}`). Un valor que no es un número, una celda vacía o un valor fuera del
  * rango que la app acepta a mano (potencia 0 a 100 %, velocidad 1 a 60 000 mm/min) NO se recorta: bloquea
- * el envío y dice la fila. Un trabajo lleva un solo ajuste por capa; si cubre varias filas (copias por fila)
- * y el valor cambia entre ellas, el envío se bloquea (mandar de a una fila o igualar los valores).
+ * el envío y dice la fila.
+ *
+ * Con varias filas en el mismo trabajo («Una copia por fila») cada copia lleva su propia potencia y
+ * velocidad: al resolver, la capa se parte en una capa derivada por cada valor distinto (la copia 1 se
+ * queda con la capa original) y los objetos de cada copia pasan a la capa que les toca, solo en el
+ * trabajo resuelto; el documento del usuario no se toca. Filas con el mismo valor comparten capa. Si los
+ * valores de una capa cambian entre copias y alguno de sus objetos no tiene copia conocida, se bloquea.
  */
 
 export type LayerField = 'power' | 'speed';
@@ -79,49 +85,158 @@ export function evalLayerField(
   return { value: n };
 }
 
+/** Desplazamiento de fila que piden las propias variables de un objeto (`{csv:X@2}` = 2); `null` si no usa filas. */
+export function ownRowOffset(o: DesignObject): number | null {
+  let found: number | null = null;
+  for (const template of objectTemplates(o)) {
+    for (const v of variablesOf(template)) {
+      if (v.name === 'csv' || v.name === 'row') found = Math.max(found ?? 0, v.offset);
+    }
+  }
+  return found;
+}
+
+/** Marcas de copia del documento (id del objeto a desplazamiento de fila). */
+export function copyMarksOf(doc: Pick<Document, 'variable_text'>): Map<string, number> {
+  return new Map((doc.variable_text?.copy_marks ?? []).map((m) => [m.id, m.row]));
+}
+
 /**
- * Las capas con sus valores de la fila de ahora. `span` = cuántas filas cubre el trabajo (copias por
- * fila); si el valor cambia entre ellas se anota `layerVaries`. Los problemas se suman a `problems`;
- * devuelve `null` si ninguna capa cambia.
+ * A qué copia de «Una copia por fila» pertenece un objeto (0 = la primera): la que dicen sus propias
+ * variables de fila y, si no tiene, su marca de copia. Sin ninguna de las dos la copia es indeterminada:
+ * aquí cuenta como la primera, pero `resolveLayers` bloquea si de eso depende la potencia o la velocidad.
  */
-export function resolveLayers(doc: Document, ctx: VarContext, span: number, problems: Issue[]): LayerSettings[] | null {
+export function copyOffsetOf(o: DesignObject, marks: ReadonlyMap<string, number>): number {
+  return ownRowOffset(o) ?? marks.get(o.id) ?? 0;
+}
+
+/** La copia más lejana de un documento con ajustes de capa desde el CSV (0 si no hay copias). */
+export function maxCopyOffset(doc: Pick<Document, 'objects' | 'variable_text'>): number {
+  const marks = copyMarksOf(doc);
+  return doc.objects.reduce((m, o) => Math.max(m, copyOffsetOf(o, marks)), 0);
+}
+
+/** Capas del trabajo resuelto y a qué capa pasa cada objeto que cambia de capa (id a color). */
+export interface LayerPlan {
+  layers: LayerSettings[];
+  relayer: Map<string, string>;
+}
+
+const hex2 = (n: number): string => n.toString(16).padStart(2, '0');
+
+/** Un color `#rrggbb` casi igual a `base` que ninguna capa ni objeto usa todavía. */
+function freshColor(base: string, taken: Set<string>): string {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(base.trim());
+  const [r, g, b] = m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : [128, 128, 128];
+  for (let i = 1; i < 0x10000; i++) {
+    const c = `#${hex2(r)}${hex2((g + (i >> 8)) & 255)}${hex2((b + i) & 255)}`;
+    if (!taken.has(c)) return c;
+  }
+  return base;
+}
+
+/** Nombre de una capa derivada: el de la original con sus valores. */
+function derivedName(layer: LayerSettings, values: Partial<Pick<LayerSettings, 'power' | 'speed'>>): string {
+  const parts: string[] = [];
+  if (values.power !== undefined) parts.push(`${formatNumber(values.power, FIELD_SPECS.power.decimals)} ${FIELD_SPECS.power.unit}`);
+  if (values.speed !== undefined) parts.push(`${formatNumber(values.speed, FIELD_SPECS.speed.decimals)} ${FIELD_SPECS.speed.unit}`);
+  return `${layer.name} (${parts.join(', ')})`;
+}
+
+/**
+ * Las capas con sus valores de la fila de ahora. Cada copia que tiene objetos en la capa lleva su valor; una capa cuyas copias no valen lo
+ * mismo se parte en una capa derivada por valor distinto (junto a la original, con todos sus demás
+ * ajustes, y con su posición forzada seguida para que salgan juntas y en el orden de las copias).
+ * Los problemas se suman a `problems`; devuelve `null` si ninguna capa cambia.
+ */
+export function resolveLayers(doc: Document, ctx: VarContext, problems: Issue[]): LayerPlan | null {
   const active = activeLayerVars(doc);
   if (active.length === 0) return null;
-  const changes = new Map<string, Partial<LayerSettings>>();
+  const marks = copyMarksOf(doc);
+  const copyOf = new Map<string, number>(doc.objects.map((o) => [o.id, copyOffsetOf(o, marks)]));
+  const taken = new Set<string>([...doc.layers.map((l) => l.color.toLowerCase()), ...doc.objects.map((o) => o.layer.toLowerCase())]);
+
+  type Group = { copies: number[]; values: Partial<Pick<LayerSettings, 'power' | 'speed'>> };
+  const groupsOf = new Map<string, Group[]>(); // color de la capa original (minúsculas) a sus grupos
   for (const { layer, vars } of active) {
+    // Copias que tienen objetos en la capa (y siempre la primera: la capa original).
+    const copies = [...new Set([0, ...doc.objects.filter((o) => sameColor(o.layer, layer.color)).map((o) => copyOf.get(o.id)!)])].sort((a, b) => a - b);
+    const perCopy = new Map<number, Partial<Pick<LayerSettings, 'power' | 'speed'>>>(copies.map((k) => [k, {}]));
     for (const field of LAYER_FIELDS) {
       const template = vars[field];
       if (template.trim() === '') continue;
-      const values: number[] = [];
+      const values = new Map<number, number>();
       let broken = false;
-      for (let k = 0; k < Math.max(1, span); k++) {
+      for (const k of copies) {
         const r = evalLayerField(template, field, layer, ctx, k);
         if ('issue' in r) {
           problems.push(r.issue);
           broken = true;
           break;
         }
-        values.push(r.value);
+        values.set(k, r.value);
       }
       if (broken) continue;
-      if (values.some((v) => v !== values[0])) {
-        problems.push({
-          code: 'layerVaries',
-          raw: template,
-          detail: '',
-          row: rowNumberOf(ctx, 0),
-          params: { layer: layer.name, field: fieldLabel(field), count: values.length },
-        });
-        continue;
-      }
-      changes.set(layer.color, { ...changes.get(layer.color), [field]: values[0]! });
+      for (const [k, v] of values) perCopy.get(k)![field] = v;
     }
+    const groups: Group[] = [];
+    for (const k of copies) {
+      const values = perCopy.get(k)!;
+      const key = `${values.power ?? ''}|${values.speed ?? ''}`;
+      const same = groups.find((g) => `${g.values.power ?? ''}|${g.values.speed ?? ''}` === key);
+      if (same) same.copies.push(k);
+      else groups.push({ copies: [k], values });
+    }
+    // Con valores distintos entre copias, un objeto sin copia conocida (sin `@N` ni marca) podría
+    // grabarse con la potencia de otra fila: no se adivina, se bloquea.
+    const unknown = doc.objects.filter((o) => sameColor(o.layer, layer.color) && ownRowOffset(o) === null && !marks.has(o.id)).length;
+    if (groups.length > 1 && unknown > 0) {
+      problems.push({ code: 'layerAmbiguous', raw: '', detail: '', row: rowNumberOf(ctx, 0), params: { layer: layer.name, count: unknown } });
+      continue;
+    }
+    groupsOf.set(layer.color.toLowerCase(), groups);
   }
-  if (changes.size === 0) return null;
-  return doc.layers.map((l) => {
-    const c = changes.get(l.color);
-    return c ? { ...l, ...c } : l;
-  });
+
+  // Sin cambios: ninguna capa con valores (todas rotas o vacías).
+  const changed = [...groupsOf.values()].some((gs) => gs.some((g) => g.values.power !== undefined || g.values.speed !== undefined));
+  if (!changed) return null;
+
+  // Capas derivadas de cada original (la primera copia se queda con la original).
+  const derived = new Map<string, { color: string; group: Group }[]>();
+  for (const [color, groups] of groupsOf) {
+    const base = doc.layers.find((l) => sameColor(l.color, color))!;
+    derived.set(
+      color,
+      groups.slice(1).map((group) => {
+        const c = freshColor(base.color, taken);
+        taken.add(c);
+        return { color: c, group };
+      }),
+    );
+  }
+
+  // Posiciones forzadas: una capa partida ocupa posiciones seguidas y las demás se corren.
+  const extra = (l: LayerSettings): number => derived.get(l.color.toLowerCase())?.length ?? 0;
+  const shift = (o: number): number => o + doc.layers.reduce((n, l) => (l.order !== null && l.order < o ? n + extra(l) : n), 0);
+
+  const layers: LayerSettings[] = [];
+  for (const l of doc.layers) {
+    const key = l.color.toLowerCase();
+    const first = groupsOf.get(key)?.[0];
+    layers.push({ ...l, ...first?.values, ...(l.order !== null ? { order: shift(l.order) } : {}) });
+    (derived.get(key) ?? []).forEach(({ color, group }, j) => {
+      layers.push({ ...l, ...group.values, color, name: derivedName(l, group.values), ...(l.order !== null ? { order: shift(l.order) + j + 1 } : {}) });
+    });
+  }
+
+  const relayer = new Map<string, string>();
+  for (const o of doc.objects) {
+    const key = o.layer.toLowerCase();
+    const k = copyOf.get(o.id)!;
+    const target = (derived.get(key) ?? []).find((d) => d.group.copies.includes(k));
+    if (target) relayer.set(o.id, target.color);
+  }
+  return { layers, relayer };
 }
 
 /** Cambia (o crea) la entrada de una capa; si queda vacía se quita. */

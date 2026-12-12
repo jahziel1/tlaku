@@ -88,8 +88,8 @@ pub use tonal::{
     tone_preset_for, tone_preset_ids,
 };
 pub use variables::{
-    DataSource, ImageFit, LayerVariable, ShortRows, VariableCode, VariableImage, absolutize,
-    clean_source_name, relativize,
+    CopyMark, DataSource, ImageFit, LayerVariable, ShortRows, VariableCode, VariableImage,
+    absolutize, clean_source_name, relativize,
 };
 pub use virtual_array::MAX_VIRTUAL_COPIES;
 

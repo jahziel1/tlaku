@@ -4,7 +4,6 @@ import { effectiveFont, loadFonts } from '@/features/text/fonts';
 import { outlineMatches, rememberOutline } from '@/features/text/outlineSigs';
 import { isTextObject, resolveText, type TextDesignObject } from '@/features/text/signature';
 import { getLanguage, t } from '@/i18n';
-import { jobSpans } from './advance';
 import { placeCodeResult } from './codeVar';
 import { variableTextOf } from './defaults';
 import { csvBaseDir, fitImageObject, resolveImagePath } from './imageVar';
@@ -216,7 +215,7 @@ export async function resolveDocForOutput(doc: Document, deps: ResolveDeps = {})
   }
 
   // Ajustes de capa desde el CSV: números dentro del rango o el envío se bloquea.
-  const layers = resolveLayers(doc, ctx, jobSpans(doc).row, problems);
+  const layerPlan = resolveLayers(doc, ctx, problems);
 
   if (problems.length > 0) {
     const lines = [...new Set(problems.map(issueMessage))];
@@ -258,8 +257,14 @@ export async function resolveDocForOutput(doc: Document, deps: ResolveDeps = {})
   }
 
   if (empties.length > 0) void (deps.warn ?? defaultWarn)(emptyCellMessages(empties));
-  if (replaced.size === 0 && layers === null) return doc;
-  return { ...doc, ...(layers ? { layers } : {}), objects: replaced.size === 0 ? doc.objects : doc.objects.map((o) => replaced.get(o.id) ?? o) };
+  if (replaced.size === 0 && layerPlan === null) return doc;
+  const relayer = layerPlan?.relayer ?? new Map<string, string>();
+  const moved = (o: DesignObject): DesignObject => {
+    const out = replaced.get(o.id) ?? o;
+    const layer = relayer.get(o.id);
+    return layer === undefined ? out : { ...out, layer };
+  };
+  return { ...doc, ...(layerPlan ? { layers: layerPlan.layers } : {}), objects: replaced.size === 0 && relayer.size === 0 ? doc.objects : doc.objects.map(moved) };
 }
 
 /** Texto de los avisos de celdas vacías: las primeras y cuántas más hay. */
