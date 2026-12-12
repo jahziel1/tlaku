@@ -129,7 +129,8 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   remove duplicates.
 - **Import:** LightBurn projects (`.lbrn`, `.lbrn2`) with their layers and settings, SVG (with real
   `clip-path` clipping), DXF, PDF and AI (the paths), HPGL, G-code, images (PNG, JPG, BMP, WebP, TIFF,
-  GIF and TGA) and image tracing (one or several at once) with preview; with an options dialog (scale,
+  GIF and TGA) and image tracing (one or several at once, as outlines or as a **centerline** for line
+  drawings and single-stroke lettering) with preview; with an options dialog (scale,
   DPI, DXF unit, PDF page, target layer). LightBurn projects also bring perforation, dot mode, flood
   fill, overcut, ramp, pauses, through-cut and sub-layers.
 - **Export and print:** SVG, DXF, PNG and vector PDF at 1:1 scale, of the whole design or of the
@@ -186,8 +187,10 @@ Full answers on the [FAQ page](https://jahziel1.github.io/tlaku/en/faq/).
   approve** (in the Tlaku window or right in the chat). No tool touches the machine. See
   [MCP server](docs/manual/en/06b-servidor-mcp.md).
 - **Design scripts:** small JavaScript programs that create or change the design (for example, a grid
-  of numbered parts). They run sandboxed, with no access to files, network or the machine, and their
-  result arrives as a **proposal** you approve or discard. See [Scripts](docs/manual/en/06d-scripts.md).
+  of numbered parts), with a form for their settings, a folder of **your scripts**, a gallery of recipes
+  and use from the tablet. They run sandboxed in a separate process, with no access to files, network or
+  the machine, and their result arrives as a **proposal** you approve or discard. See
+  [Scripts](docs/manual/en/06d-scripts.md).
 - **Tabs and live view:** several designs open as tabs in one window, and a **live view** of the
   running job (the head and what has already been engraved) in a floating window, a separate window
   or on the phone; it can be turned off.

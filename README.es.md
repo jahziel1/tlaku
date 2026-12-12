@@ -135,8 +135,8 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   cerrar trayectos y quitar duplicados.
 - **Importar:** proyectos de LightBurn (`.lbrn`, `.lbrn2`) con sus capas y ajustes, SVG (con
   recorte `clip-path` real), DXF, PDF y AI (los trayectos), HPGL, G-code,
-  imágenes (PNG, JPG, BMP, WebP, TIFF, GIF y TGA) y vectorizar una imagen (o varias a la vez) con
-  vista previa; con un diálogo de opciones (escala, DPI, unidad de un DXF, página de un PDF, capa
+  imágenes (PNG, JPG, BMP, WebP, TIFF, GIF y TGA) y vectorizar una imagen (o varias a la vez, por contorno o por **línea central** para dibujos a
+  línea y letras de un trazo) con vista previa; con un diálogo de opciones (escala, DPI, unidad de un DXF, página de un PDF, capa
   destino). Los proyectos de LightBurn traen también el perforado, el modo de puntos, el relleno
   inundado, el sobrecorte, la rampa, las pausas, el corte pasante y las sub-capas.
 - **Exportar e imprimir:** SVG, DXF, PNG y PDF vectorial a escala 1:1, del diseño completo o de la
@@ -196,8 +196,9 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   apruebas** (en la ventana de Tlaku o en el propio chat). Ninguna herramienta toca la máquina. Mira
   [Servidor MCP](docs/manual/06b-servidor-mcp.md).
 - **Scripts de diseño:** pequeños programas en JavaScript que crean o cambian el diseño (por ejemplo,
-  una rejilla de piezas numeradas). Corren aislados, sin acceso a archivos, red ni máquina, y lo que
-  hacen llega como una **propuesta** que apruebas o descartas. Mira
+  una rejilla de piezas numeradas), con un formulario para sus ajustes, una carpeta de **tus scripts**,
+  una galería de recetas y uso desde la tablet. Corren aislados en un proceso aparte, sin acceso a
+  archivos, red ni máquina, y lo que hacen llega como una **propuesta** que apruebas o descartas. Mira
   [Scripts](docs/manual/06d-scripts.md).
 - **Pestañas y vista en vivo:** varios diseños abiertos en pestañas dentro de una misma ventana, y
   una **vista en vivo** del trabajo en curso (el cabezal y lo que ya se grabó) en una ventana
