@@ -5087,7 +5087,7 @@
       "readOnlyHint": false,
       "title": "Segment an image by color"
     },
-    "description": "Split an image into color regions (k-means in Lab, deterministic) for layered art such as a landscape by depth, where tone levels of tlaku_trace_image are not enough. Changes no document. Step 1: give clusters (3 to 12), optionally y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: repeat the SAME settings with write_masks [{name, clusters:[ids]}], back to front, and cumulative true for stacked layers (mask n = groups of masks n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm to get the width_mm and at to pass so every layer keeps the same scale and position.",
+    "description": "Split an image into color regions (k-means in Lab, deterministic) for layered art such as a landscape by depth, where tone levels of tlaku_trace_image are not enough. Changes no document. Step 1: give clusters (3 to 12), optionally y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: repeat the SAME settings with write_masks [{name, clusters:[ids]}], back to front, and cumulative true for stacked layers (mask n = groups of masks n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get the image_frame_mm to pass so every layer keeps the same scale and position.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -5138,7 +5138,7 @@
           "type": "integer"
         },
         "width_mm": {
-          "description": "Real width of the whole region in mm: masks then carry trace {width_mm, at}.",
+          "description": "Real width of the whole region in mm: masks then carry trace {image_frame_mm}.",
           "type": "number"
         },
         "write_masks": {
@@ -5263,23 +5263,29 @@
               "trace": {
                 "description": "With width_mm.",
                 "properties": {
-                  "at": {
-                    "description": "For tlaku_trace_image.",
-                    "items": {
-                      "type": "number"
+                  "image_frame_mm": {
+                    "description": "Pass as is to tlaku_trace_image: the mask is the whole frame, so every layer lands in place.",
+                    "properties": {
+                      "width": {
+                        "type": "number"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
                     },
-                    "maxItems": 2,
-                    "minItems": 2,
-                    "type": "array"
-                  },
-                  "width_mm": {
-                    "description": "For tlaku_trace_image.",
-                    "type": "number"
+                    "required": [
+                      "x",
+                      "y",
+                      "width"
+                    ],
+                    "type": "object"
                   }
                 },
                 "required": [
-                  "width_mm",
-                  "at"
+                  "image_frame_mm"
                 ],
                 "type": "object"
               }

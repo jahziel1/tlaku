@@ -61,7 +61,7 @@ pub struct SegmentInput {
     pub write_masks: Option<Vec<MaskSpec>>,
     /// Mask n = groups of masks n to the last (stacked layers).
     pub cumulative: Option<bool>,
-    /// Real width of the whole region in mm: masks then carry trace {width_mm, at}.
+    /// Real width of the whole region in mm: masks then carry trace {image_frame_mm}.
     pub width_mm: Option<f64>,
     /// Bottom-left of the region in mm, with width_mm. Default [0, 0].
     pub at: Option<[f64; 2]>,
@@ -82,11 +82,16 @@ pub struct GroupOut {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
+pub struct FrameHint {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct TraceHint {
-    /// For tlaku_trace_image.
-    pub width_mm: f64,
-    /// For tlaku_trace_image.
-    pub at: [f64; 2],
+    /// Pass as is to tlaku_trace_image: the mask is the whole frame, so every layer lands in place.
+    pub image_frame_mm: FrameHint,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -180,8 +185,8 @@ depth, where tone levels of tlaku_trace_image are not enough. Changes no documen
 y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the \
 top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: repeat the SAME \
 settings with write_masks [{name, clusters:[ids]}], back to front, and cumulative true for stacked layers (mask n = groups of masks \
-n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm to get \
-the width_mm and at to pass so every layer keeps the same scale and position.",
+n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get \
+the image_frame_mm to pass so every layer keeps the same scale and position.",
         input_schema = schema_of::<SegmentInput>(),
         output_schema = schema_of::<SegmentOutput>(),
         annotations(
@@ -366,10 +371,6 @@ impl TlakuServer {
                     );
                 }
             }
-            let size_mm = input.width_mm.map(|w| {
-                let s = w / f64::from(rw);
-                (s, f64::from(rh) * s)
-            });
             let at = input.at.unwrap_or([0.0, 0.0]);
             for i in 0..specs.len() {
                 let to = if cumulative { specs.len() } else { i + 1 };
@@ -390,13 +391,15 @@ impl TlakuServer {
                         .allowed
                         .resolve_write(&target.to_string_lossy(), &["png"], true)?;
                 write_atomic(&target, &png)?;
-                let trace = match (size_mm, bbox) {
-                    (Some((s, hmm)), Some([bx, by, bw, bh])) => Some(TraceHint {
-                        width_mm: r3(f64::from(bw) * s),
-                        at: [
-                            r3(at[0] + f64::from(bx) * s),
-                            r3(at[1] + hmm - f64::from(by + bh) * s),
-                        ],
+                // El marco es el de la máscara entera (mide lo mismo que la región), no la caja de
+                // los píxeles negros: el trazador limpia motas y su caja puede no coincidir.
+                let trace = match (input.width_mm, bbox) {
+                    (Some(w), Some(_)) => Some(TraceHint {
+                        image_frame_mm: FrameHint {
+                            x: r3(at[0]),
+                            y: r3(at[1]),
+                            width: r3(w),
+                        },
                     }),
                     _ => None,
                 };
