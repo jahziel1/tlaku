@@ -47,6 +47,7 @@ tlaku.script({
 - A file defines **one** script with `tlaku.script({ api, name, description, params, run })`. Without that call, or with two, it is an error. `params` is optional; so are `name_en` and `description_en`, in case the script is shared in English.
 - Measures are in **millimetres**; the origin is **bottom-left** and **Y grows upwards**.
 - `run(p)` receives the form values in `p`, already validated.
+- `tlaku.doc` is the design, **read-only**: `layers`, `objects`, `selection` and `bounds_mm`.
 - `tlaku.ops.*` are the design operations. They are the same as the MCP server's (`tlaku_apply_ops`): `addShape`, `addText`, `transform`, `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer`, `simplify`, `removeSmall`, `bridges`, `split`, `fillHoles` and `polarArray`. Each returns the id of what it creates, to use in the next one.
 - The order of operations matters; they are all applied together or none is.
 
