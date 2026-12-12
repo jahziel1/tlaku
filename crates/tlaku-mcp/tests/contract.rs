@@ -260,6 +260,13 @@ async fn every_reply_matches_its_output_schema() {
     assert_eq!(r.content_types(), ["text", "image", "resource_link"]);
     let r = c
         .call(
+            "tlaku_segment_image",
+            json!({"path": "c.png", "clusters": 2, "write_masks": [{"name": "dark", "clusters": [1]}], "width_mm": 20}),
+        )
+        .await;
+    check("tlaku_segment_image", &r);
+    let r = c
+        .call(
             "tlaku_trace_image",
             json!({"doc_id": doc, "path": "c.png", "width_mm": 20, "at": [230, 100], "layer": "Corte"}),
         )

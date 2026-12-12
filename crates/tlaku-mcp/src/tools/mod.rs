@@ -15,6 +15,7 @@
 //! | `quality.rs`  | `tlaku_check_design`, `tlaku_measure`                                      |
 //! | `inspect.rs`  | `tlaku_inspect_image`                                                      |
 //! | `compare.rs`  | `tlaku_compare_with_reference`                                             |
+//! | `segment.rs`  | `tlaku_segment_image` (regiones de color y máscaras para arte en capas)    |
 //! | `live.rs`     | `tlaku_app_status`, `tlaku_open_in_app`, `tlaku_propose_in_app`, `tlaku_decide_proposal` (solo MCP Apps) |
 //!
 //! Ninguna controla una máquina, ejecuta código ni lee o escribe fuera de las carpetas
@@ -33,6 +34,7 @@ mod objects;
 mod parts;
 mod quality;
 mod render;
+mod segment;
 
 use crate::error::ToolResult;
 use rmcp::ErrorData;

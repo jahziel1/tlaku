@@ -130,6 +130,7 @@ impl TlakuServer {
                 + Self::quality_router()
                 + Self::inspect_router()
                 + Self::compare_router()
+                + Self::segment_router()
                 + Self::live_router(),
             prompt_router: Self::prompt_router(),
             elicit_timeout: ELICIT_TIMEOUT,

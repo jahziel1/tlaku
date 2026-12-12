@@ -4897,6 +4897,253 @@
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": false,
+      "title": "Segment an image by color"
+    },
+    "description": "Split an image into color regions (k-means in Lab, deterministic) for layered art such as a landscape by depth, where tone levels of tlaku_trace_image are not enough. Changes no document. Step 1: give clusters (3 to 12), optionally y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: repeat the SAME settings with write_masks [{name, clusters:[ids]}], back to front, and cumulative true for stacked layers (mask n = groups of masks n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm to get the width_mm and at to pass so every layer keeps the same scale and position.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "Bottom-left of the region in mm, with width_mm. Default [0, 0].",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "clusters": {
+          "description": "Number of color groups, 2 to 16. Default 6.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cumulative": {
+          "description": "Mask n = groups of masks n to the last (stacked layers).",
+          "type": "boolean"
+        },
+        "min_region_px": {
+          "description": "Smaller regions join their neighbor. Default 0.1% of the image.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Image file in an allowed folder.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Numbered preview. Default true, false with write_masks.",
+          "type": "boolean"
+        },
+        "region_px": {
+          "description": "Only this part: `[x, y, w, h]` in original px, top-left origin. Masks get its size.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "smooth_px": {
+          "description": "Majority-filter radius in px, 0 to 8. Default 2.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_mm": {
+          "description": "Real width of the whole region in mm: masks then carry trace {width_mm, at}.",
+          "type": "number"
+        },
+        "write_masks": {
+          "description": "Step 2, SAME settings as step 1: one B/W PNG per entry (black = shape), back to front.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clusters": {
+                "description": "Group ids that are the shape of this mask.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "Letters, digits, - and _: file <image>.tlaku-mask-<name>.png.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "clusters"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "y_weight": {
+          "description": "Weight of vertical position, 0 to 2. Default 0 (color only).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_segment_image",
+    "outputSchema": {
+      "properties": {
+        "analysis_px": {
+          "description": "Grid the colors were grouped on, when smaller than size_px.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "groups": {
+          "items": {
+            "properties": {
+              "area_pct": {
+                "type": "number"
+              },
+              "bbox_px": {
+                "description": "`[x, y, w, h]` in original image px.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "color": {
+                "type": "string"
+              },
+              "id": {
+                "description": "1 = highest group of the image.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mean_height_pct": {
+                "description": "100 = top of the region, 0 = bottom.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "color",
+              "area_pct",
+              "bbox_px",
+              "mean_height_pct"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "masks": {
+          "items": {
+            "properties": {
+              "bbox_px": {
+                "description": "Box of the shape `[x, y, w, h]` in mask px.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "black_pct": {
+                "type": "number"
+              },
+              "clusters": {
+                "description": "Groups that are black (more than asked when cumulative).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "trace": {
+                "description": "With width_mm.",
+                "properties": {
+                  "at": {
+                    "description": "For tlaku_trace_image.",
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "width_mm": {
+                    "description": "For tlaku_trace_image.",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "width_mm",
+                  "at"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "name",
+              "path",
+              "clusters",
+              "black_pct"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "preview_png_path": {
+          "type": "string"
+        },
+        "size_px": {
+          "description": "Region `[w, h]` in px = size of every mask.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "source": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "size_px",
+        "groups",
+        "warnings"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
       "title": "Set layer settings"
     },
     "description": "Create or change a layer: name, mode (line, fill, image), speed in mm/min and power in percent (0-100); `image` holds the raster engraving settings (dither mode, brightness, contrast, gamma, ...) for photos. These are design settings stored in the document; nothing is sent to any machine. Ranges are validated. With no setting given it just returns the layer. Undoable with tlaku_undo.",
