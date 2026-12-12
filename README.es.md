@@ -129,8 +129,11 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   soldadas), 15 fuentes de una línea (Hershey) y lector de fuentes SHX, y códigos QR, Data Matrix y
   de barras (Code 128, Code 39, EAN-13, EAN-8, UPC-A, ITF y Codabar). **Texto variable:** números de
   serie, datos de uno o varios CSV (con imágenes y códigos QR por fila), fecha y hora, con avance tras
-  cada trabajo y una copia por fila; se puede elegir un rango de filas y tomar la potencia o la
-  velocidad de una capa de una columna del CSV. **Texto avanzado:** funciones OpenType y fuentes variables.
+  cada trabajo y una copia por fila; se puede elegir un rango de filas, tomar la potencia o la
+  velocidad de una capa de una columna del CSV (distinta en cada copia del mismo trabajo), buscar y
+  reemplazar en todas las plantillas, marcar filas como hechas y hornear la fila actual a texto fijo.
+  **Texto avanzado:** funciones OpenType y fuentes variables, escritura de derecha a izquierda (árabe
+  y hebreo) y kerning manual.
 - **Operaciones de geometría:** unión, diferencia, intersección, soldar, offset, unir trazos,
   cerrar trayectos y quitar duplicados.
 - **Importar:** proyectos de LightBurn (`.lbrn`, `.lbrn2`) con sus capas y ajustes, SVG (con
@@ -202,10 +205,12 @@ Respuestas completas en la [página de preguntas frecuentes](https://jahziel1.gi
   [Scripts](docs/manual/06d-scripts.md).
 - **Pestañas y vista en vivo:** varios diseños abiertos en pestañas dentro de una misma ventana, y
   una **vista en vivo** del trabajo en curso (el cabezal y lo que ya se grabó) en una ventana
-  flotante, en una ventana aparte o en el celular; se puede apagar.
-- **Generadores de piezas:** cajas con dientes (con divisores, zócalo y patas), bandejas y cajones,
-  bisagras flexibles (rectas, onda, zigzag, ladrillo y rombo), engranajes, uniones de cola de milano
-  y de ranura y pestaña, caja redondeada y una pieza de prueba de encaje para calibrar el kerf de tu
+  flotante, en una ventana aparte o en el celular; se puede apagar. Arrastra objetos de una pestaña
+  a otra para copiarlos o moverlos.
+- **Generadores de piezas:** cajas con dientes (con divisores, zócalo y patas con pestañas), bandejas
+  y cajones (con divisores y guías de cajón), bisagras flexibles (rectas, onda, zigzag, ladrillo y
+  rombo), engranajes (con corrección de perfil para piñones chicos), uniones de cola de milano y de
+  ranura y pestaña, también en la arista de cualquier objeto de tu diseño, caja redondeada y una pieza de prueba de encaje para calibrar el kerf de tu
   material.
 - **Costos y precio:** calculadora por pieza con el tiempo de máquina, el material, la electricidad,
   la mano de obra, la comisión y los impuestos, con una **cotización imprimible** para tu cliente.
