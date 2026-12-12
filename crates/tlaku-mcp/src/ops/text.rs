@@ -190,6 +190,8 @@ pub fn add_text(b: &mut Batch, p: &AddText) -> ToolResult<Effects> {
             VAlign::Bottom => TextVAlign::Bottom,
         }),
         word_spacing_mm: None,
+        direction: None,
+        kerning: None,
         outline: out.paths,
     };
     let mut obj = new_object(id.clone(), layer, ObjectKind::Text(text));

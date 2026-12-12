@@ -63,7 +63,9 @@ export function featureGroup(tag: string): FeatureGroup {
 }
 
 /** Nombre legible de una función (la etiqueta si no se conoce). */
-export function featureLabel(tag: string): string {
+export function featureLabel(tag: string, fontName?: string | null): string {
+  // Un conjunto estilístico con nombre propio de la fuente se muestra con él («Conjunto 1: A alta»).
+  if (fontName && /^ss\d\d$/.test(tag)) return t('text.ot.feature.ssNamed', { n: Number(tag.slice(2)), name: fontName });
   const known = (KNOWN_LABELS as readonly string[]).includes(tag);
   if (known) return t(`text.ot.feature.${tag}` as 'text.ot.feature.liga');
   if (/^ss\d\d$/.test(tag)) return t('text.ot.feature.ss', { n: Number(tag.slice(2)) });

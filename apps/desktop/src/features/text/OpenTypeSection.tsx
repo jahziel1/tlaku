@@ -120,7 +120,7 @@ function FeatureRow({ kind, feature, onChange }: { kind: TextObject; feature: Fo
     <li className="ot-row">
       <label className="ot-row__main">
         <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked, alt)} />
-        <span className="ot-row__name">{featureLabel(feature.tag)}</span>
+        <span className="ot-row__name">{featureLabel(feature.tag, feature.name)}</span>
         <code className="ot-row__tag">{feature.tag}</code>
       </label>
       <span className="ot-row__previews">

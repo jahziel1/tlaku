@@ -199,6 +199,19 @@
   font-size: var(--text-xs);
 }
 
+/* kerning manual: una rejilla de campos, uno por hueco entre dos letras */
+.kern__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kern-row .field__label {
+  font-size: var(--text-sm);
+}
+
 /* funciones OpenType y ejes variables */
 .ot {
   border-top: 1px solid var(--border);

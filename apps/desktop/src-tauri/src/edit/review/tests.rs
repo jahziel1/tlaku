@@ -92,6 +92,8 @@ fn synthetic() -> Document {
         uppercase: None,
         valign: None,
         word_spacing_mm: None,
+        direction: None,
+        kerning: None,
         outline: Vec::new(),
     };
     let mut objects = vec![

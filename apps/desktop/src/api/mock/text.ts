@@ -94,14 +94,21 @@ export function mockTextOutline(text: TextObject, path: BezPath | null): TextOut
 
   const paths: BezPath[] = [];
   let missed = 0;
+  let lineBase = 0;
   lines.forEach((line, row) => {
-    const chars = [...line];
-    const width = chars.length * step - text.letter_spacing_mm;
+    const logical = [...line];
+    // Derecha a izquierda: la aproximación solo invierte el orden de las letras de la línea.
+    const rtl = isRtlLine(line, text.direction);
+    const chars = rtl ? [...logical].reverse() : logical;
+    // Desplazamiento acumulado del kerning manual antes de cada letra (en el orden de la página).
+    const kern = kernOffsets(text, logical, lineBase, size, rtl);
+    lineBase += logical.length + 1;
+    const width = chars.length * step - text.letter_spacing_mm + (kern[chars.length - 1] ?? 0);
     const x0 = text.align === 'left' ? 0 : text.align === 'center' ? -width / 2 : -width;
     const baseline = -row * size * text.line_spacing;
     chars.forEach((ch, i) => {
       if (/\s/.test(ch)) return;
-      const x = x0 + i * step;
+      const x = x0 + i * step + (kern[i] ?? 0);
       // Una fuente de una línea da un trazo abierto (zigzag); las demás, un rectángulo cerrado.
       const [gw, gh] = line ? [size * GLYPH_W_EM, size * LINE_CAP_RATIO] : [size * GLYPH_W_EM, size * GLYPH_H_EM];
       const corners: Point[] = line
@@ -128,6 +135,43 @@ export function mockTextOutline(text: TextObject, path: BezPath | null): TextOut
     return { paths: paths.map((p) => bendBez(p, mid, widest, bend)), warnings };
   }
   return { paths, warnings };
+}
+
+const RTL_CHAR = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+const LATIN_CHAR = /[A-Za-z\u00c0-\u024f]/;
+
+/** ¿La línea se escribe de derecha a izquierda? `auto` mira la primera letra con dirección fuerte. */
+function isRtlLine(line: string, direction: TextObject['direction']): boolean {
+  if (direction === 'rtl') return RTL_CHAR.test(line);
+  if (direction === 'ltr') return false;
+  for (const ch of line) {
+    if (RTL_CHAR.test(ch)) return true;
+    if (LATIN_CHAR.test(ch)) return false;
+  }
+  return false;
+}
+
+/**
+ * Kerning manual (milésimas de em) como desplazamiento acumulado de cada letra, en el orden en
+ * que se dibujan. Un hueco mueve todo lo que queda después de él en el sentido de la escritura.
+ */
+function kernOffsets(text: TextObject, logical: string[], lineBase: number, size: number, reversed: boolean): number[] {
+  const { pairs = [], gaps = [] } = text.kerning ?? {};
+  const gapOf = (i: number): number => {
+    const byGap = gaps.find((g) => g.index === lineBase + i);
+    if (byGap) return byGap.value;
+    return pairs.find((k) => k.pair === logical[i - 1]! + logical[i]!)?.value ?? 0;
+  };
+  const perGap = logical.map((_, i) => (i === 0 ? 0 : (gapOf(i) * size) / 1000));
+  // En orden visual el hueco entre la letra i-1 y la i queda a la izquierda de la i-1 si la línea va al revés.
+  const ordered = reversed ? [...perGap].reverse() : perGap;
+  const acc: number[] = [];
+  let sum = 0;
+  ordered.forEach((_, v) => {
+    sum += reversed ? (v === 0 ? 0 : ordered[v - 1]!) : ordered[v]!;
+    acc.push(sum);
+  });
+  return acc;
 }
 
 /** Curva los puntos de un trayecto sobre un arco (aproximado: no subdivide los tramos rectos). */

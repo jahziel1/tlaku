@@ -2,7 +2,9 @@
 import type { BezPath } from "./BezPath";
 import type { TextAlign } from "./TextAlign";
 import type { TextAxis } from "./TextAxis";
+import type { TextDirection } from "./TextDirection";
 import type { TextFeature } from "./TextFeature";
+import type { TextKerning } from "./TextKerning";
 import type { TextOnPath } from "./TextOnPath";
 import type { TextVAlign } from "./TextVAlign";
 
@@ -54,6 +56,14 @@ valign?: TextVAlign,
  * Espacio extra (mm) entre palabras; ausente equivale a 0.
  */
 word_spacing_mm?: number, 
+/**
+ * Dirección base de las líneas; ausente equivale a `auto` (la deduce del texto).
+ */
+direction?: TextDirection, 
+/**
+ * Kerning manual por par de caracteres o por hueco; ausente o vacío: sin ajustes.
+ */
+kerning?: TextKerning, 
 /**
  * Contorno ya generado; vacío si todavía no se generó.
  */

@@ -31,6 +31,7 @@ Para editar un texto existente, haz doble clic sobre él con **Seleccionar**, o 
 | **Alineación vertical** | Dónde queda el ancla del texto: **Línea base** (de siempre), **Arriba**, **Centro** o **Abajo** del bloque. Sobre un trayecto decide de qué lado de la línea queda el texto. |
 | **Mayúsculas** | Da forma al texto en mayúsculas sin cambiar lo que escribiste. |
 | **Funciones y ejes de la fuente** | Ligaduras, alternativas, versalitas, números, fracciones, kerning y ejes de fuentes variables (ver "Texto avanzado"). |
+| **Dirección y kerning** | Dirección del texto (izquierda a derecha, derecha a izquierda o automática) y ajuste manual del espacio entre letras (ver "Derecha a izquierda" y "Kerning manual"). |
 | **Insertar variable** | Pone una variable entre llaves (número de serie, dato de un CSV, fecha u hora) donde está el cursor. Ver [Texto variable](04b-texto-variable.md). |
 
 > **Ojo:** Tlaku nunca inventa una negrita o una cursiva. Si la familia no tiene esa variante, usa la más cercana que exista y lo dice en los **Avisos del contorno**. Si la fuente que elegiste no está instalada (por ejemplo, al abrir un proyecto en otro equipo), usa otra y avisa: "La fuente '...' no está instalada; se usa '...'". Revisa el aviso antes de enviar nada.
@@ -92,11 +93,33 @@ Abre **Funciones y ejes de la fuente** en el panel Texto. Tlaku lee la fuente el
 - Solo se guarda lo que **difiere de la fuente**: el kerning y las ligaduras estándar vienen encendidos y una función apagada no deja rastro. **Quitar cambios** vuelve a lo que trae la fuente.
 - Si activas una función que la fuente no trae (por ejemplo, al abrir un proyecto en otro equipo con otra fuente), el panel avisa y la forma no cambia.
 - El **Espaciado** entre letras apaga las ligaduras (una ligadura funde letras y no habría dónde separarlas); si aun así marcas una, se respeta tu elección.
+- Los **conjuntos estilísticos** que el diseñador nombró en la fuente (por ejemplo «A alta») se muestran con ese nombre: «Conjunto 1: A alta».
 - Si una función aparece con "Ninguna de las letras probadas cambia", la fuente la declara pero la muestra no usa ninguna letra con efecto; puede afectar a otras letras.
 
 **Fuentes variables.** Si la fuente es variable aparece un **deslizador por eje** (**Peso**, **Ancho**, **Inclinación**, **Tamaño óptico** y los ejes propios de la fuente) y, si trae **estilos con nombre**, un selector. El contorno se calcula con la posición elegida, así que lo que ves es lo que se graba; **Restablecer ejes** vuelve a los valores de la fuente.
 
 > **Ojo:** las funciones y los ejes dependen de la fuente instalada. Al abrir el proyecto en otro equipo sin esa fuente, se usa otra y el panel avisa. Las **fuentes de una línea** no tienen funciones ni ejes. Las casillas **Negrita** y **Cursiva** eligen una cara de la familia; con una fuente variable usa el deslizador de **Peso** para el grosor.
+
+## Derecha a izquierda: árabe y hebreo
+
+El texto en árabe o hebreo se escribe de derecha a izquierda sin hacer nada: Tlaku aplica el orden bidireccional de Unicode línea por línea (cada línea del texto es un párrafo) y da forma a cada tramo con su propia dirección. Eso incluye:
+
+- **Orden visual correcto**: la primera letra que escribes queda a la derecha. Los números y las palabras en latín dentro de un texto hebreo o árabe conservan su orden de izquierda a derecha.
+- **Unión de letras del árabe** (formas inicial, media, final y aislada) y los **paréntesis espejados** (en un tramo de derecha a izquierda, `(` se dibuja como `)`).
+- La **alineación** (**Alinear a la izquierda**, **Centrar**, **Alinear a la derecha**) es física: no se invierte con la dirección.
+
+En **Dirección y kerning** puedes cambiar la **Dirección del texto**: **Automática** (por omisión, la decide la primera letra con dirección fuerte de cada línea), **De izquierda a derecha** o **De derecha a izquierda**. Forzarla importa sobre todo en líneas con solo números o signos, o para decidir de qué lado queda un tramo latino dentro de un texto hebreo.
+
+> **Ojo:** necesitas una fuente que tenga esas letras. Con una que no las traiga, el panel avisa de las letras sin glifo y no dibuja nada en su lugar. El **Espaciado** entre letras separa las letras unidas del árabe (que es cursivo): el panel lo avisa y conviene dejarlo en 0. La vista previa y la salida usan el mismo contorno, así que lo que ves es lo que se graba.
+
+## Kerning manual
+
+Dentro de **Dirección y kerning**, **Kerning manual** muestra un campo por cada hueco entre dos letras seguidas (los espacios y los saltos de línea no cuentan). Escribe cuántas **milésimas de em (‰)** quieres sumar a ese hueco: positivo las separa, negativo las acerca. Como se mide en em, el ajuste se conserva al cambiar el tamaño.
+
+- **Por letra** (por omisión): el ajuste es solo de ese hueco. Se cuenta por la posición de la letra en el texto; si editas el texto antes de ese punto, revísalo.
+- **Aplicar a todas las parejas iguales**: marca la casilla antes de escribir y el ajuste vale para cada aparición del mismo par (por ejemplo, todas las «AV»), también en textos con variables. Un ajuste por letra manda sobre el del par en ese hueco.
+- **Quitar todo el kerning manual** borra todos los ajustes.
+- Se suma al kerning propio de la fuente (el que tú apagas con la función `kern`), y funciona igual con texto curvado, sobre trayecto, de derecha a izquierda y con fuentes de una línea.
 
 ## Fuentes de una línea
 

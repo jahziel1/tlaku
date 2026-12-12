@@ -1,5 +1,6 @@
 //! Del texto a curvas: shaping, disposición en líneas y colocación en trayecto.
 
+use crate::bidi::{has_arabic, visual_runs};
 use crate::effects::{MAX_BEND_DEG, bend_path, bend_radius, has_closed, weld_paths};
 use crate::face::Face;
 use crate::library::FontLibrary;
@@ -11,6 +12,7 @@ use serde::Serialize;
 use skrifa::outline::OutlinePen;
 use skrifa::raw::types::Tag;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use tlaku_core::bezpath::{BezPath, PathSeg};
 use tlaku_core::{Bounds, Point};
 use tlaku_i18n::tr;
@@ -56,6 +58,64 @@ struct Line {
     width: f64,
 }
 
+/// Glifo recién formado, en orden visual y antes de repartir los espaciados.
+struct RawGlyph {
+    id: u16,
+    advance: f64,
+    x_offset: f64,
+    y_offset: f64,
+    /// Byte de la línea donde empieza el carácter (o grupo) que lo originó.
+    byte: usize,
+    /// Kerning manual (mm) que va antes y después del glifo.
+    kern_before: f64,
+    kern_after: f64,
+}
+
+/// Kerning manual del usuario, listo para consultar.
+struct Kerning {
+    pairs: HashMap<(char, char), f64>,
+    gaps: HashMap<usize, f64>,
+}
+
+impl Kerning {
+    fn new(spec: &TextSpec) -> Self {
+        let pairs = spec
+            .kern_pairs
+            .iter()
+            .filter(|k| k.value.is_finite())
+            .filter_map(|k| {
+                let text = if spec.uppercase {
+                    k.pair.to_uppercase()
+                } else {
+                    k.pair.clone()
+                };
+                let mut it = text.chars();
+                match (it.next(), it.next(), it.next()) {
+                    (Some(a), Some(b), None) => Some(((a, b), k.value)),
+                    _ => None,
+                }
+            })
+            .collect();
+        let gaps = spec
+            .kern_gaps
+            .iter()
+            .filter(|k| k.value.is_finite())
+            .map(|k| (k.index as usize, k.value))
+            .collect();
+        Self { pairs, gaps }
+    }
+
+    /// Milésimas de em que se suman al hueco entre `prev` y `next`; `index` es la posición de
+    /// `next`. El ajuste de un hueco concreto manda sobre la regla del par.
+    fn gap(&self, index: usize, prev: char, next: char) -> f64 {
+        self.gaps
+            .get(&index)
+            .or_else(|| self.pairs.get(&(prev, next)))
+            .copied()
+            .unwrap_or(0.0)
+    }
+}
+
 /// Convierte `spec` en contornos. `on_path` solo se usa si `spec.on_path` es `Some`.
 pub fn outline(
     lib: &FontLibrary,
@@ -80,6 +140,11 @@ pub fn outline(
     }
     if !spec.word_spacing_mm.is_finite() {
         return Err(tr!("text.layout.bad_word_spacing"));
+    }
+    if spec.kern_pairs.iter().any(|k| !k.value.is_finite())
+        || spec.kern_gaps.iter().any(|k| !k.value.is_finite())
+    {
+        return Err(tr!("text.layout.bad_kerning"));
     }
     for f in &spec.features {
         if parse_tag(&f.tag).is_none() {
@@ -237,46 +302,88 @@ fn shape_and_extract(data: &[u8], index: u32, spec: &TextSpec) -> Result<Shaped,
         .replace("\r\n", "\n")
         .replace('\r', "\n")
         .replace('\t', &" ".repeat(TAB_SPACES));
+    let kerning = Kerning::new(spec);
+    if spec.letter_spacing_mm != 0.0 && has_arabic(&normalized) {
+        warnings.push(tr!("text.layout.arabic_letter_spacing"));
+    }
 
     let mut missing: BTreeSet<char> = BTreeSet::new();
     let mut lines = Vec::new();
     let mut glyph_paths = std::collections::HashMap::new();
+    // Caracteres que hay antes de la línea actual (cada salto cuenta uno): los índices del
+    // kerning manual son sobre el texto entero.
+    let mut line_base = 0usize;
 
     for text_line in normalized.split('\n') {
-        let glyphs = face.shape(text_line, &features);
-        let infos = glyphs.glyph_infos();
-        let positions = glyphs.glyph_positions();
+        let line_chars: Vec<char> = text_line.chars().collect();
+        // Índice en caracteres de cada byte donde empieza uno (para pasar de `cluster` a índice).
+        let char_at_byte: HashMap<usize, usize> = text_line
+            .char_indices()
+            .enumerate()
+            .map(|(n, (b, _))| (b, n))
+            .collect();
 
-        let mut placed = Vec::with_capacity(infos.len());
-        let mut pen = 0.0;
-        for (i, (info, pos)) in infos.iter().zip(positions).enumerate() {
-            let id = info.glyph_id as u16;
-            if i > 0 {
-                pen += spec.letter_spacing_mm;
+        // Glifos en orden visual: cada tramo de dirección se forma por separado.
+        let mut raw: Vec<RawGlyph> = Vec::new();
+        for run in visual_runs(text_line, spec.direction) {
+            let glyphs = face.shape(&text_line[run.range.clone()], &features, run.rtl);
+            for (info, pos) in glyphs.glyph_infos().iter().zip(glyphs.glyph_positions()) {
+                let byte = run.range.start + info.cluster as usize;
+                let char_idx = char_at_byte.get(&byte).copied().unwrap_or(0);
+                let gap = if char_idx > 0 {
+                    kerning.gap(
+                        line_base + char_idx,
+                        line_chars[char_idx - 1],
+                        line_chars[char_idx],
+                    )
+                } else {
+                    0.0
+                } * spec.size_mm
+                    / 1000.0;
+                raw.push(RawGlyph {
+                    id: info.glyph_id as u16,
+                    advance: f64::from(pos.x_advance) * scale,
+                    x_offset: f64::from(pos.x_offset) * scale,
+                    y_offset: f64::from(pos.y_offset) * scale,
+                    byte,
+                    // Entre dos letras que se escriben hacia la derecha el hueco queda antes
+                    // del glifo; en un tramo hacia la izquierda, la letra anterior está a su
+                    // derecha y el hueco queda después.
+                    kern_before: if run.rtl { 0.0 } else { gap },
+                    kern_after: if run.rtl { gap } else { 0.0 },
+                });
             }
-            let advance = f64::from(pos.x_advance) * scale;
-            if id == 0 {
+        }
+
+        let mut placed = Vec::with_capacity(raw.len());
+        let mut pen = 0.0;
+        for (i, g) in raw.iter().enumerate() {
+            if i > 0 {
+                pen += spec.letter_spacing_mm + g.kern_before;
+            }
+            if g.id == 0 {
                 // Carácter sin glifo en esta fuente: no se dibuja el recuadro de "no definido".
-                let ch = text_line
-                    .get(info.cluster as usize..)
-                    .and_then(|s| s.chars().next());
+                let ch = text_line.get(g.byte..).and_then(|s| s.chars().next());
                 if let Some(ch) = ch.filter(|c| !c.is_whitespace() && !c.is_control()) {
                     missing.insert(ch);
                 }
             } else {
                 glyph_paths
-                    .entry(id)
-                    .or_insert_with(|| glyph_outline(&face, id, scale));
+                    .entry(g.id)
+                    .or_insert_with(|| glyph_outline(&face, g.id, scale));
             }
             placed.push(PlacedGlyph {
-                id,
+                id: g.id,
                 pen_x: pen,
-                advance,
-                x_offset: f64::from(pos.x_offset) * scale,
-                y_offset: f64::from(pos.y_offset) * scale,
+                advance: g.advance,
+                x_offset: g.x_offset,
+                y_offset: g.y_offset,
             });
-            pen += advance;
-            if is_word_space(text_line, info.cluster as usize) {
+            pen += g.advance;
+            if i + 1 < raw.len() {
+                pen += g.kern_after;
+            }
+            if is_word_space(text_line, g.byte) {
                 pen += spec.word_spacing_mm;
             }
         }
@@ -284,6 +391,7 @@ fn shape_and_extract(data: &[u8], index: u32, spec: &TextSpec) -> Result<Shaped,
             glyphs: placed,
             width: pen,
         });
+        line_base += line_chars.len() + 1;
     }
 
     if !missing.is_empty() {
@@ -323,13 +431,20 @@ fn shape_line_font(font: &LineFont, spec: &TextSpec) -> Shaped {
     let mut ids: std::collections::HashMap<char, u16> = std::collections::HashMap::new();
     let mut glyph_paths = std::collections::HashMap::new();
     let mut lines = Vec::new();
+    let kerning = Kerning::new(spec);
+    let mut line_base = 0usize;
+    let mut prev: Option<char> = None;
     for text_line in normalized.split('\n') {
         let mut placed = Vec::new();
         let mut pen = 0.0;
+        let mut count = 0usize;
         for (i, ch) in text_line.chars().enumerate() {
-            if i > 0 {
-                pen += spec.letter_spacing_mm;
+            count += 1;
+            if let (true, Some(p)) = (i > 0, prev) {
+                pen += spec.letter_spacing_mm
+                    + kerning.gap(line_base + i, p, ch) * spec.size_mm / 1000.0;
             }
+            prev = Some(ch);
             let Some(glyph) = font.glyph(ch) else {
                 if !ch.is_whitespace() && !ch.is_control() {
                     missing.insert(ch);
@@ -372,6 +487,7 @@ fn shape_line_font(font: &LineFont, spec: &TextSpec) -> Shaped {
             glyphs: placed,
             width: pen,
         });
+        line_base += count + 1;
     }
     let mut warnings = Vec::new();
     if !missing.is_empty() {

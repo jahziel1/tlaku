@@ -6452,6 +6452,7 @@ dependencies = [
  "tlaku-core",
  "tlaku-geom",
  "tlaku-i18n",
+ "unicode-bidi",
 ]
 
 [[package]]

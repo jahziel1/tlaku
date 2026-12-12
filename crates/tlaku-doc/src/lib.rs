@@ -79,7 +79,10 @@ pub use ruida::{
     RuidaFile, RuidaInfo, RuidaPlannedChange, RuidaSetting, RuidaSettingChange, RuidaSettingsPlan,
     RuidaVerified,
 };
-pub use text::{TextAlign, TextAxis, TextFeature, TextObject, TextOnPath, TextVAlign};
+pub use text::{
+    TextAlign, TextAxis, TextDirection, TextFeature, TextKernGap, TextKernPair, TextKerning,
+    TextObject, TextOnPath, TextVAlign,
+};
 pub use tonal::{
     ToneCalibration, ToneCurve, ToneSample, tone_default_watts, tone_dose, tone_preset,
     tone_preset_for, tone_preset_ids,

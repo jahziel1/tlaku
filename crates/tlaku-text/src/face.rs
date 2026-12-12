@@ -2,16 +2,17 @@
 //! contornos (`skrifa`) con una sola posición de ejes, para que las medidas y los contornos
 //! salgan siempre de la misma instancia.
 
+use harfrust::{Direction, UnicodeBuffer, Variation};
 use harfrust::{Feature, FontRef, GlyphBuffer, ShapeOptions, ShaperData, ShaperInstance};
-use harfrust::{UnicodeBuffer, Variation};
 use skrifa::MetadataProvider;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::pen::PathStyle;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
+use skrifa::raw::tables::layout::FeatureParams;
 use skrifa::raw::tables::name::NameRecord;
 use skrifa::raw::types::{GlyphId, NameId, Tag};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Idioma preferido para los nombres de la fuente: inglés de Estados Unidos (ID de Windows).
 const LANG_EN_US: u16 = 0x409;
@@ -78,10 +79,17 @@ impl<'a> Face<'a> {
             .filter(|h| *h > 0.0)
     }
 
-    /// Da forma a una línea de texto. La dirección y la escritura se deducen del texto.
-    pub(crate) fn shape(&self, text: &str, features: &[Feature]) -> GlyphBuffer {
+    /// Da forma a un tramo de texto de una sola dirección (`rtl` = de derecha a izquierda).
+    /// Los glifos salen en orden visual, de izquierda a derecha. La escritura (árabe, hebreo,
+    /// latín...) se deduce del texto.
+    pub(crate) fn shape(&self, text: &str, features: &[Feature], rtl: bool) -> GlyphBuffer {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
+        buffer.set_direction(if rtl {
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
+        });
         buffer.guess_segment_properties();
         let shaper = self
             .data
@@ -129,6 +137,33 @@ impl<'a> Face<'a> {
                     .iter()
                     .map(|r| r.feature_tag().to_be_bytes()),
             );
+        }
+        out
+    }
+
+    /// Nombre que el diseñador da a cada conjunto estilístico (`ss01`...`ss20`), de los
+    /// parámetros de la función en GSUB y la tabla `name`. Solo salen los que lo traen.
+    pub(crate) fn stylistic_set_names(&self) -> BTreeMap<[u8; 4], String> {
+        let mut out = BTreeMap::new();
+        let Ok(gsub) = self.font.gsub() else {
+            return out;
+        };
+        let Ok(list) = gsub.feature_list() else {
+            return out;
+        };
+        for record in list.feature_records() {
+            let tag = record.feature_tag().to_be_bytes();
+            if !tag.starts_with(b"ss") {
+                continue;
+            }
+            let Ok(feature) = record.feature(list.offset_data()) else {
+                continue;
+            };
+            if let Some(Ok(FeatureParams::StylisticSet(params))) = feature.feature_params()
+                && let Some(name) = self.name_string(params.ui_name_id())
+            {
+                out.entry(tag).or_insert(name);
+            }
         }
         out
     }

@@ -252,6 +252,8 @@ fn text_object(outline: Vec<BezPath>) -> DesignObject {
             uppercase: None,
             valign: None,
             word_spacing_mm: None,
+            direction: None,
+            kerning: None,
             outline,
         }),
         locked: false,

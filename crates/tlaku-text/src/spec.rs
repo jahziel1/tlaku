@@ -54,6 +54,38 @@ pub struct FontAxis {
     pub value: f32,
 }
 
+/// Dirección base del párrafo (cada línea del texto es un párrafo).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextDir {
+    /// La decide el primer carácter con dirección fuerte (como en cualquier editor).
+    #[default]
+    Auto,
+    /// De izquierda a derecha.
+    Ltr,
+    /// De derecha a izquierda (árabe, hebreo).
+    Rtl,
+}
+
+/// Ajuste de kerning para cada aparición de un par de caracteres consecutivos.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KernPair {
+    /// Los dos caracteres, en orden lógico (el orden en que se escriben), p. ej. `"AV"`.
+    pub pair: String,
+    /// Milésimas de em que se suman al espacio entre ellos (negativo los acerca).
+    pub value: f64,
+}
+
+/// Ajuste de kerning en un hueco concreto del texto (kerning "por letra").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KernGap {
+    /// Posición (en caracteres, desde 0, contando los saltos de línea como uno) del carácter
+    /// que va **después** del hueco: el hueco entre la letra `index - 1` y la `index`.
+    pub index: u32,
+    /// Milésimas de em; sustituye a la regla por par en ese hueco.
+    pub value: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TextSpec {
@@ -89,6 +121,12 @@ pub struct TextSpec {
     pub valign: VAlign,
     /// Espacio extra (mm) que se suma a cada espacio entre palabras; negativo lo acerca.
     pub word_spacing_mm: f64,
+    /// Dirección base de cada línea; `Auto` la deduce del texto.
+    pub direction: TextDir,
+    /// Kerning manual por par de caracteres (cada aparición).
+    pub kern_pairs: Vec<KernPair>,
+    /// Kerning manual por hueco (letra por letra); manda sobre `kern_pairs`.
+    pub kern_gaps: Vec<KernGap>,
 }
 
 impl Default for TextSpec {
@@ -110,6 +148,9 @@ impl Default for TextSpec {
             uppercase: false,
             valign: VAlign::Baseline,
             word_spacing_mm: 0.0,
+            direction: TextDir::Auto,
+            kern_pairs: Vec::new(),
+            kern_gaps: Vec::new(),
         }
     }
 }

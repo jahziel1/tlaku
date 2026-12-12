@@ -146,6 +146,8 @@ pub(super) fn convert(t: &TextShape, world: &Transform) -> Converted {
             uppercase: None,
             valign: None,
             word_spacing_mm: None,
+            direction: None,
+            kerning: None,
             outline,
         }),
         transform: affine::compose(world, &affine::translate(0.0, b)),

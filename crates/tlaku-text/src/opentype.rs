@@ -84,6 +84,9 @@ fn is_user_feature(tag: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FeatureInfo {
     pub tag: String,
+    /// Nombre que la fuente da a la función (los conjuntos estilísticos `ssNN` lo traen en su
+    /// tabla `name`); `None` si no lo declara.
+    pub name: Option<String>,
     /// Encendida sin que nadie lo pida (`liga`, `kern`...).
     pub default_on: bool,
     /// Texto de la vista previa: letras que la función cambia en esta fuente.
@@ -126,6 +129,7 @@ pub struct FontCapabilities {
 /// Función hallada en la fuente, antes de generar su vista previa.
 struct Probe {
     tag: String,
+    name: Option<String>,
     default_on: bool,
     sample: String,
     changes: bool,
@@ -134,7 +138,7 @@ struct Probe {
 type Signature = Vec<(u32, i32, i32, i32)>;
 
 fn signature(face: &Face, text: &str, features: &[Feature]) -> Signature {
-    let shaped = face.shape(text, features);
+    let shaped = face.shape(text, features, false);
     shaped
         .glyph_infos()
         .iter()
@@ -224,6 +228,7 @@ pub fn font_capabilities(lib: &FontLibrary, spec: &TextSpec) -> Result<FontCapab
                 })
                 .collect();
             let mut probes = Vec::new();
+            let names = face.stylistic_set_names();
             for bytes in face.layout_tags() {
                 let tag_text = String::from_utf8_lossy(&bytes).into_owned();
                 if !is_user_feature(&tag_text) {
@@ -231,6 +236,7 @@ pub fn font_capabilities(lib: &FontLibrary, spec: &TextSpec) -> Result<FontCapab
                 }
                 let (sample, changes) = find_sample(&face, Tag::new(&bytes));
                 probes.push(Probe {
+                    name: names.get(&bytes).cloned(),
                     default_on: DEFAULT_ON.contains(&tag_text.as_str()),
                     tag: tag_text,
                     sample,
@@ -265,6 +271,7 @@ pub fn font_capabilities(lib: &FontLibrary, spec: &TextSpec) -> Result<FontCapab
             on: sample_paths(&p.sample, &p.tag, 1),
             off: sample_paths(&p.sample, &p.tag, 0),
             tag: p.tag,
+            name: p.name,
             default_on: p.default_on,
             sample: p.sample,
             changes: p.changes,

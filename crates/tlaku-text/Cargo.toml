@@ -12,6 +12,7 @@ skrifa = "0.44"
 tlaku-core = { version = "0.1.0", path = "../tlaku-core" }
 tlaku-geom = { version = "0.1.0", path = "../tlaku-geom" }
 tlaku-i18n = { version = "0.1.0", path = "../tlaku-i18n" }
+unicode-bidi = "0.3"
 
 [dev-dependencies]
 serde_json = "1.0"
