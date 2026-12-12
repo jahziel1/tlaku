@@ -6145,6 +6145,7 @@ dependencies = [
  "if-addrs",
  "image",
  "interprocess",
+ "minisign-verify",
  "rcgen",
  "regex",
  "reqwest",

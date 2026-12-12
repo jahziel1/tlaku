@@ -47,6 +47,9 @@ tlaku-parts = { version = "0.1.0", path = "../../../crates/tlaku-parts" }
 tlaku-nest = { version = "0.1.0", path = "../../../crates/tlaku-nest" }
 tlaku-raster = { version = "0.1.0", path = "../../../crates/tlaku-raster" }
 base64 = "0.23"
+# Firma del catálogo de la comunidad (`src/community_catalog/signature.rs`): solo verifica minisign (Ed25519),
+# MIT; ya está en el árbol porque la usa el actualizador.
+minisign-verify = "0.3"
 # Catálogo de ajustes de la comunidad (src/community_catalog.rs): un GET a un destino fijo del sitio del
 # proyecto. Mismas versiones y funciones que ya trae el actualizador (reqwest 0.13 con rustls y `ring`,
 # raíces del sistema), así que no suma dependencias nuevas al árbol; `deny.toml` ya las admite.

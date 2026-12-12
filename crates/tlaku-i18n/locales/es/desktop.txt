@@ -690,6 +690,9 @@ desktop.community.too_big = El catálogo es más grande que el máximo permitido
 desktop.community.not_utf8 = El catálogo descargado no es texto válido: se descartó.
 desktop.community.invalid = El catálogo descargado no es válido y se descartó: {err}
 desktop.community.write_cache = No se pudo guardar la copia local del catálogo: {err}
+desktop.community.sig_key = La clave pública del catálogo incluida en esta versión no es válida ({err}): no se usa ningún catálogo descargado.
+desktop.community.sig_missing = El catálogo descargado no trae firma, así que no se usó: se conserva la última copia verificada.
+desktop.community.sig_bad = La firma del catálogo descargado no es válida ({err}): no se usó y se conserva la última copia verificada.
 
 # job_history.rs
 desktop.job_history.data_dir = No se pudo ubicar la carpeta de datos de la app: {err}

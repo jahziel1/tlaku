@@ -392,7 +392,7 @@ confirmación. El historial se prueba con trabajos virtuales y migración desde 
 
 ## 5. Biblioteca de materiales de la comunidad
 
-**(a) Estado: Hecho en lo técnico (Ola D, 2026-10-15); faltan aportes reales y la firma del catálogo.** Existe la biblioteca de materiales (C54, `.tlakumat` versionado, prueba de materiales
+**(a) Estado: Hecho en lo técnico (Ola D, 2026-10-15); la firma del catálogo está implementada (2026-12-11) y falta que el autor cree la llave y la active (ver `docs/publicar.md`, «Firma del catálogo de materiales»); faltan aportes reales.** Existe la biblioteca de materiales (C54, `.tlakumat` versionado, prueba de materiales
 C55) y unos 134 ajustes de fábrica con fuente y confianza (`crates/tlaku-doc/data/materials-default.json`).
 Existe el **flujo de aportes sin servidor:** el formulario `.github/ISSUE_TEMPLATE/material_settings.yml`,
 el flujo `community.yml` (comenta un resumen y el aviso de seguridad, sin escribir nada), el script
@@ -431,7 +431,12 @@ lleno (`features/help/githubForms.ts`), sin enviar nada solo.
 - ~~Un **navegador dentro de la app** (buscar por material, grosor, operación, clase de máquina; ver notas y
   foto; «Usar en mi capa») que se actualice **sin esperar una versión nueva** de la app.~~ Hecho (ola D); la foto queda en el enlace al issue.
 - Un catálogo publicable: un JSON generado en CI a partir de `community/materials/` y publicado en GitHub
-  Pages, con versión y firma. **Hecho con versión; la firma (minisign) sigue pendiente.**
+  Pages, con versión y firma. **Hecho con versión y firma:** `pages.yml` firma `index.json` (Ed25519, formato
+  minisign, vía `tauri signer`) con el secreto `CATALOG_SIGNING_KEY` y publica `index.json.sig`; la app
+  (`community_catalog/signature.rs`, con `minisign-verify`, que ya estaba en el árbol) la verifica antes de usar el
+  catálogo y, si falta o es mala, conserva la última copia buena con un aviso. **Transición:** mientras
+  `src-tauri/catalog.pub` esté vacío se acepta sin firma (la CI sin secreto publica sin firma y no se rompe).
+  **Falta (del autor):** crear la llave, cargar los secretos y pegar la clave pública; pasos en `docs/publicar.md`.
 - Señales de confianza: cuántas personas lo confirmaron y en qué máquinas. **Hecho** (`confirmations`, «Verificado por N personas»).
 
 **(c) Viabilidad y alojamiento sin servidor propio.**
@@ -1016,7 +1021,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 | 2. Generadores de piezas | **Hecho en lo técnico (v0.1.0 a v0.1.6)**: cajas con dientes, divisores, bisagras, engranajes, uniones y caja redondeada en `crates/tlaku-parts`; falta validar con material real | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
 | 3. Calculadora de costos | **Hecho**, con cotización imprimible para el cliente | Alta | Media-alta (30 y 27 votos) | S-M |
 | 4. Cola e historial | **Hecho** (historial en archivo con ajustes, cola guiada, retomar tras un cierre) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |
-| 5. Biblioteca comunitaria | **Hecho en lo técnico (Ola D)**: catálogo publicado, navegador y caché sin conexión; faltan aportes reales (0) y firma | Alta técnicamente; depende de la masa crítica | Media implícita (foros) | M |
+| 5. Biblioteca comunitaria | **Hecho en lo técnico (Ola D)**: catálogo publicado, navegador y caché sin conexión; **firma Ed25519 implementada** (inactiva hasta que el autor cree la llave y la ponga en `catalog.pub`); faltan aportes reales (0) | Alta técnicamente; depende de la masa crítica | Media implícita (foros) | M |
 | 6. Scripts en sandbox | **Hecho (S1 v0.1.6; S2 y S3 v0.1.8):** motor aislado en proceso hijo, `params`, ayudas, ejemplos, «Mis scripts», tablet y recetas | Media-alta (`rquickjs` compila y pasa `cargo deny`; usa las operaciones del MCP) | Alta en votos (114, 79, 40), usuarios avanzados | L |
 | 7. Nesting | **Hecho** (`tlaku-nest`, con varias hojas, retazos, veta y agrupación por capa; medido contra ESICUP) | Alta | Alta, ya cubierta (113 votos; LightBurn lo cobra en Pro) | L solo si se cambia de motor |
 | 8. Vista previa realista | **Hecho en su versión reducida (Ola D, 2026-10-15): vista «por tonos» aproximada, calibrable; sin texturas** (antes: Parcial, tono por potencia en trazos) | Media-baja si es "realista"; media si es tonal | Baja (4 y 5 votos) | M (tonal), L (texturas) |

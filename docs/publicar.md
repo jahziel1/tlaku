@@ -817,6 +817,54 @@ suya aunque la app no esté firmada por Apple o Microsoft):
 4. **Probar con dos versiones consecutivas** antes de anunciarlo: instala la anterior, publica la
    siguiente y comprueba Ayuda > Buscar actualizaciones….
 
+## Firma del catálogo de materiales
+
+El catálogo de ajustes de la comunidad (`catalog/v1/index.json` en el sitio, ver
+[app-api/materiales.md](app-api/materiales.md)) se firma con una llave Ed25519 en formato minisign, la
+misma herramienta y formato que el actualizador. Es una llave **distinta** de la del actualizador: si una se
+filtra, la otra sigue segura. La app verifica la firma antes de usar el catálogo (código:
+`apps/desktop/src-tauri/src/community_catalog/signature.rs`).
+
+**Estado actual: transición.** Mientras no exista la llave, `pages.yml` publica el catálogo **sin firma** (el
+paso «Firmar el catálogo» avisa y sigue) y la app lo acepta sin firma porque
+`apps/desktop/src-tauri/catalog.pub` no tiene clave. Se eligió esto porque lo más seguro que no deja a nadie sin
+catálogo es no exigir lo que todavía no se puede dar; la validación de esquema y rangos y HTTPS siguen
+aplicando. Se cierra con los pasos de abajo, en este orden (el orden importa: si una versión de la app trae la
+clave antes de que el sitio publique catálogo firmado, esa versión no usará el catálogo nuevo y mostrará el aviso,
+aunque conserva la última copia buena).
+
+**Para activarlo** (lo haces tú; la llave privada no entra al repositorio):
+
+1. **Crear la llave** (una sola vez, desde `apps/desktop`):
+
+   ```sh
+   npx tauri signer generate -w ~/.tauri/tlaku-catalog.key
+   ```
+
+   Crea `tlaku-catalog.key` (privada) y `tlaku-catalog.key.pub` (pública) y pide una contraseña. Guarda la privada y
+   la contraseña **fuera del repositorio** (gestor de contraseñas) y haz un respaldo. Si se pierden, hay que crear
+   otra llave y sacar una versión nueva de la app con la clave nueva (las instaladas dejarían de aceptar el
+   catálogo firmado con la nueva hasta actualizarse).
+
+2. **Secretos de GitHub** (Settings > Secrets and variables > Actions): `CATALOG_SIGNING_KEY` (el contenido de
+   `tlaku-catalog.key`) y `CATALOG_SIGNING_KEY_PASSWORD`. Con eso, el siguiente despliegue de `pages.yml` publica
+   `catalog/v1/index.json.sig` junto al catálogo. Las versiones de la app que ya existen lo ignoran (no piden la
+   firma), así que no se rompe nada. Comprueba que `https://jahziel1.github.io/tlaku/catalog/v1/index.json.sig`
+   responde 200.
+
+3. **Poner la clave pública en la app:** pega el contenido de `tlaku-catalog.key.pub` en
+   `apps/desktop/src-tauri/catalog.pub` (debajo de los comentarios, que se ignoran). Es una clave pública: va al
+   repositorio. Compila y saca una versión. Desde esa versión, un catálogo sin firma, con firma mala o alterado
+   **no se usa** (se conserva la última copia verificada y la ventana avisa); una caché guardada sin firma
+   también se descarta y se vuelve a bajar.
+
+4. **Cada vez que se re-firma** no hay nada más que hacer: el flujo firma en cada publicación. Para **rotar** la
+   llave: crea otra, cambia los secretos, publica, y saca una versión con la clave nueva en `catalog.pub`.
+
+**Probar a mano** (sin red real): `cargo test -p tlaku-desktop --lib community_catalog` cubre firma buena, mala,
+ausente, catálogo alterado, caché alterada y la transición sin clave, con un servidor local y una llave
+desechable (`src/community_catalog/fixtures/`).
+
 ## Telemetría
 
 Los instaladores publicados con etiqueta mandan datos anónimos de uso y errores (diseño:
