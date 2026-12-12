@@ -40,6 +40,7 @@ import type { VectorObject } from '@/bindings/VectorObject';
 import type { VariableText } from '@/bindings/VariableText';
 import type { DataSource } from '@/bindings/DataSource';
 import type { ImageFit } from '@/bindings/ImageFit';
+import type { CopyMark } from '@/bindings/CopyMark';
 import type { LayerVariable } from '@/bindings/LayerVariable';
 import type { ShortRows } from '@/bindings/ShortRows';
 import type { VariableCode } from '@/bindings/VariableCode';
@@ -214,6 +215,7 @@ export type {
   VariableText,
   DataSource,
   ImageFit,
+  CopyMark,
   LayerVariable,
   ShortRows,
 };

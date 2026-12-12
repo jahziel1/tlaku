@@ -49,7 +49,7 @@ export function issueMessage(issue: Issue): string {
       return t('variables.issue.layerRange', p);
     case 'layerBelowMin':
       return t('variables.issue.layerBelowMin', p);
-    case 'layerVaries':
-      return t('variables.issue.layerVaries', p);
+    case 'layerAmbiguous':
+      return t('variables.issue.layerAmbiguous', p);
   }
 }

@@ -4,7 +4,7 @@ import type { AppState } from '@/store';
 import { useVariablesUi } from './context';
 import { variableTextOf } from './defaults';
 import { jobRows, markRows } from './done';
-import { hasLayerVars } from './layerVars';
+import { hasLayerVars, maxCopyOffset } from './layerVars';
 import { rowAt, selectRows } from './rows';
 import { usesCsv, variablesOf } from './syntax';
 import { hasObjectVariables, objectTemplates } from './varObjects';
@@ -24,7 +24,7 @@ export function usesCsvRows(doc: Document): boolean {
  * serie, y de las de CSV por separado. Con "una copia por fila" (N copias con `@0` a `@N-1`),
  * el trabajo gasta N números y N filas. Mínimo 1.
  */
-export function jobSpans(doc: Pick<Document, 'objects'>): { serial: number; row: number } {
+export function jobSpans(doc: Pick<Document, 'objects'> & Partial<Pick<Document, 'layers' | 'variable_text'>>): { serial: number; row: number } {
   let serial = 1;
   let row = 1;
   for (const o of doc.objects) {
@@ -35,6 +35,8 @@ export function jobSpans(doc: Pick<Document, 'objects'>): { serial: number; row:
       }
     }
   }
+  // Con ajustes de capa desde el CSV, también las copias sin variables (un contorno fijo) gastan su fila.
+  if (doc.layers && hasLayerVars({ layers: doc.layers, variable_text: doc.variable_text })) row = Math.max(row, 1 + maxCopyOffset({ objects: doc.objects, variable_text: doc.variable_text }));
   return { serial, row };
 }
 

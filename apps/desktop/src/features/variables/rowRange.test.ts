@@ -283,15 +283,16 @@ describe('ajustes de capa desde el CSV', () => {
     expect(err).toBeInstanceOf(VariableError);
   });
 
-  it('con varias filas en un trabajo, valores distintos entre ellas bloquean y valores iguales pasan', async () => {
+  it('con varias filas en un trabajo, valores distintos van en capas derivadas y valores iguales comparten la capa (ver layerCopies.test.ts)', async () => {
     const d = (vt: Partial<VariableText>) => {
       const base = doc([textObj('a', '{csv:Nombre}')], { layer_vars: [{ color: RED, power: '{csv:Potencia}', speed: '' }], ...vt });
       return copiesPerRow(base, ['a'], { count: 2, cols: 2, gap: 5 }).doc;
     };
-    const err = await resolveDocForOutput(d({ csv_row: 0 }), deps().deps).catch((e: unknown) => e);
-    expect((err as VariableError).message).toMatch(/cambia entre las 2 filas/);
+    const diff = await resolveDocForOutput(d({ csv_row: 0 }), deps().deps);
+    expect(diff.layers.map((l) => l.power)).toEqual([20, 35.5]);
     const same: CsvTable = { ...TABLE, rows: [['Ana', '25', '1'], ['Eva', '25', '1']] };
     const out = await resolveDocForOutput(d({ csv_row: 0 }), deps(same).deps);
+    expect(out.layers).toHaveLength(1);
     expect(layerOf(out).power).toBe(25);
   });
 

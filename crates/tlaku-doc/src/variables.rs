@@ -113,6 +113,19 @@ pub struct LayerVariable {
     pub speed: String,
 }
 
+/// A qué copia de «Una copia por fila» pertenece un objeto: la copia `row` (0 = la primera) lee la
+/// fila del CSV desplazada `row` lugares. Sirve para dar a cada copia su potencia y velocidad de
+/// capa (`LayerVariable`) aunque el objeto no lleve variables (un contorno fijo, por ejemplo).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case", default)]
+#[ts(export)]
+pub struct CopyMark {
+    /// Id del objeto.
+    pub id: String,
+    /// Desplazamiento de fila de su copia (la copia 1 no necesita marca: es 0).
+    pub row: u32,
+}
+
 /// Nombre de fuente válido: letras, números, `_` y `-`.
 pub fn clean_source_name(raw: &str) -> String {
     raw.trim()
@@ -335,6 +348,21 @@ mod tests {
         let before = vt.clone();
         vt.normalize();
         assert_eq!(vt, before);
+    }
+
+    #[test]
+    fn copy_marks_default_empty_in_old_documents_and_roundtrip() {
+        let old = r#"{"serial":1,"serial_step":1,"serial_digits":0,"csv_path":null,"csv_row":0,"advance_after_job":true}"#;
+        let vt: crate::VariableText = serde_json::from_str(old).unwrap();
+        assert!(vt.copy_marks.is_empty());
+        let mut vt = vt;
+        vt.copy_marks.push(CopyMark {
+            id: "a-1".into(),
+            row: 2,
+        });
+        let back: crate::VariableText =
+            serde_json::from_str(&serde_json::to_string(&vt).unwrap()).unwrap();
+        assert_eq!(back.copy_marks, vt.copy_marks);
     }
 
     #[test]

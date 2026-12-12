@@ -231,7 +231,7 @@ export const variables = {
 
   // ---- ajustes de capa desde el CSV (mejora 14) -----------------------------------------
   'variables.layers.title': 'Ajustes de capa desde el CSV',
-  'variables.layers.hint': 'La potencia o la velocidad de una capa pueden salir de una columna, por ejemplo {csv:Potencia}. Potencia de 0 a 100 %, velocidad en mm/min. Un dato vacío, que no sea un número o fuera de rango no se corrige solo: bloquea el envío y dice la fila. Un trabajo lleva un solo valor por capa: si junta varias filas (una copia por fila) y el valor cambia entre ellas, el envío se bloquea.',
+  'variables.layers.hint': 'La potencia o la velocidad de una capa pueden salir de una columna, por ejemplo {csv:Potencia}. Potencia de 0 a 100 %, velocidad en mm/min. Un dato vacío, que no sea un número o fuera de rango no se corrige solo: bloquea el envío y dice la fila. Si el trabajo junta varias filas (una copia por fila), cada copia lleva su propia potencia y velocidad: al enviar, la capa se parte en una por cada valor distinto (solo en el trabajo, no en tu diseño).',
   'variables.layers.none': 'El diseño no tiene capas.',
   'variables.layers.power': 'Potencia (%)',
   'variables.layers.speed': 'Velocidad (mm/min)',
@@ -244,8 +244,8 @@ export const variables = {
   'variables.issue.layerEmpty': 'La celda de «{raw}» está vacía en la fila {row}: la {field} de la capa {layer} necesita un número.',
   'variables.issue.layerNotNumber': 'En la fila {row}, «{value}» no es un número para la {field} de la capa {layer} (en «{raw}»).',
   'variables.issue.layerRange': 'En la fila {row}, la {field} de la capa {layer} vale {value} y debe estar entre {min} y {max} {unit}. No se recorta: corrige el dato.',
+  'variables.issue.layerAmbiguous': 'La capa {layer} toma valores distintos del CSV según la copia, y {count} de sus objetos no tienen una copia conocida (ni variables de fila ni la marca de «Una copia por fila»): no se sabe con qué potencia o velocidad grabarlos. Rehaz las copias con «Una copia por fila» o mueve esos objetos a otra capa.',
   'variables.issue.layerBelowMin': 'En la fila {row}, la potencia de la capa {layer} ({value} %) queda por debajo de su potencia mínima ({min} %).',
-  'variables.issue.layerVaries': 'La {field} de la capa {layer} cambia entre las {count} filas de este trabajo, y una capa lleva un solo valor por trabajo. Graba una fila a la vez o iguala esos datos.',
 
   // ---- diálogo de inicio ------------------------------------------------------------------
   'variables.start.title': 'Datos variables:',
@@ -257,6 +257,6 @@ export const variables = {
   'variables.start.left.other': 'Filas elegidas «{filter}»: quedan {n} por grabar contando este trabajo.',
   'variables.start.leftSkipDone.one': 'Saltando las filas hechas: queda {n} por grabar contando este trabajo.',
   'variables.start.leftSkipDone.other': 'Saltando las filas hechas: quedan {n} por grabar contando este trabajo.',
-  'variables.start.layerVars': 'La potencia o la velocidad de alguna capa sale del CSV: el tiempo y la potencia de arriba son los de la primera fila de este trabajo.',
+  'variables.start.layerVars': 'La potencia o la velocidad de alguna capa sale del CSV: el tiempo y la potencia de arriba son los de la primera fila de este trabajo; cada copia lleva los de su fila, y la vista previa los muestra.',
   'variables.start.short': 'El trabajo pide {pieces} filas y solo quedan {remaining}: no saldrá hasta que cambies las filas elegidas o el número de copias.',
 } as const;
