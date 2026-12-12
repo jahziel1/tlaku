@@ -173,7 +173,9 @@ async fn masks_have_the_size_of_the_image_and_the_stacked_ones_are_cumulative() 
     for (m, name) in masks.iter().zip(["sky", "mountain", "forest", "ground"]) {
         assert_eq!(m["name"], name);
         let path = dir.join(&format!("p.tlaku-mask-{name}.png"));
-        assert_eq!(m["path"], path.canonicalize().unwrap().to_str().unwrap());
+        // Se comparan rutas canónicas: en Windows `canonicalize` agrega el prefijo `\\?\`.
+        let got = std::path::Path::new(m["path"].as_str().unwrap()).canonicalize();
+        assert_eq!(got.unwrap(), path.canonicalize().unwrap());
         let (pct, w, h) = black_share(&path);
         assert_eq!((w, h), (240, 200));
         near(pct, 25.0, 1.0, "banda sola");
