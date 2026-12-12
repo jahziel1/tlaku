@@ -96,6 +96,10 @@ parts.gears.name.rack_pair = Pinion of {z1} teeth and rack of {z2}
 parts.gears.undercut = With {teeth} teeth at {angle} degrees the tooth root is undercut (weakened) and the gear may bind: use at least {min} teeth, raise the pressure angle or apply a profile shift of at least x = {xmin}.
 parts.gears.thin_tip = The tooth tips are {width} mm wide: they are fragile and may break when cutting. Add teeth or lower the pressure angle.
 parts.gears.pointed = With {teeth} teeth at {angle} degrees the teeth end in a point: add teeth or lower the pressure angle.
+parts.gears.pointed_shift = With {teeth} teeth at {angle} degrees the teeth end in a point with this profile shift: choose the "Automatic" shift (it shortens the tip just enough), add teeth or lower the pressure angle.
+parts.gears.tip_trim = With {teeth} teeth the tooth ended in a point: automatic mode shortened the tip by {cut} mm (outside diameter from {from} to {to} mm) to leave {width} mm of thickness at the tip (minimum {min} mm).
+parts.gears.tip_trim_contact = Shortening the tip lowers the contact ratio of the pair from {before} to {after}.
+parts.gears.contact_lost = To keep the tooth from ending in a point the tip would have to be shortened so much that the contact ratio would drop from {before} to {after} (below 1): the pair would not mesh continuously. Add teeth to either gear or lower the pressure angle.
 parts.gears.overlap = The teeth touch at the root: lower the tip clearance or the pressure angle, or add teeth.
 parts.gears.invalid = These sizes do not make a valid tooth: check module, teeth and clearance.
 parts.gears.too_big = The gear would be larger than {max} mm: lower the module or the number of teeth.

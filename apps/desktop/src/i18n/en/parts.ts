@@ -160,7 +160,7 @@ export const parts = {
   'parts.gears.root.simple': 'Plain (sharp corner)',
   'parts.gears.shift_mode': 'Profile shift (addendum modification)',
   'parts.gears.shift_mode.none': 'No shift (x = 0)',
-  'parts.gears.shift_mode.auto': 'Automatic: avoids undercut',
+  'parts.gears.shift_mode.auto': 'Automatic: avoids undercut and pointed teeth',
   'parts.gears.shift_mode.manual': 'Manual (you set x)',
   'parts.gears.profile_shift': 'Shift x of the gear (or pinion)',
   'parts.gears.profile_shift2': 'Shift x of the second gear of a pair',

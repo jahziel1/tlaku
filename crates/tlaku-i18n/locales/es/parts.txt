@@ -96,6 +96,10 @@ parts.gears.name.rack_pair = Piñón de {z1} dientes y cremallera de {z2}
 parts.gears.undercut = Con {teeth} dientes y {angle}° el pie del diente queda socavado (debilitado) y el engranaje puede trabarse: usa al menos {min} dientes, sube el ángulo de presión o aplica un desplazamiento de perfil de al menos x = {xmin}.
 parts.gears.thin_tip = La punta de los dientes mide {width} mm: es frágil y puede romperse al cortar. Sube los dientes o baja el ángulo de presión.
 parts.gears.pointed = Con {teeth} dientes y {angle}° los dientes terminan en punta: sube el número de dientes o baja el ángulo de presión.
+parts.gears.pointed_shift = Con {teeth} dientes y {angle}° los dientes terminan en punta con esta corrección de perfil: elige la corrección «Automática» (acorta la cabeza lo justo), sube el número de dientes o baja el ángulo de presión.
+parts.gears.tip_trim = Con {teeth} dientes el diente acababa en punta: el modo automático acortó la cabeza {cut} mm (diámetro exterior de {from} a {to} mm) para dejar {width} mm de espesor en la punta (mínimo {min} mm).
+parts.gears.tip_trim_contact = Al acortar la cabeza la relación de contacto del par baja de {before} a {after}.
+parts.gears.contact_lost = Para que el diente no acabe en punta habría que acortar tanto la cabeza que la relación de contacto bajaría de {before} a {after} (menos de 1): el par no engranaría de forma continua. Sube el número de dientes de alguno de los dos o baja el ángulo de presión.
 parts.gears.overlap = Los dientes se tocan en el fondo: baja la holgura de cabeza o el ángulo de presión, o sube los dientes.
 parts.gears.invalid = Las medidas no producen un diente válido: revisa módulo, dientes y holgura.
 parts.gears.too_big = El engranaje mediría más de {max} mm: baja el módulo o el número de dientes.

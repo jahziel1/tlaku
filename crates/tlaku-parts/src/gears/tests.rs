@@ -1065,3 +1065,102 @@ fn old_saves_without_shift_fields_still_load_and_are_unchanged() {
     let b = generate(json!({"teeth": 12}));
     assert_eq!(a.parts[0].cuts, b.parts[0].cuts);
 }
+
+/// Espesor del diente 0 justo bajo la punta (0,02 mm por debajo del radio exterior).
+fn tip_thickness(g: &Generated, teeth: u32) -> f64 {
+    let pts = centered(&g.parts[0].cuts[0]);
+    let top = pts.iter().map(|&q| radius(q)).fold(0.0, f64::max);
+    thickness_at(&pts, top - 0.02, teeth)
+}
+
+#[test]
+fn automatic_shift_trims_the_tip_of_tiny_gears_instead_of_failing() {
+    for z in [6_u32, 7, 8] {
+        let v = json!({"teeth": z, "shift_mode": "auto", "backlash_mm": 0.0, "bore_mm": 0.0, "tolerance_mm": 0.003});
+        let g = generate(v);
+        // Módulo 2 por omisión: la cabeza queda con al menos 0,25·m = 0,5 mm de espesor.
+        let w = tip_thickness(&g, z);
+        assert!(w >= 0.5 - 0.02, "z={z}: espesor de cabeza {w}");
+        let note = g
+            .warnings
+            .iter()
+            .find(|m| m.contains("acortó la cabeza"))
+            .unwrap_or_else(|| panic!("z={z}: sin aviso de acortado: {:?}", g.warnings));
+        assert!(note.contains(&format!("Con {z} dientes")), "{note}");
+    }
+    // Un engranaje que no lo necesita no cambia ni avisa.
+    let g = generate(json!({"teeth": 24, "shift_mode": "auto"}));
+    assert!(!g.warnings.iter().any(|m| m.contains("acortó")));
+}
+
+#[test]
+fn trimming_stops_at_the_minimum_and_does_not_touch_gears_that_do_not_need_it() {
+    // Con 6 dientes el espesor queda en el mínimo (0,5 mm con m = 2), no mucho más.
+    let g = generate(json!({"teeth": 6, "shift_mode": "auto", "backlash_mm": 0.0}));
+    let w = tip_thickness(&g, 6);
+    assert!((w - 0.5).abs() < 0.1, "w={w}");
+    // Con 12 dientes el diente ya mide más que el mínimo: ni se acorta ni se avisa.
+    let g = generate(json!({"teeth": 12, "shift_mode": "auto"}));
+    assert!(tip_thickness(&g, 12) > 0.5);
+    assert!(!g.warnings.iter().any(|m| m.contains("acortó")));
+}
+
+#[test]
+fn manual_shift_keeps_the_pointed_tip_error_and_suggests_automatic() {
+    let v = json!({"teeth": 6, "shift_mode": "manual", "profile_shift": 0.9, "backlash_mm": 0.0});
+    let e = fails(v.clone());
+    assert_eq!(e.field.as_deref(), Some("teeth"), "{e:?}");
+    assert!(e.message.contains("Automática"), "{}", e.message);
+    let en = with_locale(Locale::En, || fails(v));
+    assert!(en.message.contains("Automatic"), "{}", en.message);
+    assert_ne!(e.message, en.message);
+}
+
+#[test]
+fn a_pair_of_seven_and_thirty_teeth_trims_the_pinion_and_meshes_without_overlap() {
+    let g = generate(json!({
+        "kind": "pair", "teeth": 7, "teeth2": 30, "shift_mode": "auto", "backlash_mm": 0.15,
+        "tolerance_mm": 0.003, "bore_mm": 0.0, "bore2_mm": 0.0
+    }));
+    let has = |s: &str| g.warnings.iter().any(|m| m.contains(s));
+    assert!(has("acortó la cabeza"), "{:?}", g.warnings);
+    assert!(has("relación de contacto del par baja"), "{:?}", g.warnings);
+    // La distancia entre centros es la de funcionamiento con el desplazamiento del piñón.
+    let a20 = 20f64.to_radians();
+    let cuts = &g.parts[0].cuts;
+    let (g1, g2) = (&cuts[0], &cuts[1]);
+    let (c1, c2) = (rotation_center(g1, 7), rotation_center(g2, 30));
+    let dist = ((c2.x - c1.x).powi(2) + (c2.y - c1.y).powi(2)).sqrt();
+    let expected = working_center(7, 30, auto_shift(7, a20), 0.0, a20);
+    assert!(
+        (dist - expected).abs() < 0.05,
+        "a={dist} esperado={expected}"
+    );
+    for k in 0..13 {
+        let theta = TAU / 7.0 * k as f64 / 12.0;
+        let (p, q) = (rotated(g1, c1, theta), rotated(g2, c2, -theta * 7.0 / 30.0));
+        assert!(!overlap(&p, &q), "7/30 traslapa a θ={theta:.4}");
+    }
+}
+
+#[test]
+fn a_pair_that_would_lose_continuous_contact_after_trimming_is_an_error() {
+    // Dos piñones de 6 dientes a 25°: acortar las cabezas deja la relación de contacto bajo 1.
+    let e = fails(json!({
+        "kind": "pair", "teeth": 6, "teeth2": 6, "pressure_angle": "deg25",
+        "shift_mode": "auto", "backlash_mm": 0.0
+    }));
+    assert!(e.message.contains("menos de 1"), "{}", e.message);
+}
+
+#[test]
+fn rack_and_pinion_with_a_tiny_automatic_pinion_trims_too() {
+    let g = generate(
+        json!({"kind": "rack_pinion", "teeth": 7, "shift_mode": "auto", "backlash_mm": 0.0}),
+    );
+    assert!(
+        g.warnings.iter().any(|m| m.contains("acortó la cabeza")),
+        "{:?}",
+        g.warnings
+    );
+}

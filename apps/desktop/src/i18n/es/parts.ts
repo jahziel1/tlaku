@@ -160,7 +160,7 @@ export const parts = {
   'parts.gears.root.simple': 'Simple (esquina viva)',
   'parts.gears.shift_mode': 'Corrección de perfil (desplazamiento)',
   'parts.gears.shift_mode.none': 'Sin corrección (x = 0)',
-  'parts.gears.shift_mode.auto': 'Automática: evita el socavado',
+  'parts.gears.shift_mode.auto': 'Automática: evita el socavado y la punta',
   'parts.gears.shift_mode.manual': 'Manual (tú das x)',
   'parts.gears.profile_shift': 'Desplazamiento x del engranaje (o piñón)',
   'parts.gears.profile_shift2': 'Desplazamiento x del segundo engranaje de un par',
