@@ -36,6 +36,8 @@ pub enum ErrorKind {
     ScriptTwice,
     /// `tlaku.script` recibió algo mal formado (nombre, `run`...).
     BadScript,
+    /// Un valor de `params` no cuadra con lo que el script declaró (tipo equivocado, opción desconocida).
+    BadParam { name: String },
     /// Una operación no es válida (campos, tipos). Se detecta al llamarla.
     BadOp,
     /// Una operación válida falló al aplicarse (un id que no existe, una unión de contornos abiertos).

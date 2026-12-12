@@ -86,6 +86,56 @@ pub fn to_spec(p: &AddText) -> TextSpec {
     }
 }
 
+/// Medidas de un texto (`tlaku.measure.text` de los scripts): la caja de sus contornos, en mm, con
+/// el **mismo** motor y los mismos valores por omisión que `add_text`. Solo lee: no crea nada.
+#[derive(Debug, Clone, Default)]
+pub struct MeasureText {
+    pub text: String,
+    pub font: Option<String>,
+    pub size_mm: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub letter_spacing_mm: f64,
+}
+
+/// Ancho y alto (mm) de la caja de los contornos de `m`, tal como los dibujaría `add_text`.
+pub fn measure_text(m: &MeasureText) -> ToolResult<(f64, f64)> {
+    if m.text.trim().is_empty() {
+        fail!("text is empty.");
+    }
+    if m.text.chars().count() > 2000 {
+        fail!("text is too long (limit 2000 characters).");
+    }
+    positive("size_mm", Some(m.size_mm), "")?;
+    let spec = to_spec(&AddText {
+        id: None,
+        text: m.text.clone(),
+        font: m.font.clone(),
+        size_mm: m.size_mm,
+        at: None,
+        align: None,
+        valign: None,
+        bold: Some(m.bold),
+        italic: Some(m.italic),
+        letter_spacing_mm: Some(m.letter_spacing_mm),
+        line_spacing: None,
+        layer: None,
+    });
+    let out = tlaku_text::outline(FontLibrary::system_shared(), &spec, None).map_err(|e| {
+        ToolError::new(format!(
+            "{e} (font '{}'). Call tlaku_list_fonts to see the available families.",
+            spec.font_family
+        ))
+    })?;
+    match out.bounds {
+        Some(b) => Ok((b.max.x - b.min.x, b.max.y - b.min.y)),
+        None => fail!(
+            "The text '{}' produced no outlines (only spaces or characters the font lacks).",
+            m.text.trim()
+        ),
+    }
+}
+
 pub fn add_text(b: &mut Batch, p: &AddText) -> ToolResult<Effects> {
     if p.text.trim().is_empty() {
         fail!("text is empty.");

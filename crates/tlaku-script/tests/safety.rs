@@ -230,13 +230,25 @@ fn globals_are_exactly_this() {
 }
 
 #[test]
+fn the_s2_helpers_expose_exactly_these_functions() {
+    // Las ayudas puras no traen nada más que lo documentado (ni acceso a `native`).
+    let got = probe(
+        "throw new Error([Object.keys(tlaku.geo).sort().join(','), Object.keys(tlaku.measure).join(','), Object.keys(tlaku.rng(1)).sort().join(',')].join('|'));",
+    );
+    assert_eq!(
+        got,
+        "bboxCenter,bboxUnion,grid,lerp,polar,range,rotate,round|text|int,pick,range,shuffle"
+    );
+}
+
+#[test]
 fn tlaku_is_exactly_this() {
     let got = probe(
         "throw new Error(Object.getOwnPropertyNames(tlaku).sort().join(',') + '|' + Object.getOwnPropertyNames(tlaku.ops).sort().join(','));",
     );
     assert_eq!(
         got,
-        "doc,ops,script|addShape,addText,boolean,bridges,close,delete,duplicate,fillHoles,offset,polarArray,removeSmall,setLayer,simplify,split,transform"
+        "doc,geo,measure,ops,rng,script|addShape,addText,boolean,bridges,close,delete,duplicate,fillHoles,offset,polarArray,removeSmall,setLayer,simplify,split,transform"
     );
 }
 

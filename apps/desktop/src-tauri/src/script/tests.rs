@@ -1,5 +1,6 @@
 use super::run::{RunReply, compute};
 use super::text::view;
+use serde_json::{Map, json};
 use tlaku_doc::Document;
 use tlaku_script::{ErrorKind, ScriptError};
 
@@ -15,7 +16,7 @@ fn a_script_returns_the_proposed_document_and_leaves_the_original() {
         summary,
         stats,
         ..
-    } = compute(RECT, &doc, &[])
+    } = compute(RECT, &doc, &[], &Map::new())
     else {
         panic!("debía correr");
     };
@@ -28,7 +29,7 @@ fn a_script_returns_the_proposed_document_and_leaves_the_original() {
 
 #[test]
 fn the_reply_has_the_shape_the_interface_expects() {
-    let r = serde_json::to_value(compute(RECT, &Document::default(), &[])).unwrap();
+    let r = serde_json::to_value(compute(RECT, &Document::default(), &[], &Map::new())).unwrap();
     assert_eq!(r["status"], "ok");
     assert_eq!(r["name"], "Rectángulo");
     assert!(r["document"]["objects"].is_array());
@@ -36,7 +37,8 @@ fn the_reply_has_the_shape_the_interface_expects() {
     assert_eq!(r["stats"]["ops"], 1);
     assert!(r["notes"].as_array().unwrap().is_empty());
 
-    let r = serde_json::to_value(compute("nope();", &Document::default(), &[])).unwrap();
+    let r =
+        serde_json::to_value(compute("nope();", &Document::default(), &[], &Map::new())).unwrap();
     assert_eq!(r["status"], "error");
     assert!(r["error"]["message"].as_str().unwrap().contains("nope"));
     assert_eq!(r["error"]["line"], 1);
@@ -50,6 +52,7 @@ fn an_infinite_loop_comes_back_as_an_error_and_the_design_is_untouched() {
         "tlaku.script({ name: 'x', run() { while (true) {} } });",
         &doc,
         &[],
+        &Map::new(),
     ))
     .unwrap();
     assert_eq!(r["status"], "error");
@@ -69,6 +72,7 @@ fn fixed_errors_are_translated_in_both_languages() {
         ErrorKind::ApiTooNew { api: 2, max: 1 },
         ErrorKind::NoScript,
         ErrorKind::ScriptTwice,
+        ErrorKind::BadParam { name: "n".into() },
     ];
     let mut texts: Vec<Vec<String>> = Vec::new();
     for l in [Locale::Es, Locale::En] {
@@ -135,4 +139,41 @@ fn scripts_never_reach_the_machine_or_the_tablet() {
             "{cmd} no debe estar en la lista de la tablet"
         );
     }
+}
+
+const GRID: &str =
+    include_str!("../../../src/features/scripts/examples/rejilla-numerada.tlakuscript");
+
+#[test]
+fn the_form_values_reach_the_script_and_are_bounded_in_rust() {
+    let values = json!({"cols": 2, "rows": 1, "size": 9999})
+        .as_object()
+        .cloned()
+        .unwrap();
+    let RunReply::Ok { summary, stats, .. } = compute(GRID, &Document::default(), &[], &values)
+    else {
+        panic!("debía correr");
+    };
+    // 2 x 1 celdas, cuadrado y número: 4 operaciones; el lado se acotó al máximo del script (200 mm).
+    assert_eq!((summary.ops, stats.ops), (4, 4));
+    // Un valor del tipo equivocado vuelve como error traducido, sin tocar nada.
+    let bad = json!({"cols": "dos"}).as_object().cloned().unwrap();
+    let r = serde_json::to_value(compute(GRID, &Document::default(), &[], &bad)).unwrap();
+    assert_eq!(r["status"], "error");
+    assert!(
+        r["error"]["message"].as_str().unwrap().contains("cols"),
+        "{r}"
+    );
+}
+
+#[test]
+fn inspect_gives_the_form_declaration() {
+    use tlaku_script::{Limits, QuickJsEngine, ScriptEngine};
+    let meta = QuickJsEngine.inspect(GRID, &Limits::default()).unwrap();
+    let r = serde_json::to_value(&meta).unwrap();
+    assert_eq!(r["name_en"], "Numbered grid");
+    assert_eq!(r["params"].as_array().unwrap().len(), 9);
+    assert_eq!(r["params"][0]["key"], "cols");
+    assert_eq!(r["params"][0]["type"], "integer");
+    assert_eq!(r["params"][0]["default"], 4);
 }

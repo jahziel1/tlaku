@@ -1,7 +1,8 @@
 import { roundedRectBez } from '@/lib/bezpath';
 import { translation } from '@/lib/geometry';
 import type { LaserApi } from '../api';
-import type { DesignObject, ScriptFailure } from '../types';
+import type { DesignObject, ScriptFailure, ScriptValue } from '../types';
+import { declaredParams, resolveValues } from './scriptDecl';
 
 type Lag = <T>(value: () => T) => Promise<T>;
 
@@ -9,6 +10,8 @@ type Lag = <T>(value: () => T) => Promise<T>;
 export interface MockScript {
   inspects: number;
   runs: number;
+  /** Los valores (ya validados y acotados) de la última corrida. */
+  lastValues: Record<string, ScriptValue> | null;
 }
 
 const fail = (message: string, line: number | null = null): { status: 'error'; error: ScriptFailure } => ({
@@ -22,21 +25,24 @@ function lineOf(source: string, re: RegExp): number | null {
   return at < 0 ? null : source.slice(0, at).split('\n').length;
 }
 
-function declared(source: string): { name: string; description: string } | null {
+function declared(source: string) {
   if (!/tlaku\.script\s*\(/.test(source)) return null;
-  const name = /name\s*:\s*(['"`])(.*?)\1/.exec(source)?.[2] ?? 'Script';
-  const description = /description\s*:\s*(['"`])(.*?)\1/.exec(source)?.[2] ?? '';
-  return { name, description };
+  const pick = (key: string) => new RegExp(`\\b${key}\\s*:\\s*(['"\`])(.*?)\\1`).exec(source)?.[2];
+  const name = pick('name') ?? 'Script';
+  const description = pick('description') ?? '';
+  const name_en = pick('name_en');
+  const description_en = pick('description_en');
+  return { name, description, ...(name_en && { name_en }), ...(description_en && { description_en }), params: declaredParams(source) };
 }
 
 /**
- * Motor de scripts simulado (modo mock): **no ejecuta JavaScript**. Lee el nombre y la descripción con
- * expresiones regulares y, por cada `tlaku.ops.addShape(` / `addText(` del texto, agrega un rectángulo
+ * Motor de scripts simulado (modo mock): **no ejecuta JavaScript**. Lee el nombre, la descripción y los `params`
+ * (`scriptDecl.ts`, un lector aproximado de literales) con expresiones regulares y, por cada `tlaku.ops.addShape(` / `addText(` del texto, agrega un rectángulo
  * al documento; un `while (true)` da el error de tiempo y un `throw` o `nope(` uno de ejecución, con su
  * línea. Sirve para ver el diálogo y la vista previa sin Tauri; el comportamiento real está en Rust.
  */
 export function mockScript(lag: Lag): Pick<LaserApi, 'scriptInspect' | 'scriptRun'> & { script: MockScript } {
-  const script: MockScript = { inspects: 0, runs: 0 };
+  const script: MockScript = { inspects: 0, runs: 0, lastValues: null };
   return {
     script,
     scriptInspect: ({ source }) =>
@@ -46,11 +52,14 @@ export function mockScript(lag: Lag): Pick<LaserApi, 'scriptInspect' | 'scriptRu
         if (!meta) return fail('El archivo no llama a tlaku.script({ ... }), así que no define ningún script.');
         return { status: 'ok' as const, meta: { api: 1, ...meta } };
       }),
-    scriptRun: ({ source, document, selection }) =>
+    scriptRun: ({ source, document, selection, values }) =>
       lag(() => {
         script.runs++;
         const meta = declared(source);
         if (!meta) return fail('El archivo no llama a tlaku.script({ ... }), así que no define ningún script.');
+        const resolved = resolveValues(meta.params, values ?? {});
+        if ('error' in resolved) return fail(resolved.error);
+        script.lastValues = resolved.values;
         const loop = lineOf(source, /while\s*\(\s*true\s*\)/);
         if (loop !== null) return fail('El script tardó más de 2 s y se detuvo. Tu diseño no cambió.', loop);
         const thrown = lineOf(source, /\bthrow\b|\bnope\s*\(/);

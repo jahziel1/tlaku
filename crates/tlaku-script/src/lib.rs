@@ -12,7 +12,8 @@
 //! Mapa:
 //! - `engine.rs`: el trait [`ScriptEngine`] y lo que entra y sale del motor.
 //! - `quickjs.rs`: la implementación con QuickJS, límites y funciones nativas.
-//! - `prelude.js`: el objeto global `tlaku` (`script`, `doc`, `ops`) y el cierre del código dinámico.
+//! - `prelude.js`: el objeto global `tlaku` (`script`, `doc`, `ops`, `geo`, `measure`, `rng`) y el cierre del código dinámico.
+//! - `params.rs`: los siete tipos de `params`, su validación y el acotado de los valores (S2).
 //! - `apply.rs`: aplicar el lote sobre una copia del documento ([`run_script`]).
 //! - `limits.rs`, `error.rs`.
 
@@ -20,12 +21,14 @@ mod apply;
 mod engine;
 mod error;
 mod limits;
+mod params;
 mod quickjs;
 
-pub use apply::{ScriptRun, Summary, run_script};
+pub use apply::{ScriptRun, Summary, run_script, run_script_with};
 pub use engine::{EngineInput, EngineOutput, RegisteredOp, ScriptEngine, ScriptMeta};
 pub use error::{ErrorKind, ScriptError};
 pub use limits::Limits;
+pub use params::{ChoiceOption, MAX_PARAMS, ParamDecl, ParamSpec, resolve_values};
 pub use quickjs::QuickJsEngine;
 
 /// Versión más alta del contrato (`api` de `tlaku.script`) que esta versión de Tlaku entiende.

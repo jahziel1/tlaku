@@ -23,8 +23,22 @@ Ambos llevan `#[tauri::command(rename_all = "snake_case")]`.
 
 | Comando | Argumentos | Respuesta |
 |---|---|---|
-| `script_inspect` | `source: string` | `{ status: "ok", meta: { api, name, description } }` o `{ status: "error", error }`. Ejecuta solo la definición (`tlaku.script({...})`), con tope de 500 ms; **no** corre `run`. |
-| `script_run` | `source: string`, `document: Document`, `selection: string[]` | `{ status: "ok", name, document, summary: { created, changed, deleted, ops }, notes: string[], stats: { ms, ops } }` o `{ status: "error", error }` |
+| `script_inspect` | `source: string` | `{ status: "ok", meta: { api, name, description, name_en?, description_en?, params } }` o `{ status: "error", error }`. Ejecuta solo la definición (`tlaku.script({...})`), con tope de 500 ms; **no** corre `run`. `params` es el formulario (ver abajo). |
+| `script_run` | `source: string`, `document: Document`, `selection: string[]`, `values?: { [clave]: valor }` | `{ status: "ok", name, document, summary: { created, changed, deleted, ops }, notes: string[], stats: { ms, ops } }` o `{ status: "error", error }` |
+
+### `params` (S2)
+
+`meta.params` es un arreglo, en el orden en que el script los declaró (hasta 24), de
+`{ key, label, label_en?, type, default, ... }`. Los campos de cada `type` (`number`, `integer`, `text`, `list`, `bool`,
+`choice`, `layer`) están en `docs/diseno-scripts.md` §3.4 y en el manual; la interfaz los usa tal cual
+(`ScriptParam` en `apps/desktop/src/api/types.ts`). Un error en la declaración sale como `error` con la línea y la
+columna de `tlaku.script`.
+
+`values` (opcional) son los valores del formulario. **Rust los valida y acota** contra la declaración antes de llamar a
+`run` (`crates/tlaku-script/src/params.rs`): número recortado a `min`/`max`, entero redondeado, texto cortado a
+`max_length`, lista sin líneas vacías y cortada a `max_items`, capa vacía = `default`, valor que falta = `default`,
+claves no declaradas ignoradas. Un tipo equivocado o una opción desconocida vuelve como `error` (sin línea). Sin
+`values`, todo toma su `default`.
 
 `error` es `{ message: string, line: number \| null, column: number \| null }`. La interfaz marca la línea en el editor.
 

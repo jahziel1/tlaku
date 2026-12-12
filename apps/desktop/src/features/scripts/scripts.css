@@ -88,6 +88,35 @@
   border-top: 1px solid var(--danger);
   border-bottom: 1px solid var(--danger);
 }
+/* Resaltado: una capa decorativa detrás del textarea (mismo tipo de letra, relleno y alto de línea). */
+.script-editor__hl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  padding-left: var(--s-3);
+  padding-right: var(--s-3);
+  box-sizing: border-box;
+  min-width: 100%;
+  font: inherit;
+  color: var(--text);
+  tab-size: 2;
+  white-space: pre;
+  pointer-events: none;
+}
+.script-editor__hl .hl-keyword {
+  color: var(--accent-ink);
+}
+.script-editor__hl .hl-string {
+  color: var(--ok);
+}
+.script-editor__hl .hl-number {
+  color: var(--warn);
+}
+.script-editor__hl .hl-comment {
+  color: var(--text-faint);
+  font-style: italic;
+}
 .script-editor__text {
   position: relative;
   width: 100%;
@@ -96,7 +125,9 @@
   padding-left: var(--s-3);
   padding-right: var(--s-3);
   resize: none;
-  color: var(--text);
+  /* El texto lo pinta la capa de resaltado de atrás; aquí solo queda el cursor y la selección. */
+  color: transparent;
+  caret-color: var(--text);
   background: transparent;
   border: 0;
   outline: none;
@@ -104,4 +135,66 @@
   tab-size: 2;
   white-space: pre;
   overflow: auto;
+}
+.script-editor__text::selection {
+  background: var(--accent-subtle);
+}
+/* Modo de contraste forzado: sin capa de color, el texto del propio campo. */
+@media (forced-colors: active) {
+  .script-editor__text {
+    color: CanvasText;
+  }
+  .script-editor__hl {
+    display: none;
+  }
+}
+
+/* Ejemplos y formulario de parámetros. */
+.scripts__examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.scripts__params {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.scripts__params > legend {
+  padding: 0 var(--s-2);
+  font-weight: 600;
+}
+.scripts__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--s-3) var(--s-4);
+}
+.scripts__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.scripts__field--wide {
+  grid-column: 1 / -1;
+}
+.scripts__field--check {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s-2);
+}
+.scripts__field textarea {
+  min-height: 4.5em;
+  font-family: var(--font-num);
+  resize: vertical;
+}
+.scripts__params-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
 }

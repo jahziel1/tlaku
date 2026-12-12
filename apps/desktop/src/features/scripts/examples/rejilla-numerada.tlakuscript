@@ -1,0 +1,28 @@
+tlaku.script({
+  api: 1,
+  name: 'Rejilla numerada',
+  name_en: 'Numbered grid',
+  description: 'Rejilla de columnas x filas de cuadrados con su número grabado al centro.',
+  description_en: 'A grid of columns x rows of squares with their number engraved in the middle.',
+  params: {
+    cols:    { type: 'integer', label: 'Columnas', label_en: 'Columns', default: 4, min: 1, max: 20 },
+    rows:    { type: 'integer', label: 'Filas', label_en: 'Rows', default: 3, min: 1, max: 20 },
+    size:    { type: 'number', label: 'Lado', label_en: 'Side', unit: 'mm', default: 20, min: 2, max: 200 },
+    gap:     { type: 'number', label: 'Separación', label_en: 'Gap', unit: 'mm', default: 4, min: 0, max: 50 },
+    start:   { type: 'integer', label: 'Primer número', label_en: 'First number', default: 1, min: 0, max: 9999 },
+    x:       { type: 'number', label: 'Origen X', label_en: 'Origin X', unit: 'mm', default: 0 },
+    y:       { type: 'number', label: 'Origen Y', label_en: 'Origin Y', unit: 'mm', default: 0 },
+    cut:     { type: 'layer', label: 'Capa de corte', label_en: 'Cut layer', default: 'Corte' },
+    engrave: { type: 'layer', label: 'Capa del número', label_en: 'Number layer', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, geo } = tlaku;
+    for (const c of geo.grid(p.cols, p.rows, p.size + p.gap, p.size + p.gap)) {
+      const x = p.x + c.x, y = p.y + c.y;
+      const n = p.start + (p.rows - 1 - c.row) * p.cols + c.col;   // se numera de arriba hacia abajo
+      ops.addShape({ shape: 'rect', at: [x, y], w_mm: p.size, h_mm: p.size, layer: p.cut });
+      ops.addText({ text: String(n), size_mm: p.size * 0.4, at: [x + p.size / 2, y + p.size / 2],
+                    align: 'center', valign: 'middle', layer: p.engrave });
+    }
+  },
+});
