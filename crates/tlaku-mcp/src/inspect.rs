@@ -68,6 +68,11 @@ pub struct Analysis {
     pub components: usize,
     /// Grosor medio de la tinta como fracción del lado mayor.
     pub stroke_ratio: f64,
+    /// Grosor típico del trazo en píxeles de la imagen que se analizó (la que recibe `analyze`),
+    /// medido con la transformada de distancia; 0 si no hay tinta.
+    pub stroke_width_px: f64,
+    /// Es arte de líneas de grosor parejo: conviene calcar con `mode: "centerline"`.
+    pub centerline: bool,
     /// Contenido claro sobre transparente: compuesto sobre blanco casi no se ve.
     pub light_on_transparent: bool,
     pub kind: Kind,
@@ -306,6 +311,8 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
         0.0
     };
 
+    let line = stroke_profile(&ink, w, h);
+
     let contrast = {
         let (mut s0, mut c0, mut s1, mut c1) = (0.0, 0.0, 0.0, 0.0);
         for (i, c) in hist.iter().enumerate() {
@@ -335,6 +342,12 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
         stroke_ratio,
         light_on_transparent,
     });
+    // Solo un dibujo de dos tonos (o casi) puede ser arte de líneas: una foto, una silueta o una
+    // imagen vacía nunca llevan línea central.
+    let centerline = matches!(kind, Kind::LineArt | Kind::Mixed)
+        && line.suits_centerline(w.max(h), ink_fraction);
+    // Grosor en píxeles de la imagen que recibió `analyze` (no de la copia reducida).
+    let scale = f64::from(img.width().max(img.height())) / w.max(h) as f64;
 
     Analysis {
         has_alpha,
@@ -350,10 +363,154 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
         ink_fraction: round3(ink_fraction),
         components,
         stroke_ratio: round3(stroke_ratio),
+        stroke_width_px: round3(line.width_px * scale),
+        centerline,
         light_on_transparent,
         kind,
         confidence,
         reason,
+    }
+}
+
+/// Grosor de los trazos de una máscara de tinta, medido con una transformada de distancia.
+///
+/// Criterio para sugerir la línea central (`suits_centerline`): un dibujo de líneas tiene
+/// trazos delgados de grosor más o menos parejo, y eso se ve en la distancia de cada píxel de
+/// tinta al fondo más cercano. En el eje de un trazo esa distancia es la mitad de su grosor, así
+/// que la mediana de la distancia sobre los píxeles "cresta" (máximos locales, el eje) da el
+/// grosor típico. Se sugiere la línea central si, a la vez:
+///  1. el grosor típico es de hasta el 2 % del lado mayor (trazos delgados);
+///  2. el grosor casi no varía: el percentil 90 de las crestas no pasa del doble de la mediana
+///     (una firma o un boceto con trazos de grosor parejo; un logotipo con trazos y bloques no);
+///  3. casi no hay zonas rellenas: menos del 10 % de la tinta queda a más de 1,5 veces la
+///     semianchura típica del fondo (un círculo lleno, una silueta o un rótulo en negrita no pasan);
+///  4. la tinta cubre poco de la imagen (hasta el 25 %).
+struct StrokeProfile {
+    /// Grosor típico en píxeles de la copia analizada (0 sin tinta).
+    width_px: f64,
+    /// Percentil 90 de la semianchura en las crestas, en píxeles.
+    p90_half: f64,
+    /// Fracción de la tinta lejos del fondo (zonas rellenas).
+    fat_fraction: f64,
+    ridges: usize,
+}
+
+impl StrokeProfile {
+    fn suits_centerline(&self, long_side: usize, ink_fraction: f64) -> bool {
+        // Un trazo de menos de un píxel de eje ya no tiene "centro" que medir: hace falta un
+        // mínimo de crestas para fiarse de la mediana.
+        if self.ridges < 20 || self.width_px <= 0.0 {
+            return false;
+        }
+        let half = self.width_px / 2.0;
+        self.width_px <= 0.02 * long_side as f64
+            && self.p90_half <= 2.0 * half + 0.5
+            && self.fat_fraction < 0.10
+            && ink_fraction <= 0.25
+    }
+}
+
+/// Distancia (en píxeles, chaflán 3-4) de cada píxel de tinta al píxel de fondo más cercano; el
+/// exterior de la imagen no cuenta como fondo.
+fn distance_to_background(ink: &[bool], w: usize, h: usize) -> Vec<f32> {
+    const INF: u32 = u32::MAX / 4;
+    let mut d: Vec<u32> = ink.iter().map(|&b| if b { INF } else { 0 }).collect();
+    let at = |d: &[u32], x: isize, y: isize| -> u32 {
+        if x < 0 || y < 0 || x >= w as isize || y >= h as isize {
+            INF
+        } else {
+            d[y as usize * w + x as usize]
+        }
+    };
+    // Pasada hacia delante y hacia atrás con la máscara 3-4.
+    for y in 0..h as isize {
+        for x in 0..w as isize {
+            let i = y as usize * w + x as usize;
+            if d[i] == 0 {
+                continue;
+            }
+            let m = (at(&d, x - 1, y) + 3)
+                .min(at(&d, x, y - 1) + 3)
+                .min(at(&d, x - 1, y - 1) + 4)
+                .min(at(&d, x + 1, y - 1) + 4);
+            d[i] = d[i].min(m);
+        }
+    }
+    for y in (0..h as isize).rev() {
+        for x in (0..w as isize).rev() {
+            let i = y as usize * w + x as usize;
+            if d[i] == 0 {
+                continue;
+            }
+            let m = (at(&d, x + 1, y) + 3)
+                .min(at(&d, x, y + 1) + 3)
+                .min(at(&d, x + 1, y + 1) + 4)
+                .min(at(&d, x - 1, y + 1) + 4);
+            d[i] = d[i].min(m);
+        }
+    }
+    // Si no hay nada de fondo, la distancia no significa nada: se deja en 0.
+    d.iter()
+        .map(|&v| if v >= INF { 0.0 } else { v as f32 / 3.0 })
+        .collect()
+}
+
+fn stroke_profile(ink: &[bool], w: usize, h: usize) -> StrokeProfile {
+    let dist = distance_to_background(ink, w, h);
+    let mut ridge_half: Vec<f32> = Vec::new();
+    let mut ink_dist: Vec<f32> = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let v = dist[i];
+            if !ink[i] || v <= 0.0 {
+                continue;
+            }
+            ink_dist.push(v);
+            // Cresta: ningún vecino (8) está más lejos del fondo.
+            let mut is_ridge = true;
+            'n: for dy in -1isize..=1 {
+                for dx in -1isize..=1 {
+                    let (nx, ny) = (x as isize + dx, y as isize + dy);
+                    if (dx, dy) == (0, 0)
+                        || nx < 0
+                        || ny < 0
+                        || nx >= w as isize
+                        || ny >= h as isize
+                    {
+                        continue;
+                    }
+                    if dist[ny as usize * w + nx as usize] > v + 1e-3 {
+                        is_ridge = false;
+                        break 'n;
+                    }
+                }
+            }
+            if is_ridge {
+                ridge_half.push(v);
+            }
+        }
+    }
+    if ridge_half.is_empty() {
+        return StrokeProfile {
+            width_px: 0.0,
+            p90_half: 0.0,
+            fat_fraction: 0.0,
+            ridges: 0,
+        };
+    }
+    ridge_half.sort_by(f32::total_cmp);
+    let median = f64::from(ridge_half[ridge_half.len() / 2]);
+    let p90 = f64::from(ridge_half[(ridge_half.len() * 9 / 10).min(ridge_half.len() - 1)]);
+    let far = 1.5 * median + 1.0;
+    let fat = ink_dist.iter().filter(|v| f64::from(**v) > far).count();
+    StrokeProfile {
+        // Un trazo de ancho W tiene distancia W/2 en el eje (píxeles pares) o (W+1)/2 (impares):
+        // 2 x distancia queda a lo sumo un píxel por encima del grosor real.
+        width_px: 2.0 * median,
+        p90_half: p90,
+        fat_fraction: fat as f64 / ink_dist.len() as f64,
+        ridges: ridge_half.len(),
     }
 }
 
@@ -668,5 +825,99 @@ mod tests {
             [v, v / 2 + 30, 255 - v, 255]
         }));
         assert_eq!(photo.kind, Kind::Photo, "{}", photo.reason);
+    }
+
+    /// Línea de `thick` px entre dos puntos (para dibujos de líneas sintéticos).
+    fn near_segment(x: u32, y: u32, a: (f64, f64), b: (f64, f64), thick: f64) -> bool {
+        let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let t = (((px - a.0) * dx + (py - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        (px - (a.0 + t * dx)).hypot(py - (a.1 + t * dy)) <= thick / 2.0
+    }
+
+    #[test]
+    fn a_two_pixel_line_drawing_suggests_centerline() {
+        // Una estrella y una onda dibujadas con trazos de 2 px sobre 400 x 400.
+        let star = [
+            (200.0, 40.0),
+            (260.0, 360.0),
+            (50.0, 150.0),
+            (350.0, 150.0),
+            (140.0, 360.0),
+            (200.0, 40.0),
+        ];
+        let a = analyze(&img_of(400, 400, |x, y| {
+            let on_star = star.windows(2).any(|s| near_segment(x, y, s[0], s[1], 2.0));
+            let wave = (f64::from(x) / 30.0).sin() * 20.0 + 380.0;
+            if on_star || (f64::from(y) - wave).abs() < 1.0 {
+                BLACK
+            } else {
+                WHITE
+            }
+        }));
+        assert!(a.centerline, "{a:?}");
+        assert!(
+            (1.0..=5.0).contains(&a.stroke_width_px),
+            "{}",
+            a.stroke_width_px
+        );
+    }
+
+    #[test]
+    fn antialiased_pencil_lines_on_a_big_image_suggest_centerline() {
+        // Trazo suave de 3 px (bordes con grises) sobre 600 x 600.
+        let a = analyze(&img_of(600, 600, |x, y| {
+            let d = (f64::from(y) - (300.0 + 80.0 * (f64::from(x) / 90.0).sin())).abs();
+            let v = ((d - 1.0) / 1.0).clamp(0.0, 1.0);
+            let g = (255.0 * v) as u8;
+            [g, g, g, 255]
+        }));
+        assert!(a.centerline, "{} {:?}", a.reason, a.kind);
+    }
+
+    #[test]
+    fn solid_shapes_and_gradients_do_not_suggest_centerline() {
+        // Círculo relleno.
+        let disc_img = analyze(&img_of(300, 300, |x, y| {
+            if disc(x, y, 300, 110.0) { BLACK } else { WHITE }
+        }));
+        assert!(!disc_img.centerline);
+        // Logotipo: un anillo grueso, un bloque y un triángulo lleno.
+        let logo = analyze(&img_of(400, 400, |x, y| {
+            let ring = {
+                let d = (f64::from(x) - 120.0).hypot(f64::from(y) - 120.0);
+                (50.0..90.0).contains(&d)
+            };
+            let block = (230..360).contains(&x) && (60..180).contains(&y);
+            let tri =
+                y > 250 && y < 370 && x > 60 && f64::from(x) < 60.0 + f64::from(y - 250) * 2.0;
+            if ring || block || tri { BLACK } else { WHITE }
+        }));
+        assert!(!logo.centerline, "{:?}", logo.reason);
+        // Degradado.
+        let grad = analyze(&img_of(256, 256, |x, y| {
+            let v = ((x + y) / 2) as u8;
+            [x as u8, y as u8, v, 255]
+        }));
+        assert!(!grad.centerline);
+        // Líneas finas más un bloque relleno: el bloque basta para no sugerirla.
+        let mixed = analyze(&img_of(400, 400, |x, y| {
+            let block = (40..200).contains(&x) && (40..200).contains(&y);
+            if block || x % 60 < 2 || y % 60 < 2 {
+                BLACK
+            } else {
+                WHITE
+            }
+        }));
+        assert!(!mixed.centerline, "{}", mixed.reason);
+        // Trazos gruesos (un rótulo en negrita de 30 px sobre 400).
+        let bold = analyze(&img_of(400, 400, |x, y| {
+            if near_segment(x, y, (40.0, 100.0), (360.0, 300.0), 30.0) {
+                BLACK
+            } else {
+                WHITE
+            }
+        }));
+        assert!(!bold.centerline);
     }
 }

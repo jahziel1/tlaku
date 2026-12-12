@@ -129,7 +129,9 @@ pub struct TraceInput {
     pub corner_threshold_deg: Option<f64>,
     /// 0 to 1: higher gives fewer nodes and longer curves. Default 0.2.
     pub smoothing: Option<f64>,
-    /// `spline` (default), `polygon` or `centerline` (the axis of each stroke as an open path).
+    /// `spline` (default), `polygon` or `centerline` (the axis of each stroke as an open path: use it for
+    /// thin-stroke drawings such as sketches, signatures and hand lettering, where the other modes give a
+    /// double outline per stroke).
     pub mode: Option<TraceModeArg>,
     /// Only with centerline: drop side stubs shorter than this many pixels. Default 5; 0 keeps all;
     /// about the stroke width for thick lines.
@@ -546,7 +548,7 @@ impl TlakuServer {
 undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the \
 document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins \
 of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are \
-reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline for the axis of each stroke as an open line: line art, hatching, one-stroke letters; spur_px prunes stubs), and \
+reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and \
 region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones \
 use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, \
 stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, \
