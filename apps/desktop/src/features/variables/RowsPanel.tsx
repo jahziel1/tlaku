@@ -5,6 +5,7 @@ import { t, tn } from '@/i18n';
 import { useStore } from '@/store';
 import { useVariablesUi } from './context';
 import { variableTextOf } from './defaults';
+import { isDone, markRows, unmarkRows } from './done';
 import { rowsErrorMessage, rowsRemaining, selectRows } from './rows';
 import { editVariableText } from './settings';
 
@@ -21,7 +22,9 @@ export function RowsPanel({ table, onGoto }: { table: CsvTable | null; onGoto: (
   const picked = useMemo(() => selectRows(vt, table), [vt, table]);
   const total = table?.rows.length ?? null;
   const rows = picked.ok ? picked.rows : null;
-  const active = vt.row_filter.trim() !== '' || vt.skip_empty.trim() !== '';
+  const active = vt.row_filter.trim() !== '' || vt.skip_empty.trim() !== '' || (vt.skip_done && vt.done_rows.length > 0);
+  const currentDone = isDone(vt, vt.csv_row);
+  const doneCount = vt.done_rows.length;
   const remaining = total === null ? null : rowsRemaining(rows, vt.csv_row, total);
   const first = rows?.[0] ?? null;
 
@@ -50,6 +53,27 @@ export function RowsPanel({ table, onGoto }: { table: CsvTable | null; onGoto: (
           ))}
         </select>
       </div>
+      <div className="vt-done">
+        <label className="vt-check">
+          <input type="checkbox" checked={vt.skip_done} onChange={(e) => editVariableText({ skip_done: e.target.checked }, 'skipDone')} />
+          {t('variables.rows.skipDone')}
+        </label>
+        <p className="hint">{t('variables.rows.doneHint')}</p>
+        <p className="hint num" role="status">{tn('variables.rows.doneCount', doneCount, { count: doneCount })}</p>
+        <div className="vt-row">
+          <button
+            type="button"
+            className="btn"
+            disabled={total === null || vt.csv_row >= total}
+            onClick={() => editVariableText({ done_rows: [...(currentDone ? unmarkRows(vt.done_rows, [vt.csv_row]) : markRows(vt.done_rows, [vt.csv_row]))] }, 'done')}
+          >
+            {currentDone ? t('variables.rows.unmarkCurrent') : t('variables.rows.markCurrent')}
+          </button>
+          <button type="button" className="btn" disabled={doneCount === 0} onClick={() => editVariableText({ done_rows: [] }, 'done')}>
+            {t('variables.rows.unmarkAll')}
+          </button>
+        </div>
+      </div>
       {!picked.ok && (
         <p className="warn-line" role="alert">
           <TriangleAlert size={14} aria-hidden="true" />
@@ -68,7 +92,7 @@ export function RowsPanel({ table, onGoto }: { table: CsvTable | null; onGoto: (
         <button type="button" className="btn" disabled={first === null || vt.csv_row === first} onClick={() => first !== null && onGoto(first)}>
           {t('variables.rows.start')}
         </button>
-        <button type="button" className="btn" disabled={!active} onClick={() => editVariableText({ row_filter: '', skip_empty: '' }, 'rowFilter')}>
+        <button type="button" className="btn" disabled={!active} onClick={() => editVariableText({ row_filter: '', skip_empty: '', skip_done: false }, 'rowFilter')}>
           {t('variables.rows.clear')}
         </button>
       </div>

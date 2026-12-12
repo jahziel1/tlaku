@@ -1,4 +1,4 @@
-import { TriangleAlert, X } from 'lucide-react';
+import { Check, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CsvTable } from '@/api/types';
 import { variableTextOf, editVariableText } from './settings';
@@ -9,6 +9,7 @@ import { NumberField } from '@/ui/NumberField';
 import { atCsvEnd, variableTexts } from './advance';
 import { displayContext, useVariablesUi } from './context';
 import { makeCopiesPerRow, MAX_COPIES } from './copies';
+import { BulkPanel } from './BulkPanel';
 import { DataCheck } from './DataCheck';
 import { LayerVarsPanel } from './LayerVarsPanel';
 import { nextRow, prevRow, rowsRemaining, selectRows } from './rows';
@@ -152,8 +153,9 @@ export function VariablesContent({ titleId }: { titleId: string }) {
               </select>
             </label>
           )}
-          <CsvTableView table={shownTable} current={highlight} rows={shown === 0 ? chosen : null} onPick={shown === 0 ? goRow : () => undefined} />
+          <CsvTableView table={shownTable} current={highlight} rows={shown === 0 ? chosen : null} done={shown === 0 ? vt.done_rows : null} onPick={shown === 0 ? goRow : () => undefined} />
           <TextsPreview />
+          <BulkPanel />
           <DataCheck onPickRow={goRow} />
           <LayerVarsPanel />
           <CopiesPerRow rows={rows} chosen={chosen} />
@@ -168,7 +170,21 @@ export function VariablesContent({ titleId }: { titleId: string }) {
 }
 
 /** Tabla con las filas del CSV y la actual resaltada; un clic en una fila la hace la actual. */
-export function CsvTableView({ table, current, onPick, rows = null }: { table: CsvTable | null; current: number; onPick: (row: number) => void; rows?: readonly number[] | null }) {
+export function CsvTableView({
+  table,
+  current,
+  onPick,
+  rows = null,
+  done = null,
+}: {
+  table: CsvTable | null;
+  current: number;
+  onPick: (row: number) => void;
+  rows?: readonly number[] | null;
+  /** Filas marcadas «hechas» (desde 0): llevan una marca en la tabla. */
+  done?: readonly number[] | null;
+}) {
+  const doneSet = useMemo(() => (done && done.length > 0 ? new Set(done) : null), [done]);
   const currentRef = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
     currentRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -197,11 +213,14 @@ export function CsvTableView({ table, current, onPick, rows = null }: { table: C
                 <tr
                   key={index}
                   ref={isCurrent ? currentRef : undefined}
-                  className={[isCurrent ? 'vt-current' : '', inRows && !inRows.has(index) ? 'vt-skipped' : ''].filter(Boolean).join(' ') || undefined}
+                  className={[isCurrent ? 'vt-current' : '', inRows && !inRows.has(index) ? 'vt-skipped' : '', doneSet?.has(index) ? 'vt-done-row' : ''].filter(Boolean).join(' ') || undefined}
                   aria-current={isCurrent ? 'true' : undefined}
                   onClick={() => onPick(index)}
                 >
-                  <td className="num">{index + 1}</td>
+                  <td className="num">
+                    {index + 1}
+                    {doneSet?.has(index) && <Check size={12} className="vt-donemark" role="img" aria-label={t('variables.rows.doneMark')} />}
+                  </td>
                   {table.headers.map((_, c) => (
                     <td key={c}>{row[c] ?? ''}</td>
                   ))}

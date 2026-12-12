@@ -38,6 +38,9 @@ export function StartPieces() {
       {plan.filter !== '' && plan.remaining !== null && (
         <p className="hint num">{tn('variables.start.left', plan.remaining, { count: plan.remaining, filter: plan.filter })}</p>
       )}
+      {plan.filter === '' && plan.skipDone && plan.remaining !== null && (
+        <p className="hint num">{tn('variables.start.leftSkipDone', plan.remaining, { count: plan.remaining })}</p>
+      )}
       {plan.layerVars && <p className="hint">{t('variables.start.layerVars')}</p>}
       {plan.error && (
         <p className="warn-line" role="alert">

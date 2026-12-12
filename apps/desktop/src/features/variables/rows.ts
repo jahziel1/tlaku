@@ -8,7 +8,7 @@ import { csvColumnIndex } from './columns';
  * siendo una fila real del CSV; con una selección, «la siguiente fila» es la siguiente de la lista.
  */
 
-export type RowsErrorCode = 'syntax' | 'reversed' | 'zero' | 'beyond' | 'noColumn' | 'empty';
+export type RowsErrorCode = 'syntax' | 'reversed' | 'zero' | 'beyond' | 'noColumn' | 'empty' | 'allDone';
 
 export interface RowsError {
   code: RowsErrorCode;
@@ -61,7 +61,10 @@ export function parseRowSpec(spec: string, total: number | null): RowsResult {
  * Las filas que salen según los ajustes del documento y la tabla leída: `rows: null` = todas. Sin tabla no se
  * puede resolver el rango (se devuelve `null` salvo que el texto esté mal escrito).
  */
-export function selectRows(vt: Pick<VariableText, 'row_filter' | 'skip_empty'>, table: CsvTable | null): RowsResult {
+export function selectRows(
+  vt: Pick<VariableText, 'row_filter' | 'skip_empty'> & Partial<Pick<VariableText, 'skip_done' | 'done_rows'>>,
+  table: CsvTable | null,
+): RowsResult {
   const spec = (vt.row_filter ?? '').trim();
   const skip = (vt.skip_empty ?? '').trim();
   const parsed = parseRowSpec(spec, table ? table.rows.length : null);
@@ -75,6 +78,13 @@ export function selectRows(vt: Pick<VariableText, 'row_filter' | 'skip_empty'>, 
     rows = base.filter((r) => (table.rows[r]?.[col] ?? '').trim() !== '');
   }
   if (rows !== null && rows.length === 0) return fail('empty', spec);
+  // Saltar las filas ya hechas (marcadas en el proyecto): si no queda ninguna, se avisa y nada sale.
+  if (vt.skip_done && (vt.done_rows?.length ?? 0) > 0 && table.rows.length > 0) {
+    const done = new Set(vt.done_rows);
+    const before = rows ?? table.rows.map((_, i) => i);
+    rows = before.filter((r) => !done.has(r));
+    if (rows.length === 0) return fail('allDone', spec);
+  }
   return { ok: true, rows };
 }
 

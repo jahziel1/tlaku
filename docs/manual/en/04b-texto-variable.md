@@ -104,7 +104,14 @@ A range that cannot be read, a row that does not exist in the CSV or a column th
 
 **How many pieces go out.** The start dialog (the usual one, with its checklist) has a **Variable data** section that says how many pieces that job engraves, from which CSV rows, and how many chosen rows are still left. Choosing rows never sends anything: starting still goes through the start dialog and its checklist, and with production mode on, a project with layer settings from the CSV always shows the full list.
 
-**"Only the ones not done yet".** Tlaku does not mark rows as done; moving along the list (the current row advances after each job) plays that role as long as you do not change the row by hand. To repeat only some, write them in **Rows**.
+**Done rows.** When a job finishes **successfully**, the rows it engraved are marked as **done** (with "One copy per row" that is several). The mark lives in the project, not in the CSV, and it is also set when you turn the automatic advance off. In the table, done rows carry a check mark. With **Skip done rows** those rows no longer go out: the next row is the next unmarked one, and the start dialog counts only what is left. If every row is done, the dialog says so and nothing goes out (sending is blocked). **Mark the current row as done**, **Remove the mark from the current row** and **Remove all marks** change them by hand, and each change can be undone. If you change the main CSV the marks are cleared, because the rows are different now.
+
+## Find and replace, and bake
+
+The **Bulk changes** group of the dialog has two tools. Neither sends anything.
+
+- **Find and replace** changes a piece of the templates of **all** variable texts at once: for example `{csv:Name}` to `{csv:Customer}`, or a variable to fixed text. It matches letter by letter (no wildcards), with an option to match case. It reaches the text of texts with variables, the path of variable images, the content of codes and the power and speed templates of the layers; a text without variables is left alone. Before applying, the preview says how many templates change and shows a few examples, and warns if a new template could not be resolved with the current row (for example a column that does not exist). **Replace all** is one undo step.
+- **Bake the current row** turns the variable texts into fixed text using the current row values (serial, date, CSV data). It bakes the selected objects or, with nothing selected, all of them. An object that cannot be resolved (missing column, CSV finished) is left as it was and you are told. Also one undo step.
 
 ## Layer settings from the CSV
 
@@ -137,8 +144,9 @@ Sources are saved in the `.tlaku` with a **path relative** to the project's fold
 - Variables work in **texts**, in **images** (the file path) and in **QR and barcodes** (the content). Not in shape fills or in vectors.
 - On the canvas, a variable image or code shows those of **the current row** (like the text), as long as the CSV is loaded and the file exists; otherwise you see the sample. This is only what you see: the project keeps the sample, and selecting or editing the object works on it. **Show the template on the canvas** shows the sample again. The job preview and what is sent use the same row data. Check the row in the preview before engraving.
 - Secondary sources are read with the same row number as the main one; there is no row of their own per source and no key-based join (as in a database).
-- There is no bulk find and replace of text, no marking rows as "done" by hand, and no QR codes with their own numbering (use `{serial}` in the content for that).
-- There is no different power or speed for each copy of the same job (a layer carries one value per job), and no "baking" the text into fixed values; to fix a text, convert it to paths.
+- There are no QR codes with their own numbering (use `{serial}` in the content for that).
+- There is no different power or speed for each copy of the same job (a layer carries one value per job; it would need one layer per copy).
+- "Bake" fixes only the current row; there is no one-click bake of every row at once (use "One copy per row" and then bake).
 - Tlaku's syntax is its own: LightBurn files with variable text are not translated automatically.
 - Variable text advancing in real jobs has not been tested on a real machine yet; it was tested with the emulator and the virtual machine.
 

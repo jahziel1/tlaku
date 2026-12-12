@@ -3,14 +3,20 @@ import type { StoreApi } from 'zustand';
 import type { AppState } from '@/store';
 import { useVariablesUi } from './context';
 import { variableTextOf } from './defaults';
+import { jobRows, markRows } from './done';
 import { hasLayerVars } from './layerVars';
 import { rowAt, selectRows } from './rows';
-import { variablesOf } from './syntax';
+import { usesCsv, variablesOf } from './syntax';
 import { hasObjectVariables, objectTemplates } from './varObjects';
 
 /** Objetos del documento que usan variables: textos, imágenes variables y códigos variables. */
 export function variableTexts(doc: Pick<Document, 'objects'>): DesignObject[] {
   return doc.objects.filter(hasObjectVariables);
+}
+
+/** ¿El trabajo lee filas del CSV? (textos, imágenes o códigos con `{csv:...}`/`{fila}`, o ajustes de capa desde el CSV.) */
+export function usesCsvRows(doc: Document): boolean {
+  return hasLayerVars(doc) || doc.objects.some((o) => objectTemplates(o).some(usesCsv));
 }
 
 /**
@@ -85,11 +91,17 @@ export function loadedRowCount(vt: VariableText): number | null {
 export function advanceAfterJob(store: Pick<StoreApi<AppState>, 'getState'>): boolean {
   const s = store.getState();
   const vt = variableTextOf(s.doc);
-  if (!vt.advance_after_job || (variableTexts(s.doc).length === 0 && !hasLayerVars(s.doc))) return false;
+  if (variableTexts(s.doc).length === 0 && !hasLayerVars(s.doc)) return false;
   const rows = loadedRowCount(vt);
   const picked = loadedSelection(vt);
-  const next = advanceSettings(vt, jobSpans(s.doc), rows, picked);
+  const spans = jobSpans(s.doc);
+  // Las filas que acaba de grabar el trabajo quedan marcadas «hechas» (en el proyecto, no en el CSV). Se
+  // calculan con la selección de antes de marcar, y valen aunque el avance automático esté apagado.
+  const done = rows !== null && usesCsvRows(s.doc) ? markRows(vt.done_rows, jobRows(vt.csv_row, spans.row, picked, rows)) : vt.done_rows;
+  const advanced = vt.advance_after_job ? advanceSettings(vt, spans, rows, picked) : vt;
+  const next = done === vt.done_rows ? advanced : { ...advanced, done_rows: [...done] };
+  if (next === vt) return false;
   s.applyDocChange('variables.history.advance', (doc) => ({ ...doc, variable_text: next }));
-  if (atCsvEnd(next, rows, picked)) s.notifyKey('warning', 'variables.csv.endNotice');
+  if (vt.advance_after_job && atCsvEnd(next, rows, picked)) s.notifyKey('warning', 'variables.csv.endNotice');
   return true;
 }

@@ -1,10 +1,8 @@
 import type { CsvTable, Document } from '@/api/types';
-import { jobSpans, variableTexts } from './advance';
+import { jobSpans, usesCsvRows, variableTexts } from './advance';
 import { variableTextOf } from './defaults';
 import { hasLayerVars } from './layerVars';
 import { rowAt, rowsRemaining, selectRows, type RowsError } from './rows';
-import { usesCsv } from './syntax';
-import { objectTemplates } from './varObjects';
 
 /** Lo que el próximo trabajo grabará con datos variables: cuántas piezas y qué filas (para el diálogo de inicio). */
 export interface JobPlan {
@@ -17,6 +15,8 @@ export interface JobPlan {
   lastRow: number | null;
   /** Texto de las filas elegidas (vacío = todas). */
   filter: string;
+  /** Se saltan las filas marcadas como hechas. */
+  skipDone: boolean;
   /** Filas que salen en total según la selección (`null` = no se conoce o no hay CSV). */
   selected: number | null;
   /** Filas por salir desde la fila actual, contándola (`null` = no se conoce). */
@@ -38,15 +38,15 @@ export function jobPlan(doc: Document, table: CsvTable | null): JobPlan | null {
   if (variableTexts(doc).length === 0 && !layerVars) return null;
   const vt = variableTextOf(doc);
   const spans = jobSpans(doc);
-  const usesRows = layerVars || doc.objects.some((o) => objectTemplates(o).some(usesCsv));
+  const usesRows = usesCsvRows(doc);
   const pieces = Math.max(spans.serial, spans.row);
   const filter = vt.row_filter.trim();
   if (!usesRows || !table) {
-    return { pieces, usesRows, firstRow: null, lastRow: null, filter, selected: null, remaining: null, short: false, error: null, layerVars };
+    return { pieces, usesRows, firstRow: null, lastRow: null, filter, skipDone: vt.skip_done, selected: null, remaining: null, short: false, error: null, layerVars };
   }
   const sel = selectRows(vt, table);
   if (!sel.ok) {
-    return { pieces, usesRows, firstRow: null, lastRow: null, filter, selected: null, remaining: null, short: false, error: sel.error, layerVars };
+    return { pieces, usesRows, firstRow: null, lastRow: null, filter, skipDone: vt.skip_done, selected: null, remaining: null, short: false, error: sel.error, layerVars };
   }
   const total = table.rows.length;
   const remaining = rowsRemaining(sel.rows, vt.csv_row, total);
@@ -60,6 +60,7 @@ export function jobPlan(doc: Document, table: CsvTable | null): JobPlan | null {
     firstRow: firstOk ? first + 1 : null,
     lastRow: lastOk ? last + 1 : null,
     filter,
+    skipDone: vt.skip_done,
     selected: sel.rows ? sel.rows.length : total,
     remaining,
     short: spans.row > remaining,

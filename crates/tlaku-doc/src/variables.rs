@@ -338,6 +338,21 @@ mod tests {
     }
 
     #[test]
+    fn done_rows_default_empty_in_old_documents_and_roundtrip() {
+        let json = r#"{"version":2,"objects":[],"layers":[],"device_id":null,
+            "variable_text":{"serial":3,"csv_row":2}}"#;
+        let doc = Document::from_json(json).unwrap();
+        assert!(doc.variable_text.done_rows.is_empty());
+        assert!(!doc.variable_text.skip_done);
+        let mut doc = Document::default();
+        doc.variable_text.done_rows = vec![0, 1, 7];
+        doc.variable_text.skip_done = true;
+        let back = Document::from_json(&doc.to_json().unwrap()).unwrap();
+        assert_eq!(back.variable_text.done_rows, vec![0, 1, 7]);
+        assert!(back.variable_text.skip_done);
+    }
+
+    #[test]
     fn sources_roundtrip_through_json() {
         let mut doc = Document::default();
         doc.variable_text.sources = vec![DataSource {
