@@ -250,6 +250,9 @@ struct ScriptRunArgs {
     #[serde(default)]
     selection: Vec<String>,
     values: Option<serde_json::Map<String, Value>>,
+    /// Cama de la máquina activa que la tablet ya conoce (`tlaku.doc.bed_mm`); solo dos números.
+    #[serde(default)]
+    bed_mm: Option<[f64; 2]>,
 }
 
 #[derive(Deserialize)]
@@ -359,7 +362,7 @@ pub async fn dispatch(cmd: &str, args: Value) -> Result<Value, CmdError> {
         }
         "script_run" => {
             call(cmd, args, |a: ScriptRunArgs| {
-                crate::script::remote::run(a.source, a.document, a.selection, a.values)
+                crate::script::remote::run(a.source, a.document, a.selection, a.values, a.bed_mm)
             })
             .await
         }

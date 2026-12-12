@@ -56,8 +56,25 @@ pub fn run_script_with(
     values: &Map<String, Value>,
     limits: &Limits,
 ) -> Result<ScriptRun, ScriptError> {
+    run_script_full(engine, source, doc, selection, values, None, limits)
+}
+
+/// Como [`run_script_with`], más el tamaño de la cama (`[ancho, alto]` en mm) del perfil de máquina activo,
+/// que el script lee como `tlaku.doc.bed_mm`. Un valor que no es un ancho y un alto razonables (no finito,
+/// cero, negativo, enorme) se ignora y el script ve `null`; con `None`, también.
+pub fn run_script_full(
+    engine: &dyn ScriptEngine,
+    source: &str,
+    doc: &Document,
+    selection: &[String],
+    values: &Map<String, Value>,
+    bed_mm: Option<[f64; 2]>,
+    limits: &Limits,
+) -> Result<ScriptRun, ScriptError> {
     let started = Instant::now();
-    let input = EngineInput::from_document(doc, selection).with_values(values.clone());
+    let input = EngineInput::from_document(doc, selection)
+        .with_bed(bed_mm)
+        .with_values(values.clone());
     let out = engine.run(source, &input, limits)?;
     let (document, summary, notes) = apply_ops(doc, &out.ops, limits)?;
     Ok(ScriptRun {

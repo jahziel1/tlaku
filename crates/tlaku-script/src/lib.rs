@@ -27,7 +27,7 @@ mod params;
 mod quickjs;
 pub mod worker;
 
-pub use apply::{ScriptRun, Summary, run_script, run_script_with};
+pub use apply::{ScriptRun, Summary, run_script, run_script_full, run_script_with};
 pub use engine::{EngineInput, EngineOutput, RegisteredOp, ScriptEngine, ScriptMeta};
 pub use error::{ErrorKind, ScriptError};
 pub use limits::Limits;

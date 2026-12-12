@@ -15,6 +15,14 @@ const GRID: &str = include_str!("../../src/features/scripts/examples/rejilla-num
 const RECT: &str = "tlaku.script({ name: 'Rectángulo', run() { tlaku.ops.addShape({ shape: 'rect', at: [0, 0], w_mm: 10, h_mm: 5 }); } });";
 
 fn run(source: &str, values: Map<String, serde_json::Value>) -> serde_json::Value {
+    run_with_bed(source, values, None)
+}
+
+fn run_with_bed(
+    source: &str,
+    values: Map<String, serde_json::Value>,
+    bed_mm: Option<[f64; 2]>,
+) -> serde_json::Value {
     serde_json::to_value(compute_with(
         Path::new(APP),
         &[WORKER_ARG],
@@ -22,6 +30,7 @@ fn run(source: &str, values: Map<String, serde_json::Value>) -> serde_json::Valu
         Document::default(),
         vec![],
         values,
+        bed_mm,
     ))
     .unwrap()
 }
@@ -88,6 +97,7 @@ fn a_child_that_cannot_start_is_a_clear_error_not_an_in_process_run() {
         Document::default(),
         vec![],
         Map::new(),
+        None,
     ))
     .unwrap();
     assert_eq!(r["status"], "error");
@@ -110,4 +120,23 @@ fn the_worker_mode_writes_only_one_json_reply_to_stdout() {
     assert_eq!(out.status.code(), Some(2));
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v["rejected"].is_string(), "{v}");
+}
+
+#[test]
+fn the_bed_size_reaches_the_script_through_the_child_and_nothing_else_of_the_machine() {
+    // La cama viaja en su propio campo de la petición (`bed_mm`), no dentro de `values`.
+    let src = "tlaku.script({ name: 'Cama', run() { const b = tlaku.doc.bed_mm; \
+               tlaku.ops.addShape({ id: 'c', shape: 'rect', at: [0, 0], w_mm: b === null ? 1 : b[0], h_mm: b === null ? 1 : b[1] }); } });";
+    let r = run_with_bed(src, Map::new(), Some([300.0, 200.0]));
+    assert_eq!(r["status"], "ok", "{r}");
+    let paths = serde_json::to_string(&r["document"]["objects"][0]["kind"]["paths"]).unwrap();
+    assert!(paths.contains("[300.0,200.0]"), "{paths}");
+    // Sin perfil de máquina el script ve `null` (el rectángulo de 1 x 1 de la rama `null`).
+    let r = run_with_bed(src, Map::new(), None);
+    assert_eq!(r["status"], "ok", "{r}");
+    let paths = serde_json::to_string(&r["document"]["objects"][0]["kind"]["paths"]).unwrap();
+    assert!(
+        paths.contains("[1.0,1.0]") || paths.contains("[1.0,0.0]"),
+        "{paths}"
+    );
 }

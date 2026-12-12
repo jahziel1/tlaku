@@ -26,6 +26,7 @@ fn run_request(source: &str) -> Request {
         document: Box::new(Document::default()),
         selection: vec![],
         values: Map::new(),
+        bed_mm: None,
     }
 }
 
@@ -60,6 +61,7 @@ fn run_with_params_through_the_child_is_the_same_as_in_process() {
         document: Box::new(doc),
         selection: vec![],
         values,
+        bed_mm: None,
     };
     let Ok(Response::Run(Ok(there))) = ask(&[], &request, SECS5) else {
         panic!("debía responder run");
@@ -275,4 +277,35 @@ fn deadlines_follow_the_engine_limits() {
     };
     assert_eq!(inspect.deadline(&l), Duration::from_millis(1500));
     assert_eq!(run_request("").deadline(&l), Duration::from_secs(13));
+}
+
+#[test]
+fn the_bed_size_crosses_the_child_in_its_own_field() {
+    let src = "tlaku.script({ name: 'Cama', run() { const b = tlaku.doc.bed_mm; \
+               tlaku.ops.addShape({ id: 'c', shape: 'rect', at: [0, 0], w_mm: b === null ? 1 : b[0], h_mm: b === null ? 1 : b[1] }); } });";
+    let run = |bed_mm: Option<[f64; 2]>| {
+        let request = Request::Run {
+            source: src.into(),
+            document: Box::new(Document::default()),
+            selection: vec![],
+            values: Map::new(),
+            bed_mm,
+        };
+        let Ok(Response::Run(Ok(r))) = ask(&[], &request, SECS5) else {
+            panic!("debía responder run");
+        };
+        let b = r.document.objects[0].bounds().unwrap();
+        (b.max.x - b.min.x, b.max.y - b.min.y)
+    };
+    assert_eq!(run(Some([300.0, 200.0])), (300.0, 200.0));
+    // Sin cama (o con una absurda) el script ve `null`: el rectángulo de 1 x 1.
+    assert_eq!(run(None), (1.0, 1.0));
+    assert_eq!(run(Some([0.0, 3.0])), (1.0, 1.0));
+    // Un mensaje sin el campo (como el de antes) también se entiende.
+    let old = serde_json::json!({"run": {"source": src, "document": Document::default(), "selection": []}});
+    let parsed: Request = serde_json::from_value(old).unwrap();
+    let Request::Run { bed_mm, .. } = parsed else {
+        panic!()
+    };
+    assert_eq!(bed_mm, None);
 }

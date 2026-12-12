@@ -1,0 +1,23 @@
+tlaku.script({
+  api: 1,
+  name: 'Cruces de registro en las esquinas',
+  name_en: 'Registration crosses at the corners',
+  description: 'Pone una cruz pequeña en cada esquina de la caja de la selección (o del diseño), a una distancia que eliges.',
+  description_en: 'Puts a small cross at each corner of the selection (or design) box, at a distance you choose.',
+  params: {
+    offset: { type: 'number', label: 'Distancia a la caja', label_en: 'Distance to the box', unit: 'mm', default: 5, min: 0, max: 100 },
+    size:   { type: 'number', label: 'Largo de cada cruz', label_en: 'Length of each cross', unit: 'mm', default: 6, min: 1, max: 30 },
+    layer:  { type: 'layer', label: 'Capa', label_en: 'Layer', default: 'Marcas' },
+  },
+  run(p) {
+    const { ops, doc } = tlaku;
+    const box = doc.selection.length > 0 ? doc.selectionBounds() : doc.bounds_mm;
+    if (box === null) throw new Error('No hay nada que enmarcar. / Nothing to frame.');
+    const k = p.size / 2;
+    const [x0, y0, x1, y1] = [box[0] - p.offset, box[1] - p.offset, box[2] + p.offset, box[3] + p.offset];
+    for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+      ops.addShape({ shape: 'polygon', points: [[x - k, y], [x + k, y]], closed: false, layer: p.layer });
+      ops.addShape({ shape: 'polygon', points: [[x, y - k], [x, y + k]], closed: false, layer: p.layer });
+    }
+  },
+});

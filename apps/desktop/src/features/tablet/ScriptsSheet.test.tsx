@@ -10,6 +10,7 @@ import { rectObj } from '@/features/canvas/testUtil';
 import { SCRIPT_EXAMPLES } from '@/features/scripts/scriptExamples';
 import { initialScripts, useScripts } from '@/features/scripts/scriptsStore';
 import { setLanguage } from '@/i18n';
+import { FALLBACK_DEVICE } from '@/lib/device';
 import { useStore } from '@/store';
 import { emptyDocument } from '@/store/document';
 import { audit, cleanup, click, describeViolations, mount } from '@/test/dom';
@@ -144,6 +145,21 @@ describe('hoja Scripts de la tablet', () => {
     await click(button('Descartar'));
     expect(s().doc).toBe(before);
     expect(document.querySelector('[data-testid="script-params"]')).not.toBeNull();
+  });
+
+  it('la corrida lleva la cama del perfil que la tablet conoce (solo dos números) o null', async () => {
+    useStore.setState({ devices: [{ ...FALLBACK_DEVICE, id: 'pc', bed: [410, 400] }], activeDeviceId: 'pc' });
+    await mount(<ScriptsSheet onClose={() => undefined} />);
+    await click(button('Rejilla numerada'));
+    await flush();
+    await click(button('Vista previa'));
+    await flush();
+    expect(api.script.lastBed).toEqual([410, 400]);
+    await click(button('Descartar'));
+    useStore.setState({ devices: [], activeDeviceId: '' });
+    await click(button('Vista previa'));
+    await flush();
+    expect(api.script.lastBed).toBeNull();
   });
 
   it('aplicar deja una sola entrada de historial «Script: nombre» y cierra la hoja', async () => {

@@ -5,6 +5,7 @@ import { useProposals } from '@/features/mcpLive/proposalStore';
 import { useStore } from '@/store';
 import { Modal } from '@/ui/Modal';
 import { ScriptEditor } from './ScriptEditor';
+import { cancelMinePending, deleteMine, exportMine, importToMine, openMine, refreshMine, saveToMine, suggestedMineName } from './mineActions';
 import { ScriptParams } from './ScriptParams';
 import { describeFailure, INSPECT_DELAY_MS, inspectScript, loadExample, previewScript } from './scriptActions';
 import { SCRIPT_EXAMPLES } from './scriptExamples';
@@ -21,7 +22,9 @@ function Dialog() {
   const titleId = useId();
   const noteId = useId();
   const errorId = useId();
-  const { source, fileName, running, error, result, fromFile, autoInspect, metaFor, pendingExample, focusForm } = useScripts();
+  const mineId = useId();
+  const nameId = useId();
+  const { source, fileName, running, error, result, fromFile, autoInspect, metaFor, pendingExample, focusForm, mine, mineName, mineDraft, minePending } = useScripts();
   const selected = useStore((s) => s.selectedIds.length);
   const openManual = useHelpUi((s) => s.openManual);
   const body = useRef<HTMLDivElement>(null);
@@ -32,6 +35,11 @@ function Dialog() {
     const timer = setTimeout(() => void inspectScript(), INSPECT_DELAY_MS);
     return () => clearTimeout(timer);
   }, [source, autoInspect, metaFor]);
+
+  // «Mis scripts»: la lista (solo nombres) se lee al abrir el diálogo; nunca se lee ni se ejecuta su código.
+  useEffect(() => {
+    void refreshMine();
+  }, []);
 
   // «Ajustar» en la propuesta: el foco vuelve al primer campo del formulario (o al editor si no hay).
   useEffect(() => {
@@ -70,6 +78,49 @@ function Dialog() {
             {t('scripts.examples.replace', { name: t(SCRIPT_EXAMPLES.find((e) => e.id === pendingExample)?.title ?? 'scripts.examples.label') })}
           </p>
         )}
+        <section className="scripts__mine" aria-labelledby={mineId} data-testid="scripts-mine">
+          <h3 id={mineId} className="scripts__mine-title">
+            {t('scripts.mine.title')}
+          </h3>
+          <p className="hint">{t('scripts.mine.hint')}</p>
+          {mine.length === 0 ? (
+            <p className="hint">{t('scripts.mine.empty')}</p>
+          ) : (
+            <ul className="scripts__mine-list">
+              {mine.map((m) => (
+                <li key={m.name} className="scripts__mine-item">
+                  <button type="button" className="btn" aria-label={t('scripts.mine.open', { name: m.name })} aria-current={mineName === m.name ? 'true' : undefined} onClick={() => void openMine(m.name)} disabled={running}>
+                    {m.name}
+                  </button>
+                  <button type="button" className="btn" aria-label={t('scripts.mine.exportOne', { name: m.name })} onClick={() => void exportMine(m.name)} disabled={running}>
+                    {t('scripts.mine.export')}
+                  </button>
+                  <button type="button" className={`btn${minePending?.kind === 'delete' && minePending.name === m.name ? ' btn--danger' : ''}`} aria-label={t('scripts.mine.deleteOne', { name: m.name })} onClick={() => void deleteMine(m.name)} disabled={running}>
+                    {t('scripts.mine.delete')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {minePending && (
+            <p className="hint hint--danger" role="status">
+              {minePending.kind === 'delete' ? t('scripts.mine.deleteConfirm', { name: minePending.name }) : t('scripts.mine.overwrite', { name: minePending.name })}{' '}
+              <button type="button" className="btn" onClick={cancelMinePending}>
+                {t('scripts.mine.cancel')}
+              </button>
+            </p>
+          )}
+          <div className="scripts__mine-save">
+            <label htmlFor={nameId}>{t('scripts.mine.nameLabel')}</label>
+            <input id={nameId} type="text" className="input" value={mineDraft} placeholder={suggestedMineName()} maxLength={80} onChange={(e) => useScripts.setState({ mineDraft: e.target.value, minePending: null })} />
+            <button type="button" className="btn" onClick={() => void saveToMine()} disabled={running || source.trim() === ''}>
+              {t('scripts.mine.save')}
+            </button>
+            <button type="button" className="btn" onClick={() => void importToMine()} disabled={running}>
+              {t('scripts.mine.import')}
+            </button>
+          </div>
+        </section>
         <ScriptParams />
         <ScriptEditor value={source} onChange={setScriptSource} errorLine={error?.line ?? null} describedBy={error ? `${noteId} ${errorId}` : noteId} />
         <p id={noteId} className="hint">

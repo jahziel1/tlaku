@@ -10,6 +10,7 @@
 import { getApi } from '@/api';
 import type { Document, ScriptFailure, ScriptSummary } from '@/api/types';
 import { baseName } from '@/features/history/paths';
+import { activeBedMm } from '@/features/scripts/bedMm';
 import { inspectScript } from '@/features/scripts/scriptActions';
 import { scriptName } from '@/features/scripts/paramValues';
 import { useScripts } from '@/features/scripts/scriptsStore';
@@ -129,7 +130,7 @@ export async function runOnTablet(): Promise<RunOutcome> {
   const revision = useStore.getState().revision;
   let reply;
   try {
-    reply = await getApi().scriptRun({ source, document: doc, selection: [...s.selectedIds], values });
+    reply = await getApi().scriptRun({ source, document: doc, selection: [...s.selectedIds], values, bed_mm: activeBedMm() });
   } catch (e) {
     return fail(t('scripts.error.run', { error: errorMessage(e) }));
   }

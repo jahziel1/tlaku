@@ -1,0 +1,29 @@
+tlaku.script({
+  api: 1,
+  name: 'Etiquetas numeradas en serie',
+  name_en: 'Numbered label series',
+  description: 'Etiquetas con un prefijo y un número con ceros a la izquierda (PIEZA-001, PIEZA-002...).',
+  description_en: 'Labels with a prefix and a zero-padded number (PART-001, PART-002...).',
+  params: {
+    prefix: { type: 'text', label: 'Prefijo', label_en: 'Prefix', default: 'PIEZA-', max_length: 20 },
+    start:  { type: 'integer', label: 'Primer número', label_en: 'First number', default: 1, min: 0, max: 99999 },
+    count:  { type: 'integer', label: 'Cuántas', label_en: 'How many', default: 12, min: 1, max: 100 },
+    digits: { type: 'integer', label: 'Cifras', label_en: 'Digits', default: 3, min: 1, max: 6 },
+    cols:   { type: 'integer', label: 'Columnas', label_en: 'Columns', default: 4, min: 1, max: 10 },
+    text:   { type: 'number', label: 'Altura del texto', label_en: 'Text height', unit: 'mm', default: 5, min: 2, max: 30 },
+    cut:    { type: 'layer', label: 'Capa de corte', label_en: 'Cut layer', default: 'Corte' },
+    engrave: { type: 'layer', label: 'Capa del texto', label_en: 'Text layer', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, geo, measure } = tlaku;
+    const label = (i) => p.prefix + String(p.start + i).padStart(p.digits, '0');
+    const w = measure.text(label(p.count - 1), { size_mm: p.text }).w_mm + 8;
+    const h = p.text + 6;
+    const cells = geo.grid(p.cols, Math.ceil(p.count / p.cols), w + 3, h + 3);
+    geo.range(p.count).forEach((i) => {
+      const c = cells[i];
+      ops.addShape({ shape: 'rounded_rect', at: [c.x, c.y], w_mm: w, h_mm: h, r_mm: 1.5, layer: p.cut });
+      ops.addText({ text: label(i), size_mm: p.text, at: [c.x + w / 2, c.y + h / 2], align: 'center', valign: 'middle', layer: p.engrave });
+    });
+  },
+});

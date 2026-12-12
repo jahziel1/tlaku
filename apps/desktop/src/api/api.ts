@@ -25,6 +25,7 @@ import type {
   McpBridgeStatus,
   McpLaunchInfo,
   ScriptInspectReply,
+  ScriptMineInfo,
   ScriptRunReply,
   ScriptValue,
   ProbeTouch,
@@ -538,7 +539,16 @@ export interface LaserApi {
    * toca. Un fallo del script vuelve como `status: 'error'` con su línea. `values` son los valores del formulario de
    * `params` (el motor los valida y acota; sin ellos, los `default`).
    */
-  scriptRun(args: { source: string; document: Document; selection: string[]; values?: Record<string, ScriptValue> }): Promise<ScriptRunReply>;
+  scriptRun(args: { source: string; document: Document; selection: string[]; values?: Record<string, ScriptValue>; bed_mm?: [number, number] | null }): Promise<ScriptRunReply>;
+  /**
+   * «Mis scripts» (`src-tauri/src/script/mine.rs`): la carpeta propia de la app. Solo texto: nada de esto ejecuta
+   * ni inspecciona un script. El nombre se sanea (sin rutas) y el código pesa 64 KiB como mucho.
+   */
+  scriptMineList(): Promise<ScriptMineInfo[]>;
+  scriptMineLoad(args: { name: string }): Promise<string>;
+  /** Guarda o reemplaza; devuelve cómo quedó (con el nombre ya saneado). */
+  scriptMineSave(args: { name: string; source: string }): Promise<ScriptMineInfo>;
+  scriptMineDelete(args: { name: string }): Promise<void>;
   /** Archivos con los que se lanzó la app (o que llegaron antes de estar lista); desde aquí llegan por `app://open-files`. */
   openRequestsTake(): Promise<string[]>;
 
@@ -1150,6 +1160,10 @@ export const COMMAND_NAMES = {
   openRequestsTake: 'open_requests_take',
   scriptInspect: 'script_inspect',
   scriptRun: 'script_run',
+  scriptMineList: 'script_mine_list',
+  scriptMineLoad: 'script_mine_load',
+  scriptMineSave: 'script_mine_save',
+  scriptMineDelete: 'script_mine_delete',
   importFile: 'import_file',
   saveProject: 'save_project',
   loadProject: 'load_project',

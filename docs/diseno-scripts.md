@@ -113,8 +113,8 @@ Objeto **congelado** (`Object.freeze` profundo) armado en Rust con los mismos ti
 | `bounds_mm` | caja de todo el documento, o `null` |
 | `find(id)`, `byLayer(nombre)`, `selectionBounds()` | ayudas puras sobre lo anterior |
 
-**No incluye puntos ni trayectorias** en S1 ni S2 (solo cajas). Un `tlaku.doc.outline(id, tol_mm)` con puntos y tope
-llega en S3 si lo piden.
+**No incluye puntos ni trayectorias** en S1 ni S2 (solo cajas). Desde S3 (etapa C) hay `tlaku.doc.outline(id, tol_mm)`
+(puntos, con tope) y `tlaku.doc.bed_mm` (la cama del perfil activo): ver «Resultado S3, etapa C».
 
 ### 3.3 `tlaku.ops.*` (las mismas operaciones de `apply_ops`)
 
@@ -128,7 +128,7 @@ función van en camelCase, como en JavaScript:
 | `addText({...})` | `add_text` | hasta 2000 caracteres; fuente por omisión «Hershey Roman Simplex» |
 | `transform({...})` | `transform` | mover, escalar, girar, espejo, ajustar a recuadro |
 | `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer` | las del mismo nombre | |
-| ~~`importSvg`~~ | `import_svg` | **fuera en S1 y S2**: pasa por un archivo temporal del proceso (`ops/svg.rs`, `temp_dir()`) y su campo `path` lee el disco. `addShape` con `path` cubre cualquier forma; en S3 se reconsidera con una versión que importe desde memoria |
+| `importSvg` | `import_svg` | **Desde S3-C**, solo con `svg` (texto, hasta 4 MB) y desde la memoria: sin archivo temporal y sin leer el disco; `path` es un error en la línea de la llamada. (En S1 y S2 estaba fuera: pasaba por un temporal y su `path` leía el disco.) |
 
 Reglas:
 
@@ -416,7 +416,7 @@ Un script **no puede** arrancar, mover ni conectar la máquina, por construcció
 | Prueba | Qué garantiza |
 |---|---|
 | `deps_have_no_machine_crates` | lee `cargo metadata` de `tlaku-script` y falla si aparece un crate de máquina, de red o de `tauri` |
-| `ops_match_op_enum` | la lista de funciones de `tlaku.ops` (menos `importSvg`) es **igual** a las variantes de `Op`; agregar una variante al enum falla la prueba hasta decidir si se expone |
+| `ops_match_op_enum` | la lista de funciones de `tlaku.ops` es **igual** a las variantes de `Op` (desde S3-C también `importSvg`); agregar una variante al enum falla la prueba hasta decidir si se expone |
 | `globals_are_exactly_this` | los nombres propios de `globalThis` y de `tlaku` son una lista fija |
 | `no_dynamic_code` | `eval('1')`, `new Function('return 1')`, `(()=>{}).constructor('return 1')()`, el constructor de `async function` y `[].constructor.constructor(...)` fallan |
 | `no_io_names` | `fetch`, `require`, `import('x')`, `setTimeout`, `process`, `globalThis.process`, `Date`, `Math.random` no existen |
@@ -523,8 +523,8 @@ Alcance original de S2:
 - ~~**Tablet:** `script_run` y `script_inspect` en `ALLOWED` (tres sitios), la hoja de scripts en la tablet (abre, guarda en el
   dispositivo y ejecuta; no edita código). Pruebas de `dispatch`: está en la lista y el resto sigue prohibido; un cálculo a la vez.~~
   **Hecho en la etapa B** (abajo).
-- «Mis scripts» (carpeta propia de la app, con importar y exportar), `tlaku.doc.outline`, `importSvg` desde memoria, tamaño de la
-  cama como dato de lectura (`tlaku.doc.bed_mm`), manual completo con una galería de recetas.
+- ~~«Mis scripts» (carpeta propia de la app, con importar y exportar), `tlaku.doc.outline`, `importSvg` desde memoria, tamaño de la
+  cama como dato de lectura (`tlaku.doc.bed_mm`), manual completo con una galería de recetas.~~ **Hecho en la etapa C** (abajo).
 - Fuera de alcance incluso aquí: asincronía, módulos, persistencia entre corridas, red y archivos.
 
 **Resultado S3, etapa A: el motor en un proceso hijo (hecho).** Decisiones y diferencias con lo pedido:
@@ -592,6 +592,63 @@ Alcance original de S2:
 - **Sin verificar:** un iPad o Android reales (táctil, `<input type=file>` con `.tlakuscript`: iOS puede no ofrecer la
   extensión desconocida, por eso el filtro también acepta `.js`/`.txt`/texto), el diseño visual de la hoja en pantalla
   chica (solo CSS, sin captura) y la corrida real por el WebSocket de un diseño grande.
+
+**Resultado S3, etapa C: «Mis scripts», `outline`, `importSvg`, `bed_mm` y la galería (hecho).** Decisiones y diferencias con lo pedido:
+
+- **«Mis scripts»** (`src-tauri/src/script/mine.rs`): `<app_data_dir>/scripts/<nombre>.tlakuscript` (la de datos, como `autosave` y el
+  historial de trabajos; las plantillas usan la de configuración). Cuatro comandos: `script_mine_list` (nombre, fecha y tamaño;
+  **no** lee el contenido), `script_mine_load`, `script_mine_save` y `script_mine_delete`. **Importar y exportar no son
+  comandos:** la interfaz combina el diálogo de archivos con `read_settings_backup` / `write_settings_backup` (que ya existían
+  y ya tienen tope) y los comandos de arriba; así no hay comandos nuevos que reciban una ruta. El nombre se **sanea** (no se
+  rechaza: `../../x` queda `_.._x`; vacío, error), 80 caracteres, nombres reservados de Windows con un `_` delante, 64 KiB de
+  código (el tope del motor), 500 scripts, escritura atómica; un enlace simbólico o una carpeta dentro de la carpeta no cuenta
+  (ni se lista, ni se lee, ni se borra). **Borrado normal con confirmación en la interfaz** (la app no tiene papelera). Abrir uno es
+  como abrir del disco: `loadScriptText` (`fromFile`, sin inspeccionar) y espera a «Leer parámetros». Guardar sobre un nombre que ya
+  existe (y no es el que se abrió de ahí) pide una segunda pulsación. Los cuatro **no** están en la lista de la tablet (la tablet
+  tiene sus guardados en el dispositivo).
+- **`tlaku.doc.outline(id, tol_mm)`** se calcula en Rust (`quickjs.rs::outline`) con `DesignObject::curves().flatten(tol)`, el mismo
+  aplanado de la vista previa y de la salida a la máquina; el motor guarda un `Arc<Document>` (`EngineInput::document`; `None` al
+  inspeccionar, donde todo da `null`). Devuelve un arreglo de contornos; **cada contorno es un arreglo de puntos `[x, y]` con la
+  propiedad `closed`** (no `{ closed, points }`: así `outline(id)[0][0]` es un punto y `outline(id)[0].closed` dice si cierra; ojo
+  que `JSON.stringify` no guarda esa propiedad). Redondeado a 0,0001 mm, en mm y Y hacia arriba, con el `transform` del objeto
+  ya aplicado. Un contorno cerrado no repite el primer punto (un rectángulo da 4). Un id de grupo da los contornos de todos sus
+  objetos; **un id desconocido da `null`** (como `find`). Tolerancia: 0,1 mm por omisión, se acota a 0,01–10 mm (por debajo se sube
+  al mínimo); un valor que no es número positivo es error en la línea de la llamada. **Topes:** 100 000 puntos por llamada y
+  200 000 por corrida, con un mensaje que dice que subas `tol_mm`; se comprueba contorno a contorno, antes de armar la respuesta.
+  Es pura: no registra operaciones ni toca el documento (una prueba lo comprueba).
+- **`importSvg` desde memoria.** Se agregó `tlaku_pipeline::import_svg_bytes_untrusted(&[u8], …)` (importa con `import_svg_sandboxed`, sin
+  tocar el disco) y `tlaku_mcp::project::import_svg_text_named` + `svg_names::name_objects_bytes`; la rama `svg` de `ops/svg.rs`
+  (que también usa el MCP) dejó de escribir un temporal. Lo que **cambia** para el MCP: un SVG recibido como texto que **solo** trae
+  imágenes incrustadas ahora es un error claro (antes escribía las imágenes junto al temporal, que vivía en la carpeta temporal
+  del sistema); con `path` sigue igual. Lo demás se conserva (curvas, un objeto por color, nombres por elemento, `at`, `layer`).
+  Las imágenes que el SVG enlaza por ruta o `file:` se ignoran (no se leen). Desde el script, `path` es `BadOp` en la línea de la
+  llamada (se rechaza en `register_op`, de Rust, no en el preludio); `svg` es obligatorio y de tipo texto; el tope de 4 MB es el del
+  MCP, y el de 4 MiB de operaciones serializadas del motor corta antes. Devuelve el id (se inventa `s_N` si no lo da; con varios colores
+  es el id del grupo, que vale para `transform`, `polarArray`, etc.). **No existen** `width_mm`/`height_mm` (el encargo los nombraba): para
+  un tamaño se usa `transform` con `fit_into`, como hace la receta de la matriz polar.
+- **`tlaku.doc.bed_mm`**: `[ancho, alto]` o `null`; solo esos dos números (nada del perfil). La interfaz lo saca del perfil activo del
+  almacén (`features/scripts/bedMm.ts`; sin perfil, `null`; **no** cae en el perfil de reserva). La cama cruza al hijo en **su propio
+  campo**: `Request::Run` ganó `#[serde(default)] bed_mm: Option<[f64; 2]>` (aditivo: un mensaje sin el campo se sigue entendiendo) y
+  `handle` lo pasa a `run_script_full` (como `run_script_with` más la cama; `run_script_with` la llama con `None`). Nada viaja dentro
+  de `values`: una clave `$tlaku_bed_mm` en `values` es una clave no declarada más. `EngineInput::with_bed` sanea: un valor no finito,
+  cero, negativo o fuera de 1 mm–100 m se ignora y el script ve `null`. En la tablet sale del perfil que la tablet ya trae con el documento (`get_document` → `device`) y
+  `script_run` por el canal acepta `bed_mm` opcional.
+- **Galería** (`docs/manual/recetas/*.tlakuscript`, la única copia del código): 8 recetas (caja con encastres, rejilla de llaveros, marco
+  que sigue el contorno, centrar en la cama, etiquetas numeradas, SVG en matriz polar, cruces de registro, puntos sobre el contorno).
+  `tests/recipes.rs` corre las ocho con sus valores por omisión sobre un diseño de prueba, comprueba su resultado concreto (la caja:
+  tamaños y que los dedos de cada unión son **complementarios** por punto dentro del contorno; el marco: caja ampliada en
+  `separación + ancho`; el centrado: centro de la cama; los puntos: cantidad por perímetro) y que **los dos manuales traen cada
+  receta tal cual** (copiada del archivo). La caja es abierta (sin tapa); su ajuste se razonó y se probó por geometría (dedos complementarios), no cortada ni armada en material.
+- **Manual** (`06d-scripts.md`, es y en): contornos/SVG/cama, «Mis scripts», «Scripts en la tablet» (la etapa B solo lo tenía como una viñeta
+  de «Problemas comunes»), la galería, límites nuevos y problemas comunes.
+- **Pruebas nuevas:** `tests/s3c.rs` (23: rectángulo = 4 esquinas, círculo respeta la tolerancia, id desconocido/grupo, topes por llamada y
+  por corrida, pura, cama, `importSvg` con `path`/imágenes enlazadas/solo imágenes incrustadas/4 MB/sin temporal, igual que el MCP),
+  `tests/safety.rs` (`ops_match_op_enum` ya incluye `importSvg`, `tlaku_doc_is_exactly_this`), `tests/recipes.rs` (12),
+  `script/mine.rs` (6: nombres raros, tope, enlaces, 500), `tests/script_worker.rs` (la cama por el hijo real),
+  `ScriptsMine.test.tsx` (12) y una en `ScriptsSheet.test.tsx`.
+- **Sin verificar:** «Mis scripts» con el diálogo nativo de archivos en una app empaquetada (el modo simulado reutiliza el último
+  archivo); nombres con caracteres raros en Windows de verdad (solo el saneado en macOS); una caja de la galería cortada en material;
+  la interfaz en una pantalla estrecha (solo CSS, sin captura).
 
 ## 10. Riesgos y qué se queda fuera
 

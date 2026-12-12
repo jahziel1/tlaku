@@ -1,0 +1,55 @@
+tlaku.script({
+  api: 1,
+  name: 'Caja abierta con encastres',
+  name_en: 'Open box with finger joints',
+  description: 'Base y cuatro paredes con dedos que encajan, a partir de las medidas exteriores.',
+  description_en: 'A base and four walls with interlocking fingers, from the outer measurements.',
+  params: {
+    width:  { type: 'number', label: 'Ancho', label_en: 'Width', unit: 'mm', default: 80, min: 30, max: 400 },
+    depth:  { type: 'number', label: 'Fondo', label_en: 'Depth', unit: 'mm', default: 60, min: 30, max: 400 },
+    height: { type: 'number', label: 'Alto', label_en: 'Height', unit: 'mm', default: 40, min: 20, max: 300 },
+    thick:  { type: 'number', label: 'Grosor del material', label_en: 'Material thickness', unit: 'mm', default: 3, min: 1, max: 12 },
+    finger: { type: 'number', label: 'Ancho aproximado de cada dedo', label_en: 'Approximate finger width', unit: 'mm', default: 10, min: 4, max: 40 },
+    gap:    { type: 'number', label: 'Separación entre piezas', label_en: 'Space between pieces', unit: 'mm', default: 4, min: 1, max: 30 },
+    layer:  { type: 'layer', label: 'Capa de corte', label_en: 'Cut layer', default: 'Corte' },
+  },
+  run(p) {
+    const { ops, geo } = tlaku;
+    const t = p.thick;
+    // Cantidad impar de dedos para que las dos puntas de cada borde queden iguales.
+    const cells = (len) => Math.max(3, 2 * Math.round((len / p.finger - 1) / 2) + 1);
+    // Puntos de un borde que va de a a b. `inward` apunta hacia el interior de la pieza.
+    // 'E': macizo en las posiciones pares; 'O': macizo en las impares (el hueco se corta t de profundidad).
+    const edge = (a, b, inward, kind) => {
+      if (kind === null) return [a];
+      const n = cells(Math.hypot(b[0] - a[0], b[1] - a[1]));
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const s = geo.lerp(a, b, i / n);
+        const e = geo.lerp(a, b, (i + 1) / n);
+        const notch = kind === 'E' ? i % 2 === 1 : i % 2 === 0;
+        if (notch) out.push(s, [s[0] + inward[0] * t, s[1] + inward[1] * t], [e[0] + inward[0] * t, e[1] + inward[1] * t], e);
+        else out.push(s, e);
+      }
+      return out;
+    };
+    let x = 0;
+    const panel = (id, w, h, kinds) => {
+      const pts = [
+        ...edge([0, 0], [w, 0], [0, 1], kinds[0]),
+        ...edge([w, 0], [w, h], [-1, 0], kinds[1]),
+        ...edge([w, h], [0, h], [0, -1], kinds[2]),
+        ...edge([0, h], [0, 0], [1, 0], kinds[3]),
+      ];
+      // Sin puntos repetidos seguidos.
+      const clean = pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-9);
+      ops.addShape({ id, shape: 'polygon', points: clean, at: [x, 0], layer: p.layer });
+      x += w + p.gap;
+    };
+    panel('base', p.width, p.depth, ['E', 'E', 'E', 'E']);
+    panel('frente', p.width, p.height, ['O', 'E', null, 'E']);
+    panel('fondo', p.width, p.height, ['O', 'E', null, 'E']);
+    panel('izquierda', p.depth, p.height, ['O', 'O', null, 'O']);
+    panel('derecha', p.depth, p.height, ['O', 'O', null, 'O']);
+  },
+});

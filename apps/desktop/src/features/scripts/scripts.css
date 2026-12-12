@@ -198,3 +198,49 @@
   align-items: center;
   gap: var(--s-3);
 }
+
+/* «Mis scripts»: la lista y el guardado. */
+.scripts__mine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.scripts__mine-title {
+  margin: 0;
+  font-size: inherit;
+}
+.scripts__mine-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.scripts__mine-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.scripts__mine-item > .btn:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scripts__mine-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.scripts__mine-save .input {
+  flex: 1;
+  min-width: 12em;
+}

@@ -20,7 +20,7 @@
 //! memoria del sistema es una defensa extra: `RLIMIT_AS` de 1 GiB en Linux, Job Object con límite de
 //! 1 GiB en Windows y **nada en macOS** (`RLIMIT_AS` no se respeta ahí).
 
-use crate::apply::{ScriptRun, run_script_with};
+use crate::apply::{ScriptRun, run_script_full};
 use crate::engine::{ScriptEngine, ScriptMeta};
 use crate::error::ScriptError;
 use crate::limits::Limits;
@@ -62,6 +62,9 @@ pub enum Request {
         selection: Vec<String>,
         #[serde(default)]
         values: Map<String, Value>,
+        /// Ancho y alto de la cama del perfil activo (`tlaku.doc.bed_mm`); ausente = `null` para el script.
+        #[serde(default)]
+        bed_mm: Option<[f64; 2]>,
     },
 }
 
@@ -196,12 +199,14 @@ pub fn handle(request: Request) -> Response {
             document,
             selection,
             values,
-        } => Response::Run(run_script_with(
+            bed_mm,
+        } => Response::Run(run_script_full(
             &QuickJsEngine,
             &source,
             &document,
             &selection,
             &values,
+            bed_mm,
             &limits,
         )),
     }

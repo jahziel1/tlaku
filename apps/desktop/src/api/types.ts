@@ -279,6 +279,14 @@ export interface ScriptSummary {
   ops: number;
 }
 
+/** Un script de «Mis scripts» (no se lee ni se ejecuta para listarlo). */
+export interface ScriptMineInfo {
+  /** Nombre del archivo, sin extensión. */
+  name: string;
+  saved_at_ms: number;
+  size_bytes: number;
+}
+
 export type ScriptInspectReply = { status: 'ok'; meta: ScriptMeta } | { status: 'error'; error: ScriptFailure };
 
 /** Respuesta de `script_run`: la propuesta (el diseño abierto no se toca) o el fallo. */

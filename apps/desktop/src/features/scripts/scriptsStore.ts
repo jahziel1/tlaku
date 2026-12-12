@@ -1,4 +1,4 @@
-import type { ScriptFailure, ScriptMeta, ScriptValue } from '@/api/types';
+import type { ScriptFailure, ScriptMeta, ScriptMineInfo, ScriptValue } from '@/api/types';
 import { t } from '@/i18n';
 import { create } from 'zustand';
 import { reconcileValues, defaultValues, type ScriptValues } from './paramValues';
@@ -44,6 +44,14 @@ export interface ScriptsState {
   pendingExample: string | null;
   /** «Ajustar» en la propuesta: al volver al diálogo, el foco va al formulario. */
   focusForm: boolean;
+  /** «Mis scripts»: lo guardado en la carpeta de la app (solo nombres, fechas y tamaños: no se lee su código). */
+  mine: ScriptMineInfo[];
+  /** El nombre con el que el código del editor está en «Mis scripts» (si se abrió de ahí o se guardó ahí). */
+  mineName: string | null;
+  /** El nombre que se va a usar al pulsar «Guardar en Mis scripts». */
+  mineDraft: string;
+  /** Una acción de «Mis scripts» que espera la segunda pulsación: borrar, o reemplazar uno que ya existe. */
+  minePending: { kind: 'delete' | 'overwrite'; name: string } | null;
 }
 
 /** El estado de partida del diálogo (también lo usan las pruebas para empezar limpias). */
@@ -65,6 +73,10 @@ export const initialScripts = (): ScriptsState => ({
   savedSource: '',
   pendingExample: null,
   focusForm: false,
+  mine: [],
+  mineName: null,
+  mineDraft: '',
+  minePending: null,
 });
 
 export const useScripts = create<ScriptsState>()(initialScripts);
@@ -88,12 +100,12 @@ export function setScriptSource(source: string): void {
 
 /** Pone el código de un archivo en el editor **sin ejecutarlo** ni leer su declaración. */
 export function loadScriptText(text: string, fileName: string | null): void {
-  useScripts.setState({ open: true, source: text, savedSource: text, fileName, error: null, result: null, fromFile: true, autoInspect: false, pendingExample: null, inspectError: null });
+  useScripts.setState({ open: true, source: text, savedSource: text, fileName, error: null, result: null, fromFile: true, autoInspect: false, pendingExample: null, inspectError: null, mineName: null, minePending: null });
 }
 
 /** Deja un script que la app trae (un ejemplo) en el editor. Los valores recordados de la sesión se conservan. */
 export function loadBuiltInScript(text: string): void {
-  useScripts.setState({ source: text, savedSource: text, fileName: null, error: null, result: null, fromFile: false, autoInspect: true, pendingExample: null, inspectError: null });
+  useScripts.setState({ source: text, savedSource: text, fileName: null, error: null, result: null, fromFile: false, autoInspect: true, pendingExample: null, inspectError: null, mineName: null, minePending: null });
 }
 
 /** Lo que dejó la lectura de la declaración: el formulario con los valores que sirvan (los actuales, los recordados o los `default`). */

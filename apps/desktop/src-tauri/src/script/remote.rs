@@ -62,9 +62,10 @@ pub async fn run(
     document: Document,
     selection: Vec<String>,
     values: Option<Map<String, Value>>,
+    bed_mm: Option<[f64; 2]>,
 ) -> Result<RunReply, String> {
     if !within_limits(&source, Some(&document), &selection, values.as_ref()) {
         return Ok(RunReply::Error { error: too_big() });
     }
-    script_run(source, document, selection, values).await
+    script_run(source, document, selection, values, bed_mm).await
 }

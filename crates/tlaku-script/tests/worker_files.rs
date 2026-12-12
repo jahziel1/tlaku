@@ -16,6 +16,7 @@ fn request() -> Request {
         document: Box::new(Document::default()),
         selection: vec![],
         values: Map::new(),
+        bed_mm: None,
     }
 }
 

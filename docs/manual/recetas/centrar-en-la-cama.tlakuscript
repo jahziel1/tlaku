@@ -1,0 +1,27 @@
+tlaku.script({
+  api: 1,
+  name: 'Centrar en la cama',
+  name_en: 'Center on the bed',
+  description: 'Mueve la selección (o todo el diseño) al centro de la cama de la máquina activa.',
+  description_en: 'Moves the selection (or the whole design) to the center of the active machine bed.',
+  params: {
+    where: {
+      type: 'choice', label: 'Dónde', label_en: 'Where', default: 'center',
+      options: [
+        { value: 'center', label: 'Al centro', label_en: 'To the center' },
+        { value: 'corner', label: 'A la esquina inferior izquierda', label_en: 'To the bottom-left corner' },
+      ],
+    },
+  },
+  run(p) {
+    const { ops, doc, geo } = tlaku;
+    if (doc.bed_mm === null) throw new Error('No hay un perfil de máquina activo, no se conoce la cama. / No active machine profile, the bed size is unknown.');
+    const box = doc.selection.length > 0 ? doc.selectionBounds() : doc.bounds_mm;
+    if (box === null) throw new Error('No hay nada que mover. / Nothing to move.');
+    const ids = doc.selection.length > 0 ? doc.selection : doc.objects.map((o) => o.id);
+    const [w, h] = doc.bed_mm;
+    const [cx, cy] = geo.bboxCenter(box);
+    const move = p.where === 'center' ? [w / 2 - cx, h / 2 - cy] : [-box[0], -box[1]];
+    ops.transform({ ids, move_mm: [geo.round(move[0], 3), geo.round(move[1], 3)] });
+  },
+});

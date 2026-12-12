@@ -76,7 +76,8 @@ pub async fn script_inspect(source: String) -> Result<InspectReply, String> {
 }
 
 /// Corre el script sobre `document` (con `selection` como ids de la selección y `values` como los valores
-/// del formulario de `params`, que Rust valida y acota) y devuelve la propuesta. Un error del script (sintaxis, tiempo, memoria, una operación inválida) vuelve como
+/// del formulario de `params`, que Rust valida y acota; `bed_mm` es el ancho y el alto de la cama del perfil de
+/// máquina activo, que el script lee como `tlaku.doc.bed_mm`: solo esos dos números) y devuelve la propuesta. Un error del script (sintaxis, tiempo, memoria, una operación inválida) vuelve como
 /// `status: "error"` con su línea; el diseño no cambia en ningún caso. El motor y el aplicar el lote corren
 /// en un proceso hijo (el mismo ejecutable con `script-worker`) que se mata si pasa de 13 s: un cuelgue
 /// nativo o una caída del motor no tumban la app.
@@ -86,11 +87,13 @@ pub async fn script_run(
     document: Document,
     selection: Vec<String>,
     values: Option<Map<String, Value>>,
+    bed_mm: Option<[f64; 2]>,
 ) -> Result<RunReply, String> {
     let Ok(permit) = BUSY.try_acquire() else {
         return Ok(RunReply::Error { error: busy() });
     };
     let locale = tlaku_i18n::locale();
+    let values = values.unwrap_or_default();
     let work = tauri::async_runtime::spawn_blocking(move || {
         // El permiso vive mientras corre el hilo, aunque quien lo pidió ya se haya rendido.
         let _permit = permit;
@@ -101,7 +104,8 @@ pub async fn script_run(
                 source,
                 document,
                 selection,
-                values.unwrap_or_default(),
+                values,
+                bed_mm,
             ),
             Err(e) => RunReply::Error {
                 error: worker_view(&WorkerError::Spawn(e.to_string())),
@@ -137,12 +141,14 @@ pub fn compute_with(
     document: Document,
     selection: Vec<String>,
     values: Map<String, Value>,
+    bed_mm: Option<[f64; 2]>,
 ) -> RunReply {
     let request = Request::Run {
         source,
         document: Box::new(document),
         selection,
         values,
+        bed_mm,
     };
     let deadline = request.deadline(&Limits::default());
     match run_in_child(exe, prefix, &request, deadline) {

@@ -178,11 +178,33 @@ fn the_commands_use_snake_case_arguments() {
 }
 
 #[test]
+fn the_my_scripts_commands_use_snake_case_arguments_and_stay_off_the_tablet() {
+    let src = include_str!("mine.rs");
+    for name in [
+        "script_mine_list",
+        "script_mine_load",
+        "script_mine_save",
+        "script_mine_delete",
+    ] {
+        let at = src.find(&format!("pub async fn {name}")).unwrap();
+        let before = &src[..at];
+        let attr = before.rfind("#[tauri::command").unwrap();
+        assert!(
+            before[attr..].starts_with("#[tauri::command(rename_all = \"snake_case\")]"),
+            "{name} debe llevar #[tauri::command(rename_all = \"snake_case\")]"
+        );
+        // Tocan el disco de la computadora: la tablet no los pide (tiene sus propios guardados).
+        assert!(!crate::design_remote::dispatch::is_allowed(name), "{name}");
+    }
+}
+
+#[test]
 fn scripts_never_reach_the_machine_and_only_the_two_commands_reach_the_tablet() {
     // Ni un solo nombre de máquina en el código del módulo (se ignoran los comentarios).
     for (file, src) in [
         ("mod.rs", include_str!("mod.rs")),
         ("run.rs", include_str!("run.rs")),
+        ("mine.rs", include_str!("mine.rs")),
         ("remote.rs", include_str!("remote.rs")),
         ("text.rs", include_str!("text.rs")),
     ] {

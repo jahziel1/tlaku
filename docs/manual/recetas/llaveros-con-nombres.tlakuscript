@@ -1,0 +1,33 @@
+tlaku.script({
+  api: 1,
+  name: 'Rejilla de llaveros',
+  name_en: 'Key-tag grid',
+  description: 'Un llavero por nombre de la lista, todos del mismo tamaño y acomodados en una rejilla.',
+  description_en: 'One key tag per name in the list, all the same size, laid out on a grid.',
+  params: {
+    names:  { type: 'list', label: 'Nombres (uno por línea)', label_en: 'Names (one per line)', default: ['Ana', 'Luis', 'Marta', 'Pedro', 'Sofía'], max_items: 60 },
+    cols:   { type: 'integer', label: 'Columnas', label_en: 'Columns', default: 3, min: 1, max: 10 },
+    text:   { type: 'number', label: 'Altura del texto', label_en: 'Text height', unit: 'mm', default: 7, min: 2, max: 30 },
+    gap:    { type: 'number', label: 'Separación', label_en: 'Gap', unit: 'mm', default: 4, min: 1, max: 30 },
+    cut:    { type: 'layer', label: 'Capa de corte', label_en: 'Cut layer', default: 'Corte' },
+    engrave: { type: 'layer', label: 'Capa del texto', label_en: 'Text layer', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, geo, measure } = tlaku;
+    if (p.names.length === 0) throw new Error('Escribe al menos un nombre. / Type at least one name.');
+    const hole = 4;
+    const margin = 4;
+    // Todos del ancho del nombre más largo, para que la rejilla quede pareja.
+    const widest = Math.max(...p.names.map((n) => measure.text(n, { size_mm: p.text }).w_mm));
+    const w = widest + hole + 3 * margin;
+    const h = Math.max(p.text + 2 * margin, hole + 2 * margin);
+    const rows = Math.ceil(p.names.length / p.cols);
+    const cells = geo.grid(p.cols, rows, w + p.gap, h + p.gap);
+    p.names.forEach((name, i) => {
+      const c = cells[i];
+      ops.addShape({ shape: 'rounded_rect', at: [c.x, c.y], w_mm: w, h_mm: h, r_mm: Math.min(3, h / 3), layer: p.cut });
+      ops.addShape({ shape: 'circle', at: [c.x + margin + hole / 2, c.y + h / 2], d_mm: hole, layer: p.cut });
+      ops.addText({ text: name, size_mm: p.text, at: [c.x + 2 * margin + hole, c.y + h / 2], valign: 'middle', layer: p.engrave });
+    });
+  },
+});

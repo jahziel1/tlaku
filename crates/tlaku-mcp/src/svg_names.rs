@@ -61,7 +61,17 @@ pub fn name_objects(file: &Path, objects: Vec<DesignObject>, per_element: bool) 
     let Ok(data) = std::fs::read(file) else {
         return plain(objects, Vec::new());
     };
-    let Ok(doc) = tlaku_svg::import_svg_sandboxed(&data, 0.05) else {
+    name_objects_bytes(&data, objects, per_element)
+}
+
+/// Como [`name_objects`] para el SVG ya leído (`data` son sus bytes): no toca el disco.
+pub fn name_objects_bytes(data: &[u8], objects: Vec<DesignObject>, per_element: bool) -> Named {
+    let plain = |objects: Vec<DesignObject>, notes: Vec<String>| Named {
+        names: vec![None; objects.len()],
+        objects,
+        notes,
+    };
+    let Ok(doc) = tlaku_svg::import_svg_sandboxed(data, 0.05) else {
         return plain(objects, Vec::new());
     };
     // Las curvas de cada color en el orden en que el pipeline las puso en su objeto.

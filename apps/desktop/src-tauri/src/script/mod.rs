@@ -10,6 +10,7 @@
 //! de la máquina, y no usan estado global salvo el semáforo de «un script a la vez». Un fallo del
 //! script (bucle sin fin, memoria, error) vuelve como respuesta `error`, nunca como un cuelgue.
 
+pub mod mine;
 pub mod remote;
 pub mod run;
 mod text;
