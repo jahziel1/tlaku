@@ -113,6 +113,8 @@
     transform: op('transform'),
     boolean: op('boolean'),
     offset: op('offset'),
+    morph: op('morph'),
+    flatten: op('flatten'),
     close: op('close'),
     delete: op('delete'),
     duplicate: op('duplicate'),

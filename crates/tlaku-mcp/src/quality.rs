@@ -33,14 +33,41 @@ const TINY_WARN_COUNT: usize = 20;
 /// Topes de trabajo (el diseño de un agente puede ser enorme).
 const MAX_DEDUPE_POINTS: usize = 150_000;
 const MAX_NESTING_PATHS: usize = 4_000;
-const MAX_CROSSING_SEGMENTS: usize = 800;
-const MAX_CROSSING_PAIRS: u64 = 30_000_000;
+const MAX_CROSSING_PAIRS: u64 = 60_000_000;
+/// Tolerancia (mm) de la copia simplificada con que se buscan cruces en contornos enormes.
+const CROSSING_SIMPLIFY_MM: f64 = 0.02;
 /// Radio más chico (mm) con que se busca un cuello: por debajo ya no es cortable.
 const NECK_MIN_RADIUS_MM: f64 = 0.05;
-/// Puntos de una capa por encima de los cuales no se mide el ancho (cada paso hace varios offsets).
+/// Puntos de una capa por encima de los cuales el ancho se mide sobre una copia simplificada (cada
+/// paso hace varios offsets) y, por contorno, la autointersección también.
 const MAX_NECK_POINTS: usize = 40_000;
+/// Tras simplificar, la capa no debe pasar de esto o se sigue simplificando (con más tolerancia).
+const SIMPLIFIED_TARGET_POINTS: usize = 10_000;
+/// Contornos con menos puntos que esto no se simplifican (ya son pocos).
+const SIMPLIFY_MIN_POINTS: usize = 64;
+/// Avisos del mismo código y nivel desde los cuales se agrupan en uno solo.
+const GROUP_MIN: usize = 3;
+/// Ids que cita un aviso agrupado (los de `fix_op` van todos, hasta `GROUP_FIX_IDS`).
+const GROUP_IDS: usize = 5;
+const GROUP_FIX_IDS: usize = 200;
+/// Separación (mm) entre hojas del acomodo de `tlaku_arrange` (hojas en fila hacia la derecha).
+pub const SHEET_GAP_MM: f64 = 20.0;
 /// Cuellos que se citan en el mensaje de un objeto.
 const NECK_LISTED: usize = 3;
+/// Códigos de aviso que existen (los que acepta `allow`).
+pub const CODES: [&str; 11] = [
+    "open_contour",
+    "duplicate",
+    "shared_edge",
+    "island",
+    "outside_bed",
+    "too_small",
+    "narrow_neck",
+    "tiny_segments",
+    "self_intersection",
+    "layer_not_output",
+    "empty",
+];
 /// Avisos que se devuelven como máximo (los conteos son de todos).
 pub const MAX_ISSUES: usize = 100;
 
@@ -81,6 +108,12 @@ pub struct Issue {
     /// Layer name, when the issue belongs to one layer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
+    /// Set when this entry stands for several issues of the same code: how many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+    /// Grouped `shared_edge` or `duplicate`: total length in mm that would be cut twice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_mm: Option<f64>,
     /// Where to look `[x, y]` in mm.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location_mm: Option<[f64; 2]>,
@@ -92,6 +125,15 @@ pub struct Issue {
     pub fix_op: Option<FixOp>,
 }
 
+/// Hojas que dejó `tlaku_arrange`: en fila hacia la derecha, alineadas por abajo; la hoja `k` va
+/// de `x = k * (ancho + SHEET_GAP_MM)` a `x + ancho`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SheetLayout {
+    pub size_mm: [f64; 2],
+    /// Cuántas hojas hay; `None` = las que haga falta.
+    pub count: Option<usize>,
+}
+
 pub struct CheckParams<'a> {
     /// Solo estos objetos (índices en `doc.objects`); `None` = todos.
     pub only: Option<&'a HashSet<usize>>,
@@ -101,6 +143,12 @@ pub struct CheckParams<'a> {
     /// Ancho mínimo (mm) que debe tener cualquier parte de una pieza de corte. Por omisión, el
     /// grosor del material, o el doble del kerf si solo hay kerf.
     pub min_width_mm: Option<f64>,
+    /// Hojas del acomodo: cada pieza se revisa contra su hoja además de la cama.
+    pub sheets: Option<SheetLayout>,
+    /// Códigos de aviso que el agente declara esperables (se omiten).
+    pub allow: &'a [String],
+    /// Un aviso por problema, sin agrupar los del mismo código.
+    pub expand: bool,
 }
 
 pub struct Report {
@@ -156,16 +204,37 @@ fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
     }
 }
 
-/// Cruces de un contorno consigo mismo: cuántos y el primero.
-fn self_crossings(poly: &Polyline) -> (usize, Option<Point>) {
+/// Cruces de un contorno consigo mismo: cuántos, el primero y si terminó. Barrido en X: los
+/// segmentos se ordenan por su X mínima y cada uno solo se compara con los que aún lo solapan en
+/// X (y luego en Y). `budget` son las comparaciones que quedan; si se agota, devuelve `false`.
+fn self_crossings(poly: &Polyline, budget: &mut u64) -> (usize, Option<Point>, bool) {
     let pts = &poly.points;
     let n = pts.len();
     let segs = if poly.closed { n } else { n.saturating_sub(1) };
     let at = |i: usize| (pts[i], pts[(i + 1) % n]);
+    // (x_min, x_max, y_min, y_max, índice)
+    let mut order: Vec<(f64, f64, f64, f64, usize)> = (0..segs)
+        .map(|i| {
+            let (a, b) = at(i);
+            (a.x.min(b.x), a.x.max(b.x), a.y.min(b.y), a.y.max(b.y), i)
+        })
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (mut count, mut first) = (0usize, None);
-    for i in 0..segs {
-        for j in (i + 2)..segs {
-            if poly.closed && i == 0 && j == segs - 1 {
+    for (k, s) in order.iter().enumerate() {
+        for t in &order[k + 1..] {
+            if t.0 > s.1 {
+                break;
+            }
+            if *budget == 0 {
+                return (count, first, false);
+            }
+            *budget -= 1;
+            if t.2 > s.3 || t.3 < s.2 {
+                continue;
+            }
+            let (i, j) = if s.4 < t.4 { (s.4, t.4) } else { (t.4, s.4) };
+            if j < i + 2 || (poly.closed && i == 0 && j == segs - 1) {
                 continue;
             }
             let ((a, b), (c, d)) = (at(i), at(j));
@@ -175,7 +244,50 @@ fn self_crossings(poly: &Polyline) -> (usize, Option<Point>) {
             }
         }
     }
-    (count, first)
+    (count, first, true)
+}
+
+/// Copia de `poly` con menos puntos: ninguno de los que quedan se aleja más de `tol` mm del
+/// contorno original (Douglas-Peucker, solo rectas).
+fn simplify_poly(poly: &Polyline, tol: f64) -> Polyline {
+    if poly.points.len() < SIMPLIFY_MIN_POINTS {
+        return poly.clone();
+    }
+    let opts = tlaku_geom::OptimizeOptions {
+        tolerance: tol,
+        smooth: false,
+        corner_angle_deg: 179.0,
+    };
+    tlaku_geom::optimize_polyline(poly, &opts)
+        .flatten(0.01)
+        .into_iter()
+        .next()
+        .filter(|q| q.points.len() >= if poly.closed { 3 } else { 2 })
+        .map(|q| Polyline {
+            closed: poly.closed,
+            ..q
+        })
+        .unwrap_or_else(|| poly.clone())
+}
+
+/// Copia simplificada de una capa muy pesada para medir cuellos: tolerancia pequeña ligada al
+/// ancho mínimo, que sube (hasta una décima del ancho) si aún sobran puntos. Devuelve las
+/// polilíneas, la tolerancia y los puntos que quedaron; `None` si no baja de lo medible.
+fn simplify_for_necks(polys: &[Polyline], width: f64) -> Option<(Vec<Polyline>, f64, usize)> {
+    let first = (width / 100.0).clamp(0.005, 0.05);
+    let cap = (width / 10.0).max(first);
+    let mut tol = first;
+    loop {
+        let out: Vec<Polyline> = polys.iter().map(|q| simplify_poly(q, tol)).collect();
+        let points: usize = out.iter().map(|q| q.points.len()).sum();
+        if points <= SIMPLIFIED_TARGET_POINTS {
+            return Some((out, tol, points));
+        }
+        if tol >= cap {
+            return (points <= MAX_NECK_POINTS).then_some((out, tol, points));
+        }
+        tol = (tol * 2.0).min(cap);
+    }
 }
 
 /// Un tramo más angosto que el mínimo: dónde y qué tan ancho (aprox.).
@@ -214,11 +326,14 @@ fn inscribed_radius(outer: &Polyline, limit: f64, tol: f64) -> f64 {
 
 /// Cuellos, tiras y puntas más angostas que `min_width` mm en la región que forman `polys`
 /// (contornos cerrados con huecos por la regla par-impar). Ver el encabezado del archivo.
-pub fn narrow_spots(polys: &[Polyline], min_width: f64) -> Vec<NarrowSpot> {
+///
+/// No baja de `min_radius` mm de radio: sobre una copia simplificada no tiene sentido buscar
+/// cuellos más finos que el error de la copia (solo mediría su ruido).
+fn narrow_spots(polys: &[Polyline], min_width: f64, min_radius: f64) -> Vec<NarrowSpot> {
     let mut found: Vec<NarrowSpot> = Vec::new();
     // Un pelo menos que la mitad: una pieza de justo el mínimo no debe avisar.
     let mut r = 0.97 * min_width / 2.0;
-    while r >= NECK_MIN_RADIUS_MM {
+    while r >= min_radius.max(NECK_MIN_RADIUS_MM) {
         let tol = (r / 20.0).clamp(0.002, 0.01);
         let eroded = tlaku_geom::offset(polys, -r, tlaku_geom::Join::Round, tol);
         let opened = tlaku_geom::offset(&eroded, r, tlaku_geom::Join::Round, tol);
@@ -275,6 +390,111 @@ fn point_in_object(polys: &[&Polyline], p: Point) -> bool {
     inside
 }
 
+/// Junta en un solo aviso los del mismo código y nivel cuando hay `GROUP_MIN` o más (un
+/// rompecabezas da un `shared_edge` por pieza): trae el conteo, los primeros ids, el total de mm
+/// si aplica y el primer mensaje como ejemplo. Su `fix_op` junta los ids si todos pedían lo mismo.
+fn group_issues(issues: Vec<Issue>) -> Vec<Issue> {
+    let mut order: Vec<(String, Severity)> = Vec::new();
+    let mut groups: BTreeMap<(String, u8), Vec<Issue>> = BTreeMap::new();
+    let rank = |s: Severity| match s {
+        Severity::Error => 0u8,
+        Severity::Warning => 1,
+        Severity::Info => 2,
+    };
+    for i in issues {
+        let key = (i.code.clone(), rank(i.severity));
+        if !groups.contains_key(&key) {
+            order.push((i.code.clone(), i.severity));
+        }
+        groups.entry(key).or_default().push(i);
+    }
+    let mut out = Vec::new();
+    for (code, sev) in order {
+        let list = groups
+            .remove(&(code.clone(), rank(sev)))
+            .unwrap_or_default();
+        if list.len() < GROUP_MIN {
+            out.extend(list.into_iter().map(|mut i| {
+                i.total_mm = None;
+                i
+            }));
+            continue;
+        }
+        let n = list.len();
+        let mut ids: Vec<String> = Vec::new();
+        for i in &list {
+            for o in &i.objects {
+                if !ids.contains(o) {
+                    ids.push(o.clone());
+                }
+            }
+        }
+        let total: f64 = list.iter().filter_map(|i| i.total_mm).sum();
+        let has_total = list.iter().any(|i| i.total_mm.is_some());
+        let first = &list[0];
+        let shown: Vec<String> = ids.iter().take(GROUP_IDS).cloned().collect();
+        let more = ids.len().saturating_sub(shown.len());
+        let layers_same = list.iter().all(|i| i.layer == first.layer);
+        // Se juntan las operaciones de arreglo solo si todas piden exactamente lo mismo.
+        let fix_op = first.fix_op.as_ref().and_then(|f0| {
+            let same = list.iter().all(|i| {
+                i.fix_op.as_ref().is_some_and(|f| {
+                    f.op == f0.op
+                        && f.tolerance_mm == f0.tolerance_mm
+                        && f.move_mm.is_none()
+                        && f.fit_into.is_none()
+                })
+            });
+            (same && ids.len() <= GROUP_FIX_IDS).then(|| FixOp {
+                op: f0.op.clone(),
+                ids: ids.clone(),
+                tolerance_mm: f0.tolerance_mm,
+                move_mm: None,
+                fit_into: None,
+            })
+        });
+        let mut fix = first.fix.clone();
+        if code == "shared_edge" {
+            fix = Some(format!(
+                "{} If the pieces are meant to touch (a puzzle, a box with shared walls), pass allow [\"shared_edge\"] to stop reporting it.",
+                fix.unwrap_or_default()
+            ));
+        }
+        out.push(Issue {
+            severity: sev,
+            code: code.clone(),
+            message: format!(
+                "{n} issues of this kind on {} object(s) (first: {}{}){}. Example: {}",
+                ids.len(),
+                shown.join(", "),
+                if more > 0 {
+                    format!(", +{more} more")
+                } else {
+                    String::new()
+                },
+                if has_total {
+                    format!("; {} mm in total", r3(total))
+                } else {
+                    String::new()
+                },
+                first.message
+            ),
+            objects: shown,
+            layer: if layers_same {
+                first.layer.clone()
+            } else {
+                None
+            },
+            count: Some(n),
+            total_mm: has_total.then(|| r3(total)),
+            location_mm: first.location_mm,
+            fix,
+            fix_op,
+        });
+    }
+    out
+}
+
 fn ids_of(doc: &Document, objs: &[usize]) -> Vec<String> {
     objs.iter().map(|&i| doc.objects[i].id.clone()).collect()
 }
@@ -301,6 +521,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             location_mm: None,
             fix: None,
             fix_op: None,
+            count: None,
+            total_mm: None,
         });
         return Report {
             issues,
@@ -356,13 +578,26 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                 location_mm: None,
                 fix: Some("Turn the layer's output on in Tlaku (layer list), or move the objects to an output layer with the set_layer op.".into()),
                 fix_op: None,
+ count: None,
+ total_mm: None,
             });
         }
     }
 
     // --- fuera de la cama ---------------------------------------------------------------------
-    let [bw, bh] = p.bed_mm;
-    let eps = 1e-6;
+    // Tolerancia de 0,05 mm: el redondeo del trazado deja formas 0,01 mm fuera de la mesa.
+    let eps = 0.05;
+    if let Some(s) = &p.sheets
+        && (s.size_mm[0] > p.bed_mm[0] + eps || s.size_mm[1] > p.bed_mm[1] + eps)
+    {
+        limitations.push(format!(
+            "The sheet ({} x {} mm) is larger than the bed ({} x {} mm): an object inside its sheet counts as inside, so check that the sheet really fits the machine.",
+            r3(s.size_mm[0]),
+            r3(s.size_mm[1]),
+            r3(p.bed_mm[0]),
+            r3(p.bed_mm[1])
+        ));
+    }
     for &i in &live {
         let o = &doc.objects[i];
         if doc.layer(o.layer).is_some_and(|l| !l.output) {
@@ -372,15 +607,38 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             continue;
         };
         let (min, max) = (b.min, b.max);
-        if min.x >= -eps && min.y >= -eps && max.x <= bw + eps && max.y <= bh + eps {
+        let inside = |ox: f64, fw: f64, fh: f64| {
+            min.x >= ox - eps && min.y >= -eps && max.x <= ox + fw + eps && max.y <= fh + eps
+        };
+        if inside(0.0, p.bed_mm[0], p.bed_mm[1]) {
             continue;
         }
+        // Con varias hojas, cada pieza se revisa contra la hoja donde quedó (por el centro de su
+        // caja); si cabe en ella, está bien aunque la hoja quede a la derecha de la cama.
+        let (ox, bw, bh, sheet_no) = match &p.sheets {
+            Some(s) => {
+                let step = s.size_mm[0] + SHEET_GAP_MM;
+                let center = (min.x + max.x) / 2.0;
+                let last = s.count.map_or(usize::MAX, |c| c.saturating_sub(1));
+                let k = ((center / step).floor().max(0.0) as usize).min(last);
+                let ox = k as f64 * step;
+                if inside(ox, s.size_mm[0], s.size_mm[1]) {
+                    continue;
+                }
+                (ox, s.size_mm[0], s.size_mm[1], Some(k + 1))
+            }
+            None => (0.0, p.bed_mm[0], p.bed_mm[1], None),
+        };
+        let frame = match sheet_no {
+            Some(n) => format!("sheet {n} ({ox},0)-({},{bh}) mm", r3(ox + bw)),
+            None => format!("bed (0,0)-({bw},{bh}) mm"),
+        };
         let (w, h) = (max.x - min.x, max.y - min.y);
         let too_big = w > bw + eps || h > bh + eps;
-        let dx = if min.x < -eps {
-            -min.x
-        } else if max.x > bw + eps {
-            bw - max.x
+        let dx = if min.x < ox - eps {
+            ox - min.x
+        } else if max.x > ox + bw + eps {
+            ox + bw - max.x
         } else {
             0.0
         };
@@ -397,7 +655,7 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                 ids: vec![o.id.clone()],
                 tolerance_mm: None,
                 move_mm: None,
-                fit_into: Some([0.0, 0.0, bw, bh]),
+                fit_into: Some([ox, 0.0, bw, bh]),
             }
         } else {
             FixOp {
@@ -412,7 +670,7 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             severity: Severity::Error,
             code: "outside_bed".into(),
             message: format!(
-                "Object '{}' ({} x {} mm, box {:?}) is not inside the bed (0,0)-({bw},{bh}) mm.",
+                "Object '{}' ({} x {} mm, box {:?}) is not inside the {frame}.",
                 o.id,
                 r3(w),
                 r3(h),
@@ -423,12 +681,20 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             location_mm: Some([r3((min.x + max.x) / 2.0), r3((min.y + max.y) / 2.0)]),
             fix: Some(if too_big {
                 format!(
-                    "It is larger than the bed: scale it down with transform fit_into [0, 0, {bw}, {bh}], or split the design."
+                    "It is larger than the {}: scale it down with transform fit_into [{ox}, 0, {bw}, {bh}], or split the design.",
+                    if sheet_no.is_some() { "sheet" } else { "bed" }
                 )
             } else {
-                format!("Move it inside the bed with transform move_mm [{}, {}].", r3(dx), r3(dy))
+                format!(
+                    "Move it inside the {} with transform move_mm [{}, {}].",
+                    if sheet_no.is_some() { "sheet" } else { "bed" },
+                    r3(dx),
+                    r3(dy)
+                )
             }),
             fix_op: Some(fix_op),
+ count: None,
+ total_mm: None,
         });
     }
 
@@ -526,6 +792,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                 }),
                 fix: Some(fix),
                 fix_op,
+ count: None,
+ total_mm: None,
             });
         }
 
@@ -603,6 +871,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                         .map(|b| [r3((b.min.x + b.max.x) / 2.0), r3((b.min.y + b.max.y) / 2.0)]),
                     fix: Some(fix),
                     fix_op,
+                    count: None,
+                    total_mm: Some(gone),
                 });
             }
         }
@@ -666,6 +936,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                 location_mm: Some([r3(at.x), r3(at.y)]),
                 fix: Some("If the piece must stay attached (a stencil), add a thin bridge: add_shape a small rect across the hole's ring, then boolean union it with the shapes. If it is meant to be a separate loose part, ignore this.".into()),
                 fix_op: None,
+ count: None,
+ total_mm: None,
             });
         }
 
@@ -732,6 +1004,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                     }),
                     fix: Some("Make the feature bigger (transform scale or redraw), or accept that it may break or burn out.".into()),
                     fix_op: None,
+ count: None,
+ total_mm: None,
                 });
             }
         }
@@ -744,13 +1018,33 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             .or((kerf > 0.0).then_some(2.0 * kerf));
         if let Some(min_width) = min_width {
             let total_points: usize = polys.iter().map(|q| q.points.len()).sum();
-            if total_points > MAX_NECK_POINTS {
-                limitations.push(format!(
-                    "Layer '{lname}' has {total_points} points: the narrow-neck check was skipped (limit {MAX_NECK_POINTS})."
-                ));
+            // Una capa muy pesada se mide sobre una copia simplificada (tolerancia ligada al ancho
+            // mínimo): saltarla sería dejar sin revisar justo lo más complicado.
+            let simplified: Option<Vec<Polyline>>;
+            let measured: Option<(&[Polyline], f64)> = if total_points > MAX_NECK_POINTS {
+                match simplify_for_necks(&polys, min_width + kerf) {
+                    Some((s, tol, after)) => {
+                        limitations.push(format!(
+                            "Layer '{lname}' has {total_points} points: the narrow-neck check ran on a simplified copy ({after} points, tolerance {} mm), so widths are good to about {} mm.",
+                            r3(tol),
+                            r3(2.0 * tol)
+                        ));
+                        simplified = Some(s);
+                        simplified.as_deref().map(|v| (v, 2.0 * tol))
+                    }
+                    None => {
+                        limitations.push(format!(
+                            "Layer '{lname}' has {total_points} points: the narrow-neck check was skipped (still too heavy after simplifying). Simplify the shapes first."
+                        ));
+                        None
+                    }
+                }
             } else {
+                Some((&polys, NECK_MIN_RADIUS_MM))
+            };
+            if let Some((measured, min_radius)) = measured {
                 // Lo que queda tras el corte mide `ancho - kerf`.
-                let spots = narrow_spots(&polys, min_width + kerf);
+                let spots = narrow_spots(measured, min_width + kerf, min_radius);
                 let mut per_obj: BTreeMap<usize, Vec<NarrowSpot>> = BTreeMap::new();
                 for sp in spots {
                     // Dueño del tramo: el objeto más chico (por caja) que contiene el punto.
@@ -826,6 +1120,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                             r3(min_width)
                         )),
                         fix_op: None,
+ count: None,
+ total_mm: None,
                     });
                 }
             }
@@ -883,6 +1179,8 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                     move_mm: None,
                     fit_into: None,
                 }),
+ count: None,
+ total_mm: None,
             });
         }
     }
@@ -890,30 +1188,35 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
     // --- autointersecciones --------------------------------------------------------------------
     let mut budget = MAX_CROSSING_PAIRS;
     let mut skipped_cross = false;
+    let mut simplified_cross = 0usize;
     let mut crossings: BTreeMap<usize, (usize, Option<Point>)> = BTreeMap::new();
     'outer: for pieces in pieces_by_layer.values() {
         for pc in pieces {
             if !matches!(doc.objects[pc.obj].kind, ObjectKind::Vector(_)) {
                 continue;
             }
-            let n = pc.poly.points.len();
-            if n > MAX_CROSSING_SEGMENTS {
-                skipped_cross = true;
-                continue;
-            }
-            let pairs = (n as u64) * (n as u64) / 2;
-            if pairs > budget {
-                skipped_cross = true;
-                break 'outer;
-            }
-            budget -= pairs;
-            let (c, at) = self_crossings(&pc.poly);
+            // Un contorno enorme se revisa sobre una copia simplificada (sin ella, cada paso del
+            // barrido recorrería miles de segmentos de ruido).
+            let heavy = pc.poly.points.len() > MAX_NECK_POINTS;
+            let copy;
+            let poly = if heavy {
+                simplified_cross += 1;
+                copy = simplify_poly(&pc.poly, CROSSING_SIMPLIFY_MM);
+                &copy
+            } else {
+                &pc.poly
+            };
+            let (c, at, done) = self_crossings(poly, &mut budget);
             if c > 0 {
                 let e = crossings.entry(pc.obj).or_insert((0, None));
                 e.0 += c;
                 if e.1.is_none() {
                     e.1 = at;
                 }
+            }
+            if !done {
+                skipped_cross = true;
+                break 'outer;
             }
         }
     }
@@ -931,11 +1234,19 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             location_mm: at.map(|p| [r3(p.x), r3(p.y)]),
             fix: Some("Redraw the shape without the loop, or split it in simple closed shapes and union them with the boolean op.".into()),
             fix_op: None,
+ count: None,
+ total_mm: None,
         });
     }
     if skipped_cross {
+        limitations.push(
+            "Self-intersection stopped early: the work budget ran out, so later contours were not checked."
+                .to_string(),
+        );
+    }
+    if simplified_cross > 0 {
         limitations.push(format!(
-            "Self-intersection was not checked on contours with more than {MAX_CROSSING_SEGMENTS} segments (or past the work budget)."
+            "{simplified_cross} contour(s) with more than {MAX_NECK_POINTS} points were checked for self-intersections on a simplified copy (tolerance {CROSSING_SIMPLIFY_MM} mm): crossings smaller than that may be missed."
         ));
     }
     if neck_skipped {
@@ -949,6 +1260,30 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             .into(),
     );
 
+    // Lo que el agente declaró esperable no se cuenta como problema.
+    if !p.allow.is_empty() {
+        let mut skipped: BTreeMap<String, usize> = BTreeMap::new();
+        issues.retain(|i| {
+            let allowed = p.allow.contains(&i.code);
+            if allowed {
+                *skipped.entry(i.code.clone()).or_insert(0) += 1;
+            }
+            !allowed
+        });
+        for (code, n) in skipped {
+            limitations.push(format!(
+                "Not reported because you passed allow [\"{code}\"]: {n} issue(s) with that code."
+            ));
+        }
+    }
+    if !p.expand {
+        issues = group_issues(issues);
+    } else {
+        for i in &mut issues {
+            i.total_mm = None;
+        }
+    }
+
     // Errores primero, luego avisos y notas; dentro de cada nivel, el orden en que se hallaron.
     issues.sort_by_key(|i| match i.severity {
         Severity::Error => 0,
@@ -960,5 +1295,105 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
         objects_checked: live.len(),
         layers_checked,
         limitations,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn poly(pts: &[(f64, f64)], closed: bool) -> Polyline {
+        Polyline {
+            points: pts.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            closed,
+        }
+    }
+
+    #[test]
+    fn sweep_finds_the_expected_crossings() {
+        // Un cuadrado no se cruza; un moño (bowtie) cruza una vez; una "N" abierta, ninguna.
+        let mut budget = 1_000_000;
+        let square = poly(&[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)], true);
+        assert_eq!(self_crossings(&square, &mut budget).0, 0);
+        let bow = poly(&[(0.0, 0.0), (4.0, 4.0), (4.0, 0.0), (0.0, 4.0)], true);
+        let (n, at, done) = self_crossings(&bow, &mut budget);
+        assert_eq!((n, done), (1, true));
+        let at = at.expect("el cruce");
+        assert!((at.x - 2.0).abs() < 1e-9 && (at.y - 2.0).abs() < 1e-9);
+        let zig = poly(&[(0.0, 0.0), (0.0, 4.0), (4.0, 0.0), (4.0, 4.0)], false);
+        assert_eq!(self_crossings(&zig, &mut budget).0, 0);
+        // Un pentagrama tiene 5 cruces.
+        let star: Vec<(f64, f64)> = (0..5)
+            .map(|k| {
+                let a = std::f64::consts::TAU * f64::from(2 * k) / 5.0;
+                (a.cos(), a.sin())
+            })
+            .collect();
+        assert_eq!(self_crossings(&poly(&star, true), &mut budget).0, 5);
+    }
+
+    #[test]
+    fn sweep_stops_when_the_budget_runs_out() {
+        let bow = poly(&[(0.0, 0.0), (4.0, 4.0), (4.0, 0.0), (0.0, 4.0)], true);
+        let mut none = 0;
+        assert!(!self_crossings(&bow, &mut none).2);
+    }
+
+    #[test]
+    fn simplified_copy_keeps_the_shape_within_the_tolerance() {
+        // Un círculo de radio 20 mm con 5000 puntos y un rizado de 0,003 mm.
+        let pts: Vec<(f64, f64)> = (0..5000)
+            .map(|i| {
+                let t = std::f64::consts::TAU * f64::from(i) / 5000.0;
+                let r = 20.0 + if i % 2 == 0 { 0.003 } else { 0.0 };
+                (r * t.cos(), r * t.sin())
+            })
+            .collect();
+        let original = poly(&pts, true);
+        let small = simplify_poly(&original, 0.02);
+        assert!(small.closed);
+        assert!(small.points.len() < 400, "{} puntos", small.points.len());
+        assert!(
+            small
+                .points
+                .iter()
+                .all(|p| (p.x.hypot(p.y) - 20.0).abs() < 0.03)
+        );
+    }
+
+    #[test]
+    fn grouping_merges_three_or_more_and_keeps_pairs_apart() {
+        let mk = |id: &str, code: &str| Issue {
+            severity: Severity::Warning,
+            code: code.into(),
+            message: format!("{id} {code}"),
+            objects: vec![id.into()],
+            layer: Some("Corte".into()),
+            count: None,
+            total_mm: Some(2.5),
+            location_mm: None,
+            fix: Some("fix".into()),
+            fix_op: Some(FixOp {
+                op: "delete".into(),
+                ids: vec![id.into()],
+                tolerance_mm: None,
+                move_mm: None,
+                fit_into: None,
+            }),
+        };
+        let out = group_issues(vec![
+            mk("a", "shared_edge"),
+            mk("b", "shared_edge"),
+            mk("c", "shared_edge"),
+            mk("d", "duplicate"),
+            mk("e", "duplicate"),
+        ]);
+        assert_eq!(out.len(), 3, "{out:?}");
+        assert_eq!(out[0].count, Some(3));
+        assert_eq!(out[0].total_mm, Some(7.5));
+        assert_eq!(out[0].fix_op.as_ref().unwrap().ids, ["a", "b", "c"]);
+        assert!(out[0].fix.as_ref().unwrap().contains("allow"));
+        // Dos del mismo código quedan sueltos y sin total.
+        assert!(out[1].count.is_none() && out[1].total_mm.is_none());
     }
 }

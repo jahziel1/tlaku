@@ -79,7 +79,7 @@
       "readOnlyHint": false,
       "title": "Apply a batch of edits"
     },
-    "description": "Edit a document with an ATOMIC batch of operations: all are applied or none (an invalid one leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), offset, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later operations in the same batch can use them, and a group id selects all its objects. Pass base_revision to detect concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
+    "description": "Edit a document with an ATOMIC batch of operations: all are applied or none (an invalid one leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), offset, morph, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later operations in the same batch can use them, a group id (or `prefix_*`) selects many objects. Pass base_revision to detect concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -94,6 +94,10 @@
         },
         "dry_run": {
           "description": "Compute and report the result without changing the document. Default false.",
+          "type": "boolean"
+        },
+        "full_ids": {
+          "description": "List every id. Default false: lists over 20 show the first 20 (rest counted in `more`).",
           "type": "boolean"
         },
         "label": {
@@ -417,6 +421,10 @@
                     "minItems": 2,
                     "type": "array"
                   },
+                  "height_mm": {
+                    "description": "Scale proportionally so the box is this tall (mm).",
+                    "type": "number"
+                  },
                   "id": {
                     "description": "Base id of the imported objects: one object keeps it as is; several (one per color) become\n`<id>_1`, `<id>_2`... and share the group `<id>`, so `ids: [\"<id>\"]` in later\noperations moves them all. Omit to use \"svg\".",
                     "type": "string"
@@ -439,6 +447,13 @@
                     "description": "Keep one object per SVG element (path, rect, circle...) instead of one per color, so\nevery state/part of a map or drawing is its own object. The notes list `object id =\nelement name` (its inkscape:label, `<title>` or id). Default false.",
                     "type": "boolean"
                   },
+                  "only": {
+                    "description": "Import only elements with these names (inkscape:label, `<title>`, id, or the nearest\nnamed group's id); `abc*` is a prefix. Implies one_object_per_element.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "op": {
                     "const": "import_svg",
                     "type": "string"
@@ -447,9 +462,20 @@
                     "description": "Path of an `.svg` file inside an allowed folder. Give this or `svg`.",
                     "type": "string"
                   },
+                  "skip": {
+                    "description": "Leave out elements with these names (same rules as only).",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "svg": {
                     "description": "SVG markup (up to 4 MB). Give this or `path`. Units: mm if the SVG says so, otherwise\n96 px per inch. The SVG's Y axis is flipped to the document's (Y up).",
                     "type": "string"
+                  },
+                  "width_mm": {
+                    "description": "Scale proportionally so the box is this wide (mm), e.g. an SVG in px. Not with height_mm.",
+                    "type": "number"
                   }
                 },
                 "required": [
@@ -635,6 +661,10 @@
                     "description": "Distance in mm: positive grows the shapes outward (holes shrink), negative shrinks them.",
                     "type": "number"
                   },
+                  "each": {
+                    "description": "One result per object, nothing merges (shrink all puzzle pieces by the kerf). Default false.",
+                    "type": "boolean"
+                  },
                   "ids": {
                     "anyOf": [
                       {
@@ -647,7 +677,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Object or group ids; their closed shapes are offset together (overlaps merge)."
+                    "description": "Object or group ids; their closed shapes are offset together (overlaps merge) unless each."
                   },
                   "join": {
                     "description": "Corner style. Default round.",
@@ -659,7 +689,7 @@
                     "type": "string"
                   },
                   "keep_inputs": {
-                    "description": "Keep the input objects. Default true (an offset is usually an extra outline).",
+                    "description": "Keep the input objects. Default true (an offset is usually an extra outline). With each\nand false, each object changes in place (same id).",
                     "type": "boolean"
                   },
                   "layer": {
@@ -674,14 +704,14 @@
                         "type": "string"
                       }
                     ],
-                    "description": "Layer of the result. Default: the layer of the first object."
+                    "description": "Layer of the result. Default: the layer of the first object (with each, of each one)."
                   },
                   "op": {
                     "const": "offset",
                     "type": "string"
                   },
                   "result": {
-                    "description": "Id for the resulting object (default `offset_1`...).",
+                    "description": "Id for the resulting object (default `offset_1`...); with each, the base: `<result>_1`...",
                     "type": "string"
                   }
                 },
@@ -689,6 +719,95 @@
                   "op",
                   "ids",
                   "distance_mm"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Open (drop thin parts) or close (fill thin gaps) each object separately, in place.",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Each object is processed alone and changed in place (same id and layer); nothing merges."
+                  },
+                  "join": {
+                    "description": "Corner style. Default round.",
+                    "enum": [
+                      "round",
+                      "miter",
+                      "bevel"
+                    ],
+                    "type": "string"
+                  },
+                  "kind": {
+                    "oneOf": [
+                      {
+                        "const": "open",
+                        "description": "Shrink then grow: removes slivers and parts narrower than 2 x radius.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "close",
+                        "description": "Grow then shrink: fills gaps and slits narrower than 2 x radius.",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "op": {
+                    "const": "morph",
+                    "type": "string"
+                  },
+                  "radius_mm": {
+                    "description": "Radius in mm, above 0, at most 100.",
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids",
+                  "kind",
+                  "radius_mm"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Resolve overlaps from a painting order (stacked map states, layered SVG): each object keeps\nonly what no later one covers, in place, without merging. Drops what ends up empty.",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids in painting order: the last one is on top. Each one keeps only what no\nlater one covers. Nothing merges; ids, layers and groups stay."
+                  },
+                  "min_area_mm2": {
+                    "description": "Objects left with less area than this (mm2) are deleted. Default 0.05.",
+                    "type": "number"
+                  },
+                  "op": {
+                    "const": "flatten",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
                 ],
                 "type": "object"
               },
@@ -739,7 +858,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Object or group ids to delete."
+                    "description": "Object or group ids to delete (`prefix_*` works)."
                   },
                   "op": {
                     "const": "delete",
@@ -786,7 +905,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Ids for the copies, one per source object in document order (only with count 1).\nDefault: `<id>_copy_1`, `<id>_copy_2`..."
+                    "description": "Ids for the copies, one per source object in document order (only with count 1).\nDefault (also when empty): `<id>_copy_1`, `<id>_copy_2`..."
                   },
                   "offset_mm": {
                     "description": "Displacement `[dx, dy]` in mm between one copy and the next. Default `[0, 0]` (copies on\ntop of the original).",
@@ -1022,7 +1141,7 @@
                 "type": "object"
               },
               {
-                "description": "Remove the holes of vector objects and keep only their outer silhouette (all holes, or only\nthose under max_area_mm2). An open outer outline must be closed first.",
+                "description": "Remove the holes of vector objects and keep only their outer silhouette (all holes, or only\nthose under max_area_mm2) and drop tiny sliver pieces. An open outer outline must be closed\nfirst.",
                 "properties": {
                   "ids": {
                     "anyOf": [
@@ -1164,12 +1283,30 @@
         "label": {
           "type": "string"
         },
+        "more": {
+          "description": "Ids not listed above (lists over 20 show only the first 20; see full_ids).",
+          "properties": {
+            "changed": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "created": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "deleted": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "object_count": {
           "minimum": 0,
           "type": "integer"
         },
         "objects": {
-          "description": "Boxes of the created and changed objects (at most 40).",
+          "description": "Boxes of the created and changed objects (first 20).",
           "items": {
             "properties": {
               "bbox_mm": {
@@ -1200,6 +1337,13 @@
           },
           "type": "array"
         },
+        "ranges": {
+          "description": "First .. last id and total of each long list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "results": {
           "items": {
             "properties": {
@@ -1225,6 +1369,24 @@
                 "description": "Position of the operation in the batch (0-based).",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "more": {
+                "description": "Cuántos ids de cada lista no se listan (solo las listas largas).",
+                "properties": {
+                  "changed": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "created": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "deleted": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "type": "object"
               },
               "notes": {
                 "description": "Warnings and useful details for this operation.",
@@ -1354,7 +1516,7 @@
           "type": "number"
         },
         "max_sheets": {
-          "description": "Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out\nto the right of the first with a 20 mm gap. Default 1.",
+          "description": "Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out\nto the right of the first with a 20 mm gap (check_design checks each piece against its sheet). Default 1.",
           "minimum": 0,
           "type": "integer"
         },
@@ -1614,12 +1776,23 @@
       "readOnlyHint": true,
       "title": "Check that the design can be cut"
     },
-    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), narrow necks and thin strips measured on the real shape (narrow_neck; the limit is min_width_mm, by default the material thickness) with where they are, tiny segments, and contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean; the step after building or tracing a part, before tlaku_render_view and tlaku_compare_with_reference. See `limitations` in the reply for what it did not check.",
+    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), narrow necks and thin strips measured on the real shape (narrow_neck; the limit is min_width_mm, by default the material thickness) with where they are, tiny segments, and contours that cross themselves. Repeated issues of one code come merged (count, first ids); `allow` silences expected codes. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean; the step after building or tracing a part, before tlaku_render_view and tlaku_compare_with_reference. See `limitations` in the reply for what it did not check.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "allow": {
+          "description": "Issue codes you expect and want left out (for example `[\"shared_edge\"]` for a puzzle whose\npieces touch on purpose). They are counted in `limitations`, not reported.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "doc_id": {
           "type": "string"
+        },
+        "expand": {
+          "description": "List every issue separately. Default false: three or more issues with the same code are\nmerged into one entry with `count`, the first ids and, for shared edges, the total mm.",
+          "type": "boolean"
         },
         "ids": {
           "description": "Check only these object or group ids. Default: every visible object.",
@@ -1639,6 +1812,15 @@
         "min_width_mm": {
           "description": "Narrowest allowed part of a cut piece in mm (necks, thin strips, walls), measured on the\nreal shape. Default: the material thickness, or twice the kerf; with none of them the\ncheck does not run.",
           "type": "number"
+        },
+        "sheet_mm": {
+          "description": "`[width, height]` of the sheets laid out by tlaku_arrange, for a reopened document (while it\nstays open the layout is remembered). Sheet k is expected at x = k * (width + 20); each\npiece is checked against its sheet, not only the bed.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
         }
       },
       "required": [
@@ -1661,12 +1843,17 @@
           "type": "integer"
         },
         "issues": {
-          "description": "Errors first, then warnings, then notes. At most 100.",
+          "description": "Errors first, then warnings, then notes. At most 100. An entry with `count` merges that many\nissues of one code.",
           "items": {
             "properties": {
               "code": {
                 "description": "Stable code: `open_contour`, `duplicate`, `shared_edge`, `island`, `outside_bed`, `too_small`,\n`narrow_neck`, `tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.",
                 "type": "string"
+              },
+              "count": {
+                "description": "Set when this entry stands for several issues of the same code: how many.",
+                "minimum": 0,
+                "type": "integer"
               },
               "fix": {
                 "description": "What to do about it, in words.",
@@ -1744,6 +1931,10 @@
                   "info"
                 ],
                 "type": "string"
+              },
+              "total_mm": {
+                "description": "Grouped `shared_edge` or `duplicate`: total length in mm that would be cut twice.",
+                "type": "number"
               }
             },
             "required": [
@@ -1854,7 +2045,7 @@
           "type": "array"
         },
         "invert": {
-          "description": "Treat the light pixels as the shape (dark background). Default: as suggested by\ntlaku_inspect_image.",
+          "description": "Treat the light pixels as the shape (dark background). Default: as the trace used, else as\nsuggested by tlaku_inspect_image.",
           "type": "boolean"
         },
         "layers": {
@@ -1877,6 +2068,15 @@
             }
           ]
         },
+        "mask_ellipse_px": {
+          "description": "Same as mask_polygon_px with an ellipse or circle `[cx, cy, rx, ry]` in pixels of the file.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
         "mask_polygon_px": {
           "description": "Count only what lies inside this polygon of the reference: points `[[x, y], ...]` (3 or\nmore) in pixels of the original file from the top-left corner (same coordinates as\nreference_crop_px). Both the design and the reference are cut by it, and the alignment by\n`bbox` uses only the reference shape inside it. Use it to judge one part of a drawing.",
           "items": {
@@ -1897,6 +2097,24 @@
         "object_id": {
           "description": "Id of an image object of the document to use as the reference. Give this or path.",
           "type": "string"
+        },
+        "on_layers": {
+          "description": "Compare only the objects on these layers (name, `#rrggbb` or index): one whole layer or\nseveral together. With ids, only the ids that are on these layers.",
+          "items": {
+            "anyOf": [
+              {
+                "description": "Layer index (0 is the first).",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "description": "Layer name or `#rrggbb` color.",
+                "type": "string"
+              }
+            ],
+            "description": "A layer: its name (`\"Cut\"`), its color (`\"#ff0000\"`) or its position in the layer list."
+          },
+          "type": "array"
         },
         "overwrite": {
           "description": "Replace save_to if it exists. Default false.",
@@ -1944,8 +2162,12 @@
           "description": "Save the difference PNG to this path inside an allowed folder (implies diff_image).",
           "type": "string"
         },
+        "stencil": {
+          "description": "The design is a stencil sheet (sheet minus the shape, as the stencil of tlaku_trace_image\ngives): compare what is cut out of the sheet with the reference shape, so the frame of the\nsheet is not an error. Default: on when the layer was traced as a stencil.",
+          "type": "boolean"
+        },
         "threshold": {
-          "description": "Brightness threshold 0 to 1: darker pixels are the shape. Default: the suggested one of\ntlaku_inspect_image.",
+          "description": "Brightness threshold 0 to 1: darker pixels are the shape. Default: the one the layer was\ntraced with (tlaku_trace_image, same session), else the suggested one of tlaku_inspect_image;\nthe reply says which.",
           "type": "number"
         }
       },
@@ -1977,7 +2199,7 @@
               "type": "number"
             },
             "mode": {
-              "description": "`bbox`, `placement` or `box`.",
+              "description": "`bbox`, `placement`, `box` or `frame` (where the trace put the image).",
               "type": "string"
             },
             "reference_box_mm": {
@@ -2025,6 +2247,15 @@
             "mm_per_reference_px"
           ],
           "type": "object"
+        },
+        "band": {
+          "description": "Tone interval `[from, to]` of the reference when it was a band of a trace with levels\n(then threshold does not apply).",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
         },
         "cells": {
           "description": "Cells of the N x N split of the compared area, row by row from the top-left.",
@@ -2139,9 +2370,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "stencil": {
+          "description": "The design was compared as a stencil (the cut-outs of the sheet).",
+          "type": "boolean"
+        },
         "threshold": {
           "description": "Threshold and inversion used to binarize the reference.",
           "type": "number"
+        },
+        "threshold_from": {
+          "description": "Where threshold and invert came from: given, the trace of a layer, or suggested.",
+          "type": "string"
         },
         "verdict": {
           "description": "`excellent` (0.95+), `good` (0.85+), `fair` (0.7+) or `poor`.",
@@ -2174,6 +2413,7 @@
         "alignment",
         "threshold",
         "invert",
+        "threshold_from",
         "grid_px",
         "px_per_mm",
         "cells",
@@ -2983,7 +3223,7 @@
       "readOnlyHint": false,
       "title": "Import a vector design"
     },
-    "description": "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one layer per color of the file; with layer, all of them to that layer. Returns the ids, group, layers and box in mm. For a bitmap use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
+    "description": "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one layer per color of the file; with layer, all of them to that layer. SVG: only/skip import just some named elements. The reply counts loose pieces and holes. Returns the ids, group, layers and box in mm. For a bitmap use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3003,6 +3243,10 @@
         },
         "doc_id": {
           "type": "string"
+        },
+        "full_ids": {
+          "description": "List every created id and name (default: the first 20 ids, 100 names).",
+          "type": "boolean"
         },
         "height_mm": {
           "description": "Scale everything proportionally so its box is this tall (mm).",
@@ -3034,9 +3278,23 @@
           "description": "SVG only: keep one object per SVG element (path, rect...) instead of one per color, so each\nstate or part is its own object. `names` in the reply maps object id to the element's\nname (inkscape:label, `<title>` or id). Default false.",
           "type": "boolean"
         },
+        "only": {
+          "description": "SVG only: import just elements with these names (inkscape:label, `<title>`, id, or the\nnearest named group's id); `abc*` is a prefix. Implies one_object_per_element.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "path": {
           "description": "Vector file inside an allowed folder (`.svg`, `.dxf`, `.pdf`, `.ai`, `.lbrn`, `.lbrn2`).",
           "type": "string"
+        },
+        "skip": {
+          "description": "SVG only: leave out elements with these names (same rules as only): labels, sea...",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "width_mm": {
           "description": "Scale everything proportionally so its box is this wide (mm). Give this or height_mm, or\nneither to keep the real size of the file.",
@@ -3062,11 +3320,20 @@
           "type": "array"
         },
         "created": {
-          "description": "Ids of the objects created.",
+          "description": "Ids of the objects created (first 20 when there are more; use group, or full_ids).",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "created_more": {
+          "description": "How many created ids are not listed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created_range": {
+          "description": "First .. last id and total, when the list is cut.",
+          "type": "string"
         },
         "doc_id": {
           "type": "string"
@@ -3090,6 +3357,37 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "material": {
+          "description": "Loose pieces, holes and open lines of what was imported (a lace-like file shows thousands\nof tiny pieces).",
+          "properties": {
+            "holes": {
+              "description": "Closed contours nested inside a piece.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "open_lines": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pieces": {
+              "description": "Loose pieces of material (outer closed contours).",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tiny_pieces": {
+              "description": "Pieces under 1 mm on their longest side.",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "pieces",
+            "tiny_pieces",
+            "holes",
+            "open_lines"
+          ],
+          "type": "object"
         },
         "names": {
           "additionalProperties": {
@@ -4625,10 +4923,14 @@
       "readOnlyHint": false,
       "title": "Render a view"
     },
-    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid; raster images are drawn too. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
+    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid; raster images are drawn too, dithered as engraved (`layers` shows only some layers). Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "dither_preview": {
+          "description": "Draw image layers as the laser would engrave them (the layer's dithering, interval and\nadjustments) instead of smooth gray. Default true. If the PNG cannot resolve the real dot\ngrid a warning says so: zoom in with region_mm to see the real dots.",
+          "type": "boolean"
+        },
         "doc_id": {
           "type": "string"
         },
@@ -4638,6 +4940,13 @@
         },
         "ids": {
           "description": "Show only these object or group ids (the view fits them). Default: everything visible.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "layers": {
+          "description": "Show only these layers, by name or `#rrggbb` color; the view fits\nthem. Default: all layers.",
           "items": {
             "type": "string"
           },
@@ -4703,7 +5012,7 @@
           "type": "integer"
         },
         "images_drawn": {
-          "description": "Raster images drawn (as pictures; image layers show brightness, contrast, gamma and invert, no dithering).",
+          "description": "Raster images drawn (image layers with their dithering unless dither_preview is false).",
           "minimum": 0,
           "type": "integer"
         },
@@ -4838,6 +5147,259 @@
         "revision",
         "path",
         "bytes"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Segment an image by color"
+    },
+    "description": "Split an image into color regions (k-means in Lab, deterministic) for layered art such as a landscape by depth, where tone levels of tlaku_trace_image are not enough. Changes no document. Step 1: give clusters (3 to 12), optionally y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: repeat the SAME settings with write_masks [{name, clusters:[ids]}], back to front, and cumulative true for stacked layers (mask n = groups of masks n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get the image_frame_mm to pass so every layer keeps the same scale and position.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "Bottom-left of the region in mm, with width_mm. Default [0, 0].",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "clusters": {
+          "description": "Number of color groups, 2 to 16. Default 6.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cumulative": {
+          "description": "Mask n = groups of masks n to the last (stacked layers).",
+          "type": "boolean"
+        },
+        "min_region_px": {
+          "description": "Smaller regions join their neighbor. Default 0.1% of the image.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Image file in an allowed folder.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Numbered preview. Default true, false with write_masks.",
+          "type": "boolean"
+        },
+        "region_px": {
+          "description": "Only this part: `[x, y, w, h]` in original px, top-left origin. Masks get its size.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "smooth_px": {
+          "description": "Majority-filter radius in px, 0 to 8. Default 2.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width_mm": {
+          "description": "Real width of the whole region in mm: masks then carry trace {image_frame_mm}.",
+          "type": "number"
+        },
+        "write_masks": {
+          "description": "Step 2, SAME settings as step 1: one B/W PNG per entry (black = shape), back to front.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clusters": {
+                "description": "Group ids that are the shape of this mask.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "Letters, digits, - and _: file <image>.tlaku-mask-<name>.png.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "clusters"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "y_weight": {
+          "description": "Weight of vertical position, 0 to 2. Default 0 (color only).",
+          "type": "number"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "tlaku_segment_image",
+    "outputSchema": {
+      "properties": {
+        "analysis_px": {
+          "description": "Grid the colors were grouped on, when smaller than size_px.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "groups": {
+          "items": {
+            "properties": {
+              "area_pct": {
+                "type": "number"
+              },
+              "bbox_px": {
+                "description": "`[x, y, w, h]` in original image px.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "color": {
+                "type": "string"
+              },
+              "id": {
+                "description": "1 = highest group of the image.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mean_height_pct": {
+                "description": "100 = top of the region, 0 = bottom.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "color",
+              "area_pct",
+              "bbox_px",
+              "mean_height_pct"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "masks": {
+          "items": {
+            "properties": {
+              "bbox_px": {
+                "description": "Box of the shape `[x, y, w, h]` in mask px.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "black_pct": {
+                "type": "number"
+              },
+              "clusters": {
+                "description": "Groups that are black (more than asked when cumulative).",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "trace": {
+                "description": "With width_mm.",
+                "properties": {
+                  "image_frame_mm": {
+                    "description": "Pass as is to tlaku_trace_image: the mask is the whole frame, so every layer lands in place.",
+                    "properties": {
+                      "width": {
+                        "type": "number"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "width"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "image_frame_mm"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "name",
+              "path",
+              "clusters",
+              "black_pct"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "preview_png_path": {
+          "type": "string"
+        },
+        "size_px": {
+          "description": "Region `[w, h]` in px = size of every mask.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "source": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "size_px",
+        "groups",
+        "warnings"
       ],
       "type": "object"
     }
@@ -5235,7 +5797,7 @@
       "readOnlyHint": false,
       "title": "Trace an image into vector shapes"
     },
-    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and region_px (rectangle) or region_polygon_px (polygon, in image pixels) to trace only part of the image. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and region_px (rectangle), region_polygon_px (polygon) or region_ellipse_px (ellipse, in image pixels) to trace only part of the image. To line up several traces of one image (regions, thresholds, levels) give the same image_frame_mm {x, y, width} instead of width_mm/at: every shape lands where it is in the image, at one mm per pixel. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -5271,6 +5833,29 @@
         "id": {
           "description": "Base id of the created objects (one shape keeps it; several become `<id>_1`, `<id>_2`...\nin the group `<id>`). Default: `trace`.",
           "type": "string"
+        },
+        "image_frame_mm": {
+          "additionalProperties": false,
+          "description": "Place the WHOLE image at `{x, y, width}` mm (bottom-left corner and width of the full\nimage, not of the region). Each shape then lands where it is in the image, at one fixed\nmm per pixel, so traces of the same image (regions, thresholds, levels, stencil,\ncenterline) line up without rescaling. Replaces width_mm, height_mm and at.",
+          "properties": {
+            "width": {
+              "description": "Width in mm of the whole image (the height follows its proportions).",
+              "type": "number"
+            },
+            "x": {
+              "description": "Bottom-left corner of the whole image, in mm.",
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width"
+          ],
+          "type": "object"
         },
         "invert": {
           "description": "Trace the light areas instead of the dark ones. Default false. Not with levels.",
@@ -5351,6 +5936,15 @@
           "description": "Also return a small image with the trace drawn over the original. Default true.",
           "type": "boolean"
         },
+        "region_ellipse_px": {
+          "description": "Trace only what is inside this ellipse (or circle): `[cx, cy, rx, ry]` in pixels of the\noriginal file from the top-left corner. Not with region_px or region_polygon_px.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
         "region_polygon_px": {
           "description": "Trace only what is inside this polygon: points `[[x, y], ...]` (3 or more) in pixels of the\noriginal file from the top-left corner; the rest counts as background. Not with region_px.",
           "items": {
@@ -5430,7 +6024,7 @@
           "type": "number"
         },
         "width_mm": {
-          "description": "Width in mm of the traced shape: the box of all the shapes together, not the image with its\nmargins; the height follows the proportions. Give this or height_mm. If the user gave no\nsize, ask instead of guessing.",
+          "description": "Width in mm of the traced shape: the box of all the shapes together, not the image with its\nmargins; the height follows the proportions. Give this or height_mm (or image_frame_mm). If\nthe user gave no size, ask instead of guessing.",
           "type": "number"
         }
       },
@@ -5554,7 +6148,7 @@
           "type": "string"
         },
         "mm_per_px": {
-          "description": "Millimeters per pixel of the original file.",
+          "description": "Millimeters per pixel of the original file (the scale used; fixed by image_frame_mm).",
           "type": "number"
         },
         "nodes": {

@@ -240,6 +240,8 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
         && opaque_lum_sum / opaque as f64 > 0.85;
     let min_share = (opaque as f64 * 0.001).ceil().max(1.0) as usize;
     let approx_colors = color_bins.values().filter(|c| **c >= min_share).count();
+    let palette_90 = palette_cover(color_bins.values().copied(), transparent, n);
+    let flat_fraction = flat_fraction(&rgba, w, h);
     let mut dom: Vec<(u16, usize)> = color_bins.into_iter().collect();
     dom.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let dominant_colors = dom
@@ -337,6 +339,8 @@ pub fn analyze(img: &DynamicImage) -> Analysis {
         mid_fraction,
         light_fraction,
         approx_colors,
+        palette_90,
+        flat_fraction,
         ink_fraction,
         components,
         stroke_ratio,
@@ -518,6 +522,11 @@ fn round3(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
 }
 
+/// Hasta cuántos colores pueden cubrir el 90 % de la imagen para que cuente como de colores planos.
+const FLAT_PALETTE_MAX: usize = 8;
+/// Fracción mínima de píxeles planos para que cuente como de zonas lisas.
+const FLAT_FRACTION_MIN: f64 = 0.85;
+
 struct Measures {
     contrast: f64,
     separation: f64,
@@ -525,10 +534,64 @@ struct Measures {
     /// Parte de la imagen casi blanca.
     light_fraction: f64,
     approx_colors: usize,
+    /// Cuántos colores (de 16 niveles por canal) hacen falta para cubrir el 90 % de los píxeles.
+    palette_90: usize,
+    /// Fracción de píxeles cuyo vecino de la derecha y el de abajo casi no cambian de color.
+    flat_fraction: f64,
     ink_fraction: f64,
     components: usize,
     stroke_ratio: f64,
     light_on_transparent: bool,
+}
+
+/// Cuántos colores distintos bastan para el 90 % de los píxeles (lo transparente cuenta como un
+/// color más): un escudo o un logotipo de pocos colores planos necesita pocos; un degradado, una
+/// foto o el ruido necesitan muchos.
+fn palette_cover(bins: impl Iterator<Item = usize>, transparent: usize, total: usize) -> usize {
+    let mut counts: Vec<usize> = bins.collect();
+    if transparent > 0 {
+        counts.push(transparent);
+    }
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    let need = (total as f64 * 0.9).ceil() as usize;
+    let (mut acc, mut k) = (0usize, 0usize);
+    for c in counts {
+        acc += c;
+        k += 1;
+        if acc >= need {
+            break;
+        }
+    }
+    k
+}
+
+/// Fracción de píxeles "planos": ni su vecino de la derecha ni el de abajo difieren más de
+/// `FLAT_STEP` en ningún canal (dos píxeles casi transparentes cuentan como iguales). Los bordes
+/// suavizados de un emblema son una fracción pequeña; el ruido casi no tiene píxeles planos.
+fn flat_fraction(rgba: &RgbaImage, w: usize, h: usize) -> f64 {
+    const FLAT_STEP: i32 = 10;
+    let raw = rgba.as_raw();
+    let px = |x: usize, y: usize| &raw[(y * w + x) * 4..(y * w + x) * 4 + 4];
+    let same = |a: &[u8], b: &[u8]| {
+        if a[3] < 128 && b[3] < 128 {
+            return true;
+        }
+        a.iter()
+            .zip(b)
+            .all(|(p, q)| (i32::from(*p) - i32::from(*q)).abs() <= FLAT_STEP)
+    };
+    let mut flat = 0usize;
+    for y in 0..h {
+        for x in 0..w {
+            let p = px(x, y);
+            let right = x + 1 >= w || same(p, px(x + 1, y));
+            let down = y + 1 >= h || same(p, px(x, y + 1));
+            if right && down {
+                flat += 1;
+            }
+        }
+    }
+    flat as f64 / (w * h).max(1) as f64
 }
 
 fn classify(m: &Measures) -> (Kind, &'static str, String) {
@@ -573,6 +636,24 @@ fn classify(m: &Measures) -> (Kind, &'static str, String) {
                  tones with levels (for example [0.35, 0.6]), or engrave it as a raster to keep the shading.",
                 m.light_fraction * 100.0,
                 m.approx_colors
+            ),
+        );
+    }
+    // Pocos colores planos (un escudo, un emblema, un logotipo a color): los grises intermedios
+    // vienen de colores claros y de bordes suavizados, no de tonos continuos. No es una foto.
+    if m.palette_90 <= FLAT_PALETTE_MAX
+        && m.flat_fraction >= FLAT_FRACTION_MIN
+        && (m.mid_fraction > 0.15 || m.separation < 0.75)
+    {
+        return (
+            Kind::Mixed,
+            "medium",
+            format!(
+                "Flat-color artwork: about {} colors cover 90% of the pixels and {:.0}% of the image is smooth areas (a crest, emblem or color logo), not a photo. \
+                 To cut or engrave it in tones trace with levels (for example [0.35, 0.6]); one single threshold merges the colors. \
+                 For one color at a time trace a region_px or region_polygon_px of each.",
+                m.palette_90,
+                m.flat_fraction * 100.0
             ),
         );
     }
@@ -825,6 +906,65 @@ mod tests {
             [v, v / 2 + 30, 255 - v, 255]
         }));
         assert_eq!(photo.kind, Kind::Photo, "{}", photo.reason);
+    }
+
+    /// Mezcla `a` y `b` con `t` entre 0 y 1.
+    fn mix(a: [u8; 3], b: [u8; 3], t: f64) -> [u8; 4] {
+        let c = |i: usize| (f64::from(a[i]) * (1.0 - t) + f64::from(b[i]) * t).round() as u8;
+        [c(0), c(1), c(2), 255]
+    }
+
+    /// Emblema plano: un campo azul y cinco colores lisos en círculos concéntricos, con los
+    /// bordes suavizados (mezcla en 2 px), como un escudo reducido.
+    fn emblem(x: u32, y: u32) -> [u8; 4] {
+        // El campo llena el cuadro: sin fondo blanco, como un escudo recortado.
+        const FIELD: [u8; 3] = [30, 60, 160];
+        const RINGS: [(f64, [u8; 3]); 5] = [
+            (170.0, [200, 30, 40]),
+            (130.0, [240, 240, 235]),
+            (95.0, [30, 60, 160]),
+            (60.0, [235, 190, 40]),
+            (25.0, [40, 40, 40]),
+        ];
+        let d = (f64::from(x) - 200.0).hypot(f64::from(y) - 200.0);
+        let mut color = FIELD;
+        for (r, c) in RINGS {
+            // 0 fuera del anillo, 1 dentro, con 2 px de transición.
+            let t = ((r + 1.0 - d) / 2.0).clamp(0.0, 1.0);
+            if t > 0.0 {
+                color = {
+                    let m = mix(color, c, t);
+                    [m[0], m[1], m[2]]
+                };
+            }
+        }
+        [color[0], color[1], color[2], 255]
+    }
+
+    #[test]
+    fn a_flat_color_emblem_is_not_called_a_photo() {
+        let a = analyze(&img_of(400, 400, emblem));
+        assert_ne!(a.kind, Kind::Photo, "{}", a.reason);
+        assert_eq!(a.kind, Kind::Mixed, "{}", a.reason);
+        assert!(a.reason.contains("Flat-color"), "{}", a.reason);
+        assert!(a.reason.contains("levels"), "{}", a.reason);
+    }
+
+    #[test]
+    fn gradients_and_noise_are_still_photos() {
+        let gradient = analyze(&img_of(300, 300, |x, y| {
+            let v = (f64::from(x + y) / 600.0 * 255.0) as u8;
+            [v, v, v, 255]
+        }));
+        assert_eq!(gradient.kind, Kind::Photo, "{}", gradient.reason);
+        // Ruido: cada píxel con un color casi al azar (hash entero).
+        let noise = analyze(&img_of(300, 300, |x, y| {
+            let mut h = x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263);
+            h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+            h ^= h >> 16;
+            [h as u8, (h >> 8) as u8, (h >> 16) as u8, 255]
+        }));
+        assert_eq!(noise.kind, Kind::Photo, "{}", noise.reason);
     }
 
     /// Línea de `thick` px entre dos puntos (para dibujos de líneas sintéticos).

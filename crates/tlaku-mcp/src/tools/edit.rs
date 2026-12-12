@@ -4,7 +4,7 @@ use super::{finish, reply};
 use crate::describe::{BBox, LayerInfo, doc_bbox, kind_name, layer_infos, layer_name, r3};
 use crate::fail;
 use crate::layers::{ImageArgs, LayerRef, ModeArg, find_layer, resolve_layer};
-use crate::ops::{self, Batch, Op};
+use crate::ops::{self, Batch, MAX_IDS, Op, compact_ids, id_range};
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
 use rmcp::ErrorData;
@@ -16,8 +16,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tlaku_doc::Document;
 
-/// Objetos que se detallan en la respuesta de un lote.
-const MAX_LISTED: usize = 40;
+/// Objetos que se detallan en la respuesta de un lote (con `full_ids`, [`MAX_LISTED_FULL`]).
+const MAX_LISTED: usize = MAX_IDS;
+const MAX_LISTED_FULL: usize = 200;
+/// Notas por operación que se muestran completas; el resto se resume en una línea.
+const MAX_NOTES: usize = 8;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -35,6 +38,30 @@ pub struct ApplyInput {
     pub dry_run: Option<bool>,
     /// Short description of the batch (used by tlaku_undo and the change history).
     pub label: Option<String>,
+    /// List every id. Default false: lists over 20 show the first 20 (rest counted in `more`).
+    pub full_ids: Option<bool>,
+}
+
+/// Cuántos ids de cada lista no se listan (solo las listas largas).
+#[derive(Debug, Default, Clone, Serialize, JsonSchema)]
+pub struct MoreIds {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<usize>,
+}
+
+impl MoreIds {
+    fn new(created: usize, changed: usize, deleted: usize) -> Option<Self> {
+        let m = Self {
+            created: (created > 0).then_some(created),
+            changed: (changed > 0).then_some(changed),
+            deleted: (deleted > 0).then_some(deleted),
+        };
+        (m.created.is_some() || m.changed.is_some() || m.deleted.is_some()).then_some(m)
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -45,6 +72,8 @@ pub struct OpResult {
     pub created: Vec<String>,
     pub changed: Vec<String>,
     pub deleted: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more: Option<MoreIds>,
     /// Warnings and useful details for this operation.
     pub notes: Vec<String>,
 }
@@ -74,7 +103,13 @@ pub struct ApplyOutput {
     /// Ids modified by the whole batch (that still exist).
     pub changed: Vec<String>,
     pub deleted: Vec<String>,
-    /// Boxes of the created and changed objects (at most 40).
+    /// Ids not listed above (lists over 20 show only the first 20; see full_ids).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more: Option<MoreIds>,
+    /// First .. last id and total of each long list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ranges: Vec<String>,
+    /// Boxes of the created and changed objects (first 20).
     pub objects: Vec<TouchedObject>,
     pub object_count: usize,
     /// Bounding box of the whole document.
@@ -123,20 +158,30 @@ fn dedupe(v: &mut Vec<String>) {
     v.retain(|s| seen.insert(s.clone()));
 }
 
-fn list(v: &[String]) -> String {
+/// Los ids de una lista para el texto de la respuesta; `more` son los que el servidor ya dejó fuera.
+fn list(v: &[String], more: Option<usize>) -> String {
+    let more = more.unwrap_or(0);
     if v.is_empty() {
         "-".to_string()
-    } else if v.len() > 12 {
-        format!("{} … (+{} more)", v[..12].join(", "), v.len() - 12)
+    } else if v.len() > 12 || more > 0 {
+        format!(
+            "{} … (+{} more)",
+            v[..v.len().min(12)].join(", "),
+            v.len().saturating_sub(12) + more
+        )
     } else {
         v.join(", ")
     }
 }
 
 pub(crate) fn touched(doc: &Document, ids: &[String]) -> Vec<TouchedObject> {
+    touched_up_to(doc, ids, 40)
+}
+
+fn touched_up_to(doc: &Document, ids: &[String], max: usize) -> Vec<TouchedObject> {
     ids.iter()
         .filter_map(|id| doc.object(id))
-        .take(MAX_LISTED)
+        .take(max)
         .map(|o| TouchedObject {
             id: o.id.clone(),
             kind: kind_name(o).to_string(),
@@ -154,8 +199,8 @@ impl TlakuServer {
 leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape \
 (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an \
 allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), \
-offset, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later \
-operations in the same batch can use them, and a group id selects all its objects. Pass base_revision to detect \
+offset, morph, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later \
+operations in the same batch can use them, a group id (or `prefix_*`) selects many objects. Pass base_revision to detect \
 concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids \
 created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
         input_schema = schema_of::<ApplyInput>(),
@@ -180,6 +225,7 @@ created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y 
                 let run = batch.run(&parsed)?;
                 let new_doc = batch.doc;
 
+                let full = input.full_ids.unwrap_or(false);
                 let mut results = Vec::new();
                 let (mut created, mut changed, mut deleted, mut warnings) =
                     (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -187,14 +233,26 @@ created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y 
                     created.extend(fx.created.iter().cloned());
                     changed.extend(fx.changed.iter().cloned());
                     deleted.extend(fx.deleted.iter().cloned());
-                    warnings.extend(fx.notes.iter().map(|n| format!("ops[{i}]: {n}")));
+                    let mut notes = fx.notes;
+                    if !full && notes.len() > MAX_NOTES {
+                        let extra = notes.len() - MAX_NOTES;
+                        notes.truncate(MAX_NOTES);
+                        notes.push(format!(
+                            "... and {extra} more note(s) like these (full_ids: true shows all)."
+                        ));
+                    }
+                    warnings.extend(notes.iter().map(|n| format!("ops[{i}]: {n}")));
+                    let (created_l, created_m) = compact_ids(fx.created, full);
+                    let (changed_l, changed_m) = compact_ids(fx.changed, full);
+                    let (deleted_l, deleted_m) = compact_ids(fx.deleted, full);
                     results.push(OpResult {
                         index: i,
                         op: name.to_string(),
-                        created: fx.created,
-                        changed: fx.changed,
-                        deleted: fx.deleted,
-                        notes: fx.notes,
+                        created: created_l,
+                        changed: changed_l,
+                        deleted: deleted_l,
+                        more: MoreIds::new(created_m, changed_m, deleted_m),
+                        notes,
                     });
                 }
                 dedupe(&mut created);
@@ -221,13 +279,32 @@ created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y 
                 });
                 let mut touched_ids = created.clone();
                 touched_ids.extend(changed.iter().cloned());
-                let out_objects = touched(&new_doc, &touched_ids);
+                let out_objects = touched_up_to(
+                    &new_doc,
+                    &touched_ids,
+                    if full { MAX_LISTED_FULL } else { MAX_LISTED },
+                );
                 let object_count = new_doc.objects.len();
                 let bbox = doc_bbox(&new_doc);
                 let applied = !dry && !nothing;
                 if applied {
                     d.commit(new_doc, &label);
                 }
+                let mut ranges = Vec::new();
+                if !full {
+                    for (name, ids) in [
+                        ("created", &created),
+                        ("changed", &changed),
+                        ("deleted", &net_deleted),
+                    ] {
+                        if let Some(r) = id_range(ids) {
+                            ranges.push(format!("{name}: {r}"));
+                        }
+                    }
+                }
+                let (created, cm) = compact_ids(created, full);
+                let (changed, chm) = compact_ids(changed, full);
+                let (net_deleted, dm) = compact_ids(net_deleted, full);
                 let out = ApplyOutput {
                     doc_id: d.id.clone(),
                     revision: d.revision,
@@ -238,6 +315,8 @@ created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y 
                     created,
                     changed,
                     deleted: net_deleted,
+                    more: MoreIds::new(cm, chm, dm),
+                    ranges,
                     objects: out_objects,
                     object_count,
                     bbox_mm: bbox,
@@ -255,11 +334,14 @@ created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y 
                 };
                 let mut text = format!(
                     "{head}. created: {}; changed: {}; deleted: {}; {} object(s) in total.",
-                    list(&out.created),
-                    list(&out.changed),
-                    list(&out.deleted),
+                    list(&out.created, out.more.as_ref().and_then(|m| m.created)),
+                    list(&out.changed, out.more.as_ref().and_then(|m| m.changed)),
+                    list(&out.deleted, out.more.as_ref().and_then(|m| m.deleted)),
                     out.object_count
                 );
+                for r in &out.ranges {
+                    text.push_str(&format!("\n{r}"));
+                }
                 for o in &out.objects {
                     if let Some(b) = o.bbox_mm {
                         text.push_str(&format!(

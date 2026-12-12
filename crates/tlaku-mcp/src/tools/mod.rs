@@ -15,6 +15,7 @@
 //! | `quality.rs`  | `tlaku_check_design`, `tlaku_measure`                                      |
 //! | `inspect.rs`  | `tlaku_inspect_image`                                                      |
 //! | `compare.rs`  | `tlaku_compare_with_reference`                                             |
+//! | `segment.rs`  | `tlaku_segment_image` (regiones de color y máscaras para arte en capas)    |
 //! | `live.rs`     | `tlaku_app_status`, `tlaku_open_in_app`, `tlaku_propose_in_app`, `tlaku_decide_proposal` (solo MCP Apps) |
 //!
 //! Ninguna controla una máquina, ejecuta código ni lee o escribe fuera de las carpetas
@@ -33,6 +34,7 @@ mod objects;
 mod parts;
 mod quality;
 mod render;
+mod segment;
 
 use crate::error::ToolResult;
 use rmcp::ErrorData;
@@ -126,25 +128,7 @@ pub(crate) fn select(
     doc: &tlaku_doc::Document,
     refs: &[String],
 ) -> crate::error::ToolResult<Vec<usize>> {
-    if refs.is_empty() {
-        crate::fail!("The list of ids is empty.");
-    }
-    let mut out: Vec<usize> = Vec::new();
-    for r in refs {
-        let mut found = false;
-        for (i, o) in doc.objects.iter().enumerate() {
-            if o.id == *r || o.group.as_deref() == Some(r.as_str()) {
-                found = true;
-                if !out.contains(&i) {
-                    out.push(i);
-                }
-            }
-        }
-        if !found {
-            crate::fail!("{}", unknown_object_msg(r));
-        }
-    }
-    Ok(out)
+    crate::ops::resolve_refs(doc, refs, unknown_object_msg)
 }
 
 /// Mensaje de «id desconocido». Si el id trae comillas (el agente metió JSON dentro del texto),

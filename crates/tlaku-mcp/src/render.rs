@@ -32,6 +32,11 @@ pub struct RenderRequest<'a> {
     /// Cómo leer una imagen raster por su ruta (solo carpetas permitidas); `None` o un fallo =
     /// solo el recuadro.
     pub load_image: Option<&'a ImageLoader<'a>>,
+    /// Solo las capas con estos colores; `None` = todas.
+    pub layers: Option<&'a [Rgb]>,
+    /// Dibujar las capas de imagen con el tramado real de la capa (modo, intervalo, ajustes) en
+    /// vez de en grises suaves.
+    pub dither: bool,
 }
 
 pub struct Rendered {
@@ -121,6 +126,11 @@ fn is_drawn(doc: &Document, o: &DesignObject) -> bool {
     !o.hidden && doc.layer(o.layer).is_none_or(|l| l.visible)
 }
 
+/// ¿Entra la capa del objeto en el filtro de capas de la vista?
+fn in_layers(req: &RenderRequest, o: &DesignObject) -> bool {
+    req.layers.is_none_or(|ls| ls.contains(&o.layer))
+}
+
 pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
     let [x0, y0, x1, y1] = req.view;
     let (vw, vh) = (x1 - x0, y1 - y0);
@@ -186,20 +196,32 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
             let ObjectKind::Image(img) = &o.kind else {
                 continue;
             };
-            if req.only.is_some_and(|s| !s.contains(&i)) || !is_drawn(req.doc, o) {
+            if req.only.is_some_and(|s| !s.contains(&i))
+                || !is_drawn(req.doc, o)
+                || !in_layers(req, o)
+            {
                 continue;
             }
             if !o.bounds().is_some_and(|b| overlaps(&b, &req.view)) {
                 continue;
             }
-            let adjust = req
+            let resolved = req
                 .doc
                 .layer(o.layer)
                 .filter(|l| l.mode == LayerMode::Image)
-                .and_then(|l| tlaku_pipeline::resolve_image(l).ok())
-                .map(|r| r.adjust);
-            match draw_image(&mut pixmap, o, img, &load, adjust, scale, [x0, y1]) {
-                Ok(()) => images_drawn += 1,
+                .and_then(|l| tlaku_pipeline::resolve_image(l).ok());
+            let adjust = resolved.as_ref().map(|r| r.adjust);
+            let screen = resolved
+                .as_ref()
+                .filter(|_| req.dither)
+                .map(|r| (r.mode, r.interval_mm));
+            match draw_image(&mut pixmap, o, img, &load, adjust, screen, scale, [x0, y1]) {
+                Ok(note) => {
+                    images_drawn += 1;
+                    if let Some(n) = note {
+                        warnings.push(format!("Image '{}': {n}", o.id));
+                    }
+                }
                 Err(e) => {
                     warnings.push(format!("Image '{}' is drawn only as its frame: {e}", o.id))
                 }
@@ -207,7 +229,8 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
         }
     }
     for (i, o) in req.doc.objects.iter().enumerate() {
-        if req.only.is_some_and(|s| !s.contains(&i)) || !is_drawn(req.doc, o) {
+        if req.only.is_some_and(|s| !s.contains(&i)) || !is_drawn(req.doc, o) || !in_layers(req, o)
+        {
             continue;
         }
         let Some(bounds) = o.bounds() else { continue };
@@ -281,16 +304,21 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
 
 /// Dibuja una imagen raster en su sitio. Se reduce al tamaño con que se verá (no se decodifica
 /// ni se pinta más de lo que cabe en el PNG). `adjust` aplica brillo, contraste, gamma e inversión
-/// de la capa de imagen y deja la imagen en grises (como se grabaría).
+/// de la capa de imagen y deja la imagen en grises (como se grabaría). Con `screen` (modo e
+/// intervalo de la capa) se dibuja el tramado: el motor de grabado, a la rejilla de la capa o, si
+/// el PNG no la resuelve, a la más fina que cabe (así cada punto sale con su tono de gris real).
+/// Devuelve una nota si el tramado salió más grueso que el real.
+#[allow(clippy::too_many_arguments)]
 fn draw_image(
     pixmap: &mut Pixmap,
     obj: &DesignObject,
     img: &tlaku_doc::ImageObject,
     load: &ImageLoader<'_>,
     adjust: Option<tlaku_raster::ImageAdjust>,
+    screen: Option<(tlaku_raster::RasterMode, f64)>,
     scale: f64,
     origin: [f64; 2],
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let loaded = load(&img.source_path)?;
     let [w, h] = img.size_mm;
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
@@ -300,6 +328,69 @@ fn draw_image(
     let t = &obj.transform;
     let out_w = (w * t[0].hypot(t[1]) * scale).ceil().clamp(1.0, 4096.0) as u32;
     let out_h = (h * t[2].hypot(t[3]) * scale).ceil().clamp(1.0, 4096.0) as u32;
+    let mut note = None;
+    let dither = match (screen, adjust) {
+        (Some((mode, interval)), Some(a)) => {
+            let (pw_mm, ph_mm) = (w * t[0].hypot(t[1]), h * t[2].hypot(t[3]));
+            // Rejilla de la capa, o la más fina que el PNG distingue (un punto por píxel).
+            let eff = interval
+                .max(1.0 / scale)
+                .max(pw_mm / 4096.0)
+                .max(ph_mm / 4096.0);
+            if eff > interval * (1.0 + 1e-9) {
+                note = Some(format!(
+                    "dithering drawn on a {} mm grid (the layer engraves at {} mm); zoom in with region_mm to see the real dots.",
+                    r3(eff),
+                    r3(interval)
+                ));
+            }
+            Some((mode, eff, pw_mm, ph_mm, a))
+        }
+        _ => None,
+    };
+    if let Some((mode, eff, pw_mm, ph_mm, a)) = dither {
+        let cols = (pw_mm / eff).round().max(1.0) as u32;
+        let rows = (ph_mm / eff).round().max(1.0) as u32;
+        let source = (loaded.width(), loaded.height());
+        let small = if source.0 > cols || source.1 > rows {
+            loaded.resize_exact(
+                cols.min(source.0),
+                rows.min(source.1),
+                image::imageops::FilterType::Triangle,
+            )
+        } else {
+            loaded
+        };
+        // Los radios de realce y de quitar motas se dan en píxeles de la imagen original.
+        let factor = ((f64::from(source.0) * f64::from(source.1))
+            / (f64::from(cols) * f64::from(rows)))
+        .sqrt()
+        .max(1.0);
+        let adj = tlaku_raster::ImageAdjust {
+            enhance_radius_px: (f64::from(a.enhance_radius_px) / factor) as f32,
+            denoise_px: if a.denoise_px > 0 {
+                (f64::from(a.denoise_px) / factor).ceil().max(1.0) as u32
+            } else {
+                0
+            },
+            ..a
+        };
+        let gray = tlaku_raster::gray::from_dynamic(&small, tlaku_raster::Luma::Rec709);
+        let opts = tlaku_raster::ProcessOptions {
+            adjust: adj,
+            sampling: tlaku_raster::Sampling::Interval(eff),
+            mode,
+            serpentine: true,
+        };
+        let bitmap = tlaku_raster::process(&gray, pw_mm, ph_mm, &opts)?;
+        let mut out = image::RgbaImage::new(bitmap.width as u32, bitmap.height as u32);
+        // Potencia 0..1 (0 = apagado = papel); el punto grabado se ve negro.
+        for (px, v) in out.pixels_mut().zip(&bitmap.data) {
+            let c = ((1.0 - v.clamp(0.0, 1.0)) * 255.0).round() as u8;
+            *px = image::Rgba([c, c, c, 255]);
+        }
+        return paint_picture(pixmap, obj, img, out, scale, origin, true).map(|()| note);
+    }
     let small = if loaded.width() > out_w || loaded.height() > out_h {
         loaded.resize_exact(
             out_w.min(loaded.width()),
@@ -328,6 +419,22 @@ fn draw_image(
         }
         None => small.to_rgba8(),
     };
+    paint_picture(pixmap, obj, img, rgba, scale, origin, false).map(|()| note)
+}
+
+/// Pinta `rgba` (la imagen ya lista, fila 0 arriba) sobre el recuadro del objeto. Con `sharp` sin
+/// suavizar al ampliar (cada punto del tramado se queda como punto).
+fn paint_picture(
+    pixmap: &mut Pixmap,
+    obj: &DesignObject,
+    img: &tlaku_doc::ImageObject,
+    rgba: image::RgbaImage,
+    scale: f64,
+    origin: [f64; 2],
+    sharp: bool,
+) -> Result<(), String> {
+    let [w, h] = img.size_mm;
+    let t = &obj.transform;
     let (pw, ph) = (rgba.width(), rgba.height());
     let mut tex = Pixmap::new(pw, ph).ok_or("cannot allocate the picture")?;
     for (dst, src) in tex.pixels_mut().iter_mut().zip(rgba.pixels()) {
@@ -359,7 +466,11 @@ fn draw_image(
         shader: Pattern::new(
             tex.as_ref(),
             SpreadMode::Pad,
-            FilterQuality::Bilinear,
+            if sharp {
+                FilterQuality::Nearest
+            } else {
+                FilterQuality::Bilinear
+            },
             1.0,
             Transform::identity(),
         ),

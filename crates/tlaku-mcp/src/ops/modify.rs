@@ -1,6 +1,8 @@
 //! Operaciones que cambian objetos que ya existen (o los combinan): `transform`, `boolean`,
 //! `offset`, `close`, `delete`, `duplicate`, `set_layer`.
 
+use super::clean::set_world_paths;
+use super::morph::{join_of, some_ids};
 use super::{Batch, Effects, FLATTEN_MM, IdList, new_object};
 use crate::describe::subpaths;
 use crate::error::{ToolError, ToolResult};
@@ -13,7 +15,7 @@ use tlaku_core::bezpath::{BezPath, PathSeg};
 use tlaku_core::{Bounds, Point, Polyline};
 use tlaku_doc::affine::{self, Transform};
 use tlaku_doc::{DesignObject, ObjectKind, VectorObject};
-use tlaku_geom::{BoolOp, Join};
+use tlaku_geom::BoolOp;
 
 // ---------------------------------------------------------------------------------------------
 // Ayudas comunes
@@ -373,18 +375,21 @@ pub enum JoinArg {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct OffsetOp {
-    /// Object or group ids; their closed shapes are offset together (overlaps merge).
+    /// Object or group ids; their closed shapes are offset together (overlaps merge) unless each.
     pub ids: IdList,
     /// Distance in mm: positive grows the shapes outward (holes shrink), negative shrinks them.
     pub distance_mm: f64,
     /// Corner style. Default round.
     pub join: Option<JoinArg>,
-    /// Id for the resulting object (default `offset_1`...).
+    /// Id for the resulting object (default `offset_1`...); with each, the base: `<result>_1`...
     pub result: Option<String>,
-    /// Layer of the result. Default: the layer of the first object.
+    /// Layer of the result. Default: the layer of the first object (with each, of each one).
     pub layer: Option<LayerRef>,
-    /// Keep the input objects. Default true (an offset is usually an extra outline).
+    /// Keep the input objects. Default true (an offset is usually an extra outline). With each
+    /// and false, each object changes in place (same id).
     pub keep_inputs: Option<bool>,
+    /// One result per object, nothing merges (shrink all puzzle pieces by the kerf). Default false.
+    pub each: Option<bool>,
 }
 
 pub fn offset(b: &mut Batch, p: &OffsetOp) -> ToolResult<Effects> {
@@ -400,16 +405,15 @@ pub fn offset(b: &mut Batch, p: &OffsetOp) -> ToolResult<Effects> {
     } else {
         b.mutable_targets(&p.ids.to_vec())?
     };
+    if p.each.unwrap_or(false) {
+        return offset_each(b, p, idx, keep);
+    }
     let mut notes = Vec::new();
     let polys = b.closed_polylines(&idx, &mut notes);
     if polys.is_empty() {
         fail!("The objects have no closed contours to offset. Use {{\"op\":\"close\"}} first.");
     }
-    let join = match p.join.unwrap_or(JoinArg::Round) {
-        JoinArg::Round => Join::Round,
-        JoinArg::Miter => Join::Miter { limit: 4.0 },
-        JoinArg::Bevel => Join::Bevel,
-    };
+    let join = join_of(p.join);
     let out = tlaku_geom::offset(&polys, p.distance_mm, join, FLATTEN_MM);
     if out.is_empty() {
         fail!(
@@ -436,6 +440,80 @@ pub fn offset(b: &mut Batch, p: &OffsetOp) -> ToolResult<Effects> {
         notes,
         ..Effects::default()
     })
+}
+
+/// `offset` con `each`: un resultado por objeto, sin fundir nada.
+fn offset_each(b: &mut Batch, p: &OffsetOp, idx: Vec<usize>, keep: bool) -> ToolResult<Effects> {
+    let join = join_of(p.join);
+    let forced = match &p.layer {
+        Some(l) => Some(resolve_layer(&mut b.doc, l, true)?),
+        None => None,
+    };
+    let base = p.result.as_deref().unwrap_or("offset");
+    super::check_id(base)?;
+    let mut notes = Vec::new();
+    let mut fx = Effects::default();
+    let (mut vanished, mut no_closed) = (Vec::new(), Vec::new());
+    let mut new_objects: Vec<DesignObject> = Vec::new();
+    for i in idx {
+        let id = b.doc.objects[i].id.clone();
+        let polys = b.closed_polylines(&[i], &mut notes);
+        if polys.is_empty() {
+            no_closed.push(id);
+            continue;
+        }
+        let out = tlaku_geom::offset(&polys, p.distance_mm, join, FLATTEN_MM);
+        if out.is_empty() {
+            vanished.push(id);
+            continue;
+        }
+        if keep {
+            let layer = forced.unwrap_or(b.doc.objects[i].layer);
+            let new_id = b.fresh_id(base);
+            new_objects.push(new_object(new_id.clone(), layer, vector_from(&out)));
+            fx.created.push(new_id);
+        } else if matches!(b.doc.objects[i].kind, ObjectKind::Vector(_)) {
+            set_world_paths(
+                &mut b.doc.objects[i],
+                out.iter().map(BezPath::from).collect(),
+            );
+            if let Some(c) = forced {
+                b.doc.objects[i].layer = c;
+            }
+            fx.changed.push(id);
+        } else {
+            notes.push(format!(
+                "'{id}' is not a vector shape (text, image) so it cannot be changed in place; use keep_inputs true."
+            ));
+        }
+    }
+    for o in new_objects {
+        b.push(o);
+    }
+    if !vanished.is_empty() {
+        notes.push(format!(
+            "{} object(s) vanish with distance_mm {} and were skipped: {}.",
+            vanished.len(),
+            p.distance_mm,
+            some_ids(&vanished, 6)
+        ));
+    }
+    if !no_closed.is_empty() {
+        notes.push(format!(
+            "{} object(s) have no closed contour and were skipped: {}.",
+            no_closed.len(),
+            some_ids(&no_closed, 6)
+        ));
+    }
+    if fx.created.is_empty() && fx.changed.is_empty() {
+        fail!(
+            "The offset of {} mm produced nothing: {}",
+            p.distance_mm,
+            notes.first().map_or("no closed contours.", String::as_str)
+        );
+    }
+    fx.notes = notes;
+    Ok(fx)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -527,7 +605,7 @@ pub fn close(b: &mut Batch, p: &CloseOp) -> ToolResult<Effects> {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct DeleteOp {
-    /// Object or group ids to delete.
+    /// Object or group ids to delete (`prefix_*` works).
     pub ids: IdList,
 }
 
@@ -547,7 +625,7 @@ pub struct DuplicateOp {
     /// Object or group ids to copy.
     pub ids: IdList,
     /// Ids for the copies, one per source object in document order (only with count 1).
-    /// Default: `<id>_copy_1`, `<id>_copy_2`...
+    /// Default (also when empty): `<id>_copy_1`, `<id>_copy_2`...
     pub new_ids: Option<IdList>,
     /// Displacement `[dx, dy]` in mm between one copy and the next. Default `[0, 0]` (copies on
     /// top of the original).
@@ -578,7 +656,12 @@ pub fn duplicate(b: &mut Batch, p: &DuplicateOp) -> ToolResult<Effects> {
         fail!("count must be between 1 and 500 (got {count}).");
     }
     let [dx, dy] = check_pair("offset_mm", p.offset_mm.unwrap_or([0.0, 0.0]))?;
-    let given: Option<Vec<String>> = p.new_ids.as_ref().map(IdList::to_vec);
+    // `new_ids` vacío vale como ausente: los ids se generan solos (y se devuelven en `created`).
+    let given: Option<Vec<String>> = p
+        .new_ids
+        .as_ref()
+        .map(IdList::to_vec)
+        .filter(|g| !g.is_empty());
     if let Some(g) = &given
         && (count != 1 || g.len() != idx.len())
     {

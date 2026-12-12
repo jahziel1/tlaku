@@ -11,8 +11,10 @@ use super::{finish, reply};
 use crate::describe::{BBox, bbox_of, layer_name, r3};
 use crate::error::ToolResult;
 use crate::fail;
-use crate::layers::{LayerRef, resolve_layer};
-use crate::ops::{Batch, check_id, positive};
+use crate::layers::{LayerRef, resolve_layer_as};
+use crate::ops::{
+    Batch, PieceStats, check_id, compact_ids, filter_by_names, id_range, piece_stats, positive,
+};
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
 use rmcp::ErrorData;
@@ -25,6 +27,9 @@ use std::path::Path;
 use tlaku_doc::{LayerMode, ObjectKind, affine};
 
 /// Formatos vectoriales que acepta (los mismos que `tlaku_open_document`, sin `.tlaku`).
+/// Nombres de elementos SVG que lista la respuesta (con `full_ids` salen todos).
+const MAX_NAMES: usize = 100;
+
 const DESIGN_EXTS: &[&str] = &["svg", "dxf", "pdf", "ai", "lbrn", "lbrn2"];
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -50,6 +55,13 @@ pub struct ImportDesignInput {
     /// state or part is its own object. `names` in the reply maps object id to the element's
     /// name (inkscape:label, `<title>` or id). Default false.
     pub one_object_per_element: Option<bool>,
+    /// SVG only: import just elements with these names (inkscape:label, `<title>`, id, or the
+    /// nearest named group's id); `abc*` is a prefix. Implies one_object_per_element.
+    pub only: Option<Vec<String>>,
+    /// SVG only: leave out elements with these names (same rules as only): labels, sea...
+    pub skip: Option<Vec<String>>,
+    /// List every created id and name (default: the first 20 ids, 100 names).
+    pub full_ids: Option<bool>,
     /// Revision you based the call on; if the document moved on, the call fails with a conflict.
     pub base_revision: Option<u64>,
     /// Short description for tlaku_undo and the change history.
@@ -61,8 +73,14 @@ pub struct ImportDesignOutput {
     pub doc_id: String,
     /// Revision after the call.
     pub revision: u64,
-    /// Ids of the objects created.
+    /// Ids of the objects created (first 20 when there are more; use group, or full_ids).
     pub created: Vec<String>,
+    /// How many created ids are not listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_more: Option<usize>,
+    /// First .. last id and total, when the list is cut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_range: Option<String>,
     /// Group id when several objects were created; use it as an id in apply_ops to move or scale
     /// them together.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,6 +94,10 @@ pub struct ImportDesignOutput {
     /// SVG with one_object_per_element: object id -> name of the SVG element (label, title or id).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub names: Option<std::collections::BTreeMap<String, String>>,
+    /// Loose pieces, holes and open lines of what was imported (a lace-like file shows thousands
+    /// of tiny pieces).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material: Option<PieceStats>,
     /// Size the file had before scaling `[w, h]` in mm.
     pub file_size_mm: [f64; 2],
     /// Factor applied to the size of the file (1 = real size).
@@ -90,7 +112,8 @@ impl TlakuServer {
         description = "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works \
 on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and \
 optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one \
-layer per color of the file; with layer, all of them to that layer. Returns the ids, group, layers and box in mm. For a bitmap \
+layer per color of the file; with layer, all of them to that layer. SVG: only/skip import just some named elements. \
+The reply counts loose pieces and holes. Returns the ids, group, layers and box in mm. For a bitmap \
 use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
         input_schema = schema_of::<ImportDesignInput>(),
         output_schema = schema_of::<ImportDesignOutput>(),
@@ -146,11 +169,22 @@ impl TlakuServer {
         let file = self.shared.allowed.resolve_read(&input.path, DESIGN_EXTS)?;
         self.edit_doc(&input.doc_id, |d| {
             d.check_base(input.base_revision)?;
-            let per_element = input.one_object_per_element.unwrap_or(false);
+            let filtered = input.only.as_ref().is_some_and(|v| !v.is_empty())
+                || input.skip.as_ref().is_some_and(|v| !v.is_empty());
+            let per_element = input.one_object_per_element.unwrap_or(false) || filtered;
             let (imported, mut names) = crate::project::import_untrusted_named(&file, per_element)?;
             let mut warnings = imported.warnings;
             let mut objects = imported.objects;
             names.resize(objects.len(), None);
+            let removed = filter_by_names(
+                &mut objects,
+                &mut names,
+                input.only.as_deref(),
+                input.skip.as_deref(),
+            )?;
+            if removed > 0 {
+                warnings.push(format!("only/skip left out {removed} element(s)."));
+            }
             if objects.is_empty() {
                 fail!("The file has nothing to import.");
             }
@@ -184,7 +218,14 @@ impl TlakuServer {
             let mut batch = Batch::new(d.doc.clone(), &self.shared.allowed);
             // Capas: una sola si se pidió; si no, las del archivo (las que falten en el documento).
             let forced = match &input.layer {
-                Some(l) => Some(resolve_layer(&mut batch.doc, l, true)?),
+                Some(l) => {
+                    let all_images = objects.iter().all(|o| matches!(o.kind, ObjectKind::Image(_)));
+                    Some(resolve_layer_as(
+                        &mut batch.doc,
+                        l,
+                        all_images.then_some(LayerMode::Image),
+                    )?)
+                }
                 None => {
                     for l in imported.new_layers {
                         if batch.doc.layer(l.color).is_none() {
@@ -247,13 +288,13 @@ impl TlakuServer {
                     o.layer = c;
                 } else if batch.doc.layer(o.layer).is_none() {
                     // Capa que el archivo no declaró: se crea con los ajustes por defecto.
-                    resolve_layer(
+                    resolve_layer_as(
                         &mut batch.doc,
                         &LayerRef::Name(format!(
                             "#{:02x}{:02x}{:02x}",
                             o.layer.0, o.layer.1, o.layer.2
                         )),
-                        true,
+                        matches!(o.kind, ObjectKind::Image(_)).then_some(LayerMode::Image),
                     )?;
                 }
                 let mode = batch.doc.layer(o.layer).map(|l| l.mode);
@@ -289,6 +330,7 @@ impl TlakuServer {
                 );
             }
             let group = many.then(|| base.clone());
+            let material = piece_stats(&objects);
             for o in objects {
                 batch.push(o);
             }
@@ -311,22 +353,38 @@ impl TlakuServer {
                 .clone()
                 .unwrap_or_else(|| format!("Agent: import {name}"));
             let revision = d.commit(new_doc, &label);
+            let full = input.full_ids.unwrap_or(false);
+            let created_range = id_range(&created).filter(|_| !full);
+            let (created, created_more) = compact_ids(created, full);
+            if !full && named_ids.len() > MAX_NAMES {
+                let drop: Vec<String> = named_ids.keys().skip(MAX_NAMES).cloned().collect();
+                for k in &drop {
+                    named_ids.remove(k);
+                }
+                warnings.push(format!(
+                    "names lists only {MAX_NAMES} of {} elements; pass full_ids: true for all of them, or use only/skip.",
+                    MAX_NAMES + drop.len()
+                ));
+            }
             let out = ImportDesignOutput {
                 doc_id: d.id.clone(),
                 revision,
                 created,
+                created_more: (created_more > 0).then_some(created_more),
+                created_range,
                 group,
                 layers,
                 bbox_mm: bbox,
                 size_mm: [r3(bbox[2] - bbox[0]), r3(bbox[3] - bbox[1])],
                 names: (!named_ids.is_empty()).then_some(named_ids),
+                material,
                 file_size_mm: [r3(src_w), r3(src_h)],
                 scale: r3(k),
                 warnings,
             };
             let mut text = format!(
                 "Imported {name}: {} object(s) in layer(s) {}, box [{}, {}, {}, {}] mm = {} x {} mm (the file is {} x {} mm, scale {}), rev {}. Ids: {}{}.",
-                out.created.len(),
+                out.created.len() + out.created_more.unwrap_or(0),
                 out.layers.join(", "),
                 out.bbox_mm[0],
                 out.bbox_mm[1],
@@ -339,7 +397,14 @@ impl TlakuServer {
                 out.scale,
                 out.revision,
                 if out.created.len() > 8 {
-                    format!("{} … (+{} more)", out.created[..8].join(", "), out.created.len() - 8)
+                    format!(
+                        "{} … (+{} more{})",
+                        out.created[..8].join(", "),
+                        out.created.len() - 8 + out.created_more.unwrap_or(0),
+                        out.created_range
+                            .as_ref()
+                            .map_or(String::new(), |r| format!(", {r}"))
+                    )
                 } else {
                     out.created.join(", ")
                 },
@@ -353,6 +418,9 @@ impl TlakuServer {
                 if let Some(note) = crate::svg_names::names_note(&pairs) {
                     text.push_str(&format!("\n{note}"));
                 }
+            }
+            if let Some(m) = &out.material {
+                text.push_str(&format!("\n{}", m.sentence()));
             }
             for w in &out.warnings {
                 text.push_str(&format!("\nWarning: {w}"));

@@ -141,6 +141,28 @@ pub fn polygon_mask(w: u32, h: u32, points: &[[f64; 2]]) -> Vec<bool> {
     mask
 }
 
+/// Polígono que aproxima una elipse `[cx, cy, rx, ry]` (píxeles): 180 vértices, con un error
+/// de menos de 0,0002 radios.
+pub fn ellipse_polygon(e: [f64; 4]) -> Vec<[f64; 2]> {
+    const N: usize = 180;
+    (0..N)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / N as f64;
+            [e[0] + e[2] * a.cos(), e[1] + e[3] * a.sin()]
+        })
+        .collect()
+}
+
+/// Comprueba una elipse `[cx, cy, rx, ry]`: números finitos y radios mayores que 0.
+pub fn check_ellipse(name: &str, e: [f64; 4]) -> Result<(), String> {
+    if e.iter().any(|v| !v.is_finite()) || e[2] <= 0.0 || e[3] <= 0.0 {
+        return Err(format!(
+            "{name} must be [cx, cy, rx, ry] in pixels of the original image (center and radii), finite, with rx and ry above 0."
+        ));
+    }
+    Ok(())
+}
+
 /// Imagen en blanco y negro para el calcador: negro (tinta) donde la luminancia cae en la banda
 /// y, si hay máscara, dentro de la región; blanco en el resto.
 pub fn band_image(gray: &GrayImage, mask: Option<&[bool]>, band: &Band) -> DynamicImage {
@@ -187,6 +209,19 @@ mod tests {
                 .iter()
                 .all(|b| b.lo == 0.0)
         );
+    }
+
+    #[test]
+    fn an_ellipse_polygon_masks_the_expected_area() {
+        let poly = ellipse_polygon([50.0, 40.0, 30.0, 20.0]);
+        let m = polygon_mask(100, 80, &poly);
+        let area = m.iter().filter(|v| **v).count() as f64;
+        let exact = std::f64::consts::PI * 30.0 * 20.0;
+        assert!((area - exact).abs() / exact < 0.01, "{area} vs {exact}");
+        assert!(m[40 * 100 + 50] && !m[0] && !m[40 * 100 + 85]);
+        assert!(check_ellipse("e", [1.0, 1.0, 0.0, 3.0]).is_err());
+        assert!(check_ellipse("e", [1.0, f64::NAN, 2.0, 3.0]).is_err());
+        assert!(check_ellipse("e", [1.0, 1.0, 2.0, 3.0]).is_ok());
     }
 
     #[test]

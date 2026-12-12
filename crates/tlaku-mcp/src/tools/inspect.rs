@@ -255,7 +255,8 @@ tlaku_render_view + tlaku_compare_with_reference."
 engrave the raster with tlaku_import_image. Cutting thin strokes rarely works: check with tlaku_check_design and min_width_mm."
         ),
         Kind::Photo => "Engrave it as a raster: tlaku_import_image at the real size (ask the user) into an image layer. Do not trace it; \
-a trace of a photo is thousands of specks. For a cut outline around it, trace a separate silhouette or draw the outline with primitives."
+a trace of a photo is thousands of specks. For a cut outline around it, trace a separate silhouette or draw the outline with primitives. \
+For layered art (by depth or color, e.g. wood layers), run tlaku_segment_image, then tlaku_trace_image with image_frame_mm."
             .to_string(),
         Kind::Mixed => format!(
             "Decide with the user: trace (threshold {thr}, invert {inv}, a little blur_px) if only the two-tone shape matters, \

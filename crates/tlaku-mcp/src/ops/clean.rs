@@ -43,6 +43,21 @@ pub(super) fn set_world_paths(o: &mut DesignObject, paths: Vec<BezPath>) {
     o.array = None;
 }
 
+/// Área (mm2) y ancho medio (mm, 2 x área / perímetro) por debajo de los cuales una pieza suelta es
+/// una astilla del trazado y no una pieza real.
+const SLIVER_AREA_MM2: f64 = 0.05;
+const SLIVER_WIDTH_MM: f64 = 0.1;
+
+/// ¿Es el contorno cerrado una astilla (muy pequeña o muy delgada)?
+fn is_sliver(f: &Polyline) -> bool {
+    let area = signed_area(&f.points).abs();
+    let n = f.points.len();
+    let perimeter: f64 = (0..n)
+        .map(|i| f.points[i].dist(f.points[(i + 1) % n]))
+        .sum();
+    area < SLIVER_AREA_MM2 || (perimeter > 0.0 && 2.0 * area / perimeter < SLIVER_WIDTH_MM)
+}
+
 /// Primer contorno aplanado de un subtrayecto (uno solo por construcción).
 pub(super) fn flat_of(sub: &BezPath) -> Polyline {
     sub.flatten(FLAT_MM).into_iter().next().unwrap_or(Polyline {
@@ -324,13 +339,29 @@ pub fn fill_holes(b: &mut Batch, p: &FillHolesOp) -> ToolResult<Effects> {
             }
         }
         let nested = drop_nested(&mut drop, &parent);
+        // Astillas: contornos exteriores de área insignificante (o de ancho medio mínimo) que el
+        // trazado deja junto a la pieza; se descartan si queda al menos una pieza real.
+        let slivers: Vec<usize> = (0..n)
+            .filter(|&k| usable[k] && !drop[k] && depth[k] == 0 && is_sliver(&flats[k]))
+            .collect();
+        let real_outers = (0..n)
+            .filter(|&k| usable[k] && !drop[k] && depth[k] == 0)
+            .count();
+        let mut slivers_dropped = 0usize;
+        if !slivers.is_empty() && slivers.len() < real_outers {
+            for &k in &slivers {
+                drop[k] = true;
+            }
+            slivers_dropped = slivers.len();
+            drop_nested(&mut drop, &parent);
+        }
         if open > 0 {
             fx.notes.push(format!(
                 "'{id}' has {open} open contour(s), which stay as they are and do not count as an outline. \
                  If the outer outline is open, close it first (close, or offset) and run fill_holes again."
             ));
         }
-        if holes == 0 {
+        if holes == 0 && slivers_dropped == 0 {
             fx.notes
                 .push(format!("'{id}': no holes to fill; unchanged."));
             continue;
@@ -347,8 +378,16 @@ pub fn fill_holes(b: &mut Batch, p: &FillHolesOp) -> ToolResult<Effects> {
         } else {
             String::new()
         };
-        fx.notes
-            .push(format!("'{id}': filled {holes} hole(s){extra}."));
+        let slivers_note = if slivers_dropped > 0 {
+            format!(
+                "; discarded {slivers_dropped} sliver piece(s) (area under {SLIVER_AREA_MM2} mm2 or narrower than {SLIVER_WIDTH_MM} mm)"
+            )
+        } else {
+            String::new()
+        };
+        fx.notes.push(format!(
+            "'{id}': filled {holes} hole(s){extra}{slivers_note}."
+        ));
         fx.changed.push(id);
     }
     Ok(fx)

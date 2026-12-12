@@ -12,6 +12,7 @@ use super::{finish, reply};
 use crate::describe::{BBox, bbox_of, doc_bbox, r3};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
+use crate::quality::{SHEET_GAP_MM, SheetLayout};
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
 use rmcp::ErrorData;
@@ -33,8 +34,6 @@ use tlaku_nest::{
 
 /// Error máximo (mm) al aplanar las curvas de las piezas (el mismo que usa la app).
 const TOLERANCE_MM: f64 = 0.01;
-/// Separación entre hojas contiguas (mm), como en la app.
-const SHEET_GAP_MM: f64 = 20.0;
 /// Tope de hojas nuevas (el de la app).
 const MAX_SHEETS: u32 = 50;
 /// Espera máxima por omisión y límites del cálculo (s).
@@ -80,7 +79,7 @@ pub struct ArrangeInput {
     /// Copies of EACH piece to place (1 to 2000 in total, original included). Default 1.
     pub copies: Option<u32>,
     /// Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out
-    /// to the right of the first with a 20 mm gap. Default 1.
+    /// to the right of the first with a 20 mm gap (check_design checks each piece against its sheet). Default 1.
     pub max_sheets: Option<u32>,
     /// Longest the search runs, in seconds (1 to 120). It stops earlier when it stops improving.
     /// Default 10.
@@ -582,6 +581,7 @@ impl TlakuServer {
 
         // 2. Cálculo (CPU) en un hilo aparte.
         let multi_sheet = plan.max_sheets > 1;
+        let sheet_size = plan.sheet;
         let (sol, pieces) = {
             let doc = doc.clone();
             tokio::task::spawn_blocking(move || {
@@ -648,10 +648,17 @@ impl TlakuServer {
         let document_bbox = doc_bbox(if applied { &new_doc } else { &doc });
 
         // 3. Aplicar como un solo paso; si el documento cambió mientras tanto, es un conflicto.
+        // Con varias hojas se anota cuáles son, para que `tlaku_check_design` revise cada pieza
+        // contra su hoja y no contra la cama.
+        let sheets_used = sol.sheets.len();
         let (doc_id, revision) = if applied {
             self.edit_doc(&input.doc_id, |d| {
                 d.check_base(Some(base))?;
                 let rev = d.commit(new_doc, &label);
+                d.sheets = (sheets_used > 1).then_some(SheetLayout {
+                    size_mm: sheet_size,
+                    count: Some(sheets_used),
+                });
                 Ok((d.id.clone(), rev))
             })
             .await?
