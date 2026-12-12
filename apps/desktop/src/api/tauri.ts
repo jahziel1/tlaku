@@ -156,6 +156,7 @@ export function createTauriApi(): LaserApi {
     recognizeShape: (a) => call('recognizeShape', a),
     listGenerators: () => call('listGenerators'),
     generatePart: (a) => call('generatePart', a),
+    applyEdgeJoint: (a) => call('applyEdgeJoint', a),
     tangentCircles: (a) => call('tangentCircles', a),
     traceImage: (a) => call('traceImage', a),
     traceImageBytes: (a) => call('traceImageBytes', a),

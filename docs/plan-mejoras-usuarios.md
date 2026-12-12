@@ -135,8 +135,20 @@ Insertar y Regenerar; manual [03g](manual/03g-generadores-de-piezas.md), mapa en
   y cerrado con cola de milano o a tope. El largo de la tira es el perímetro de la línea media (`R - T/2`), no el del
   contorno exterior. Falta validarla en material real (radio mínimo de doblez por material y patrón).
 - **Uniones sueltas:** cola de milano plana (ángulo, cuello, profundidad, número, holgura) y pestaña-ranura (ranuras
-  pasantes con holgura) como piezas de ejemplo; complementariedad y holgura probadas. Pendiente: aplicarlas a una arista
-  de un objeto seleccionado del documento.
+  pasantes con holgura) como piezas de ejemplo; complementariedad y holgura probadas.
+- **Uniones en una arista del diseño:** `crates/tlaku-parts/src/edge_joints.rs` aplica dedos (mismo reparto `Cells` de
+  las cajas, extremos a ras), cola de milano (mismo trapecio y holgura de `joints.rs`) o pestañas con ranuras pasantes
+  a una **arista recta** de un contorno cerrado de un objeto que ya existe, y la contraparte a otra arista de la misma
+  longitud (otro objeto o el mismo). Las curvas de las demás aristas se conservan; la holgura va solo en el lado
+  hembra. Comando `apply_edge_joint` (`src-tauri/src/edit/edge_joints.rs`: hornea el `transform`, devuelve los objetos
+  con el mismo id y los errores en `error`) y diálogo «Herramientas > Uniones en arista…» (aristas por número con su
+  largo y lado, vista previa con las aristas resaltadas, un solo paso de deshacer; manual
+  [03g](manual/03g-generadores-de-piezas.md#uniones-en-la-arista-de-un-objeto-tuyo)). Probado: macho y hembra
+  rellenan el mismo espacio sin traslape con holgura 0 y dejan `fit/2` de aire por lado con holgura; errores de arista
+  curva o corta, contorno abierto, dientes que no caben, ranuras fuera del objeto, cruces y longitudes distintas. Se
+  prueba en el mock y en el motor; **no se ha cortado en material real**. Pendiente: resaltar la arista sobre el
+  lienzo (hoy va en la vista previa del diálogo y por número), elegir la arista con un clic, y el modo de dientes
+  «caja» con las esquinas dentadas (hoy los extremos quedan a ras y la unión es de un solo plano).
 - **Pieza de prueba de encaje:** placa de 13 ranuras (grosor o diente ± pasos de 0,05 mm, valores grabados) y un macho.
 - **Engranajes (2c):** `crates/tlaku-parts/src/gears/` (`involute.rs` = perfil, `mod.rs` = parámetros y piezas). Engranaje recto
   de evolvente por módulo o paso diametral (14,5°/20°/25°), holgura de cabeza, juego (adelgaza cada diente `b/2`: el par
@@ -1041,7 +1053,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 | Mejora | Estado | Viabilidad | Demanda | Esfuerzo |
 |---|---|---|---|---|
 | 1. Pestañas | **Hecho** (v0.1.0: pestañas de documentos en una misma ventana, `features/tabs/`; «Nueva ventana» en el menú, D19; arrastrar/copiar/mover objetos entre pestañas) | Media (rediseño del estado por documento) | Alta (33, 24 votos; 8 486 vistas) | L (S la barra de documentos) |
-| 2. Generadores de piezas | **Hecho en lo técnico (v0.1.0 a v0.1.8 y siguientes)**: cajas con dientes, divisores, patas con pestañas, bandejas con divisores y guías de cajón, bisagras, engranajes con corrección de perfil (y cabeza acortada sola con 6 a 8 dientes), uniones y caja redondeada en `crates/tlaku-parts`; falta validar con material real y aplicar uniones a una arista del diseño | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
+| 2. Generadores de piezas | **Hecho en lo técnico (v0.1.0 a v0.1.8 y siguientes)**: cajas con dientes, divisores, patas con pestañas, bandejas con divisores y guías de cajón, bisagras, engranajes con corrección de perfil (y cabeza acortada sola con 6 a 8 dientes), uniones y caja redondeada en `crates/tlaku-parts`; uniones en una arista de un objeto del diseño (dedos, cola de milano, pestañas); falta validar con material real y elegir la arista sobre el lienzo | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
 | 3. Calculadora de costos | **Hecho**, con cotización imprimible para el cliente | Alta | Media-alta (30 y 27 votos) | S-M |
 | 4. Cola e historial | **Hecho** (historial en archivo con ajustes, cola guiada, retomar tras un cierre) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |
 | 5. Biblioteca comunitaria | **Hecho en lo técnico (Ola D)**: catálogo publicado, navegador y caché sin conexión; **firma Ed25519 implementada** (inactiva hasta que el autor cree la llave y la ponga en `catalog.pub`); faltan aportes reales (0) | Alta técnicamente; depende de la masa crítica | Media implícita (foros) | M |

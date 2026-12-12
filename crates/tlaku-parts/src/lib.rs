@@ -12,6 +12,7 @@
 //! guía está en `docs/mapa.md`, sección «Generadores de piezas».
 
 pub mod boxes;
+pub mod edge_joints;
 pub mod error;
 pub mod fingers;
 pub mod fit_test;
@@ -28,6 +29,7 @@ pub mod rounded_box;
 mod testutil;
 pub mod tray;
 
+pub use edge_joints::{EdgeJointKind, EdgeJointParams, EdgeRole};
 pub use error::PartsError;
 pub use part::{Generated, Part};
 pub use registry::{GENERATORS, GenerateResult, GeneratorInfo, PlacedPart, generate, list};

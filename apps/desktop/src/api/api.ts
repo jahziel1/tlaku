@@ -76,6 +76,8 @@ import type {
   FontFamily,
   GeometryOpArgs,
   ShapeOpArgs,
+  EdgeJointArgs,
+  EdgeJointResult,
   ShapeOpResult,
   GeneratePartArgs,
   HullArgs,
@@ -861,6 +863,8 @@ export interface LaserApi {
   listGenerators(): Promise<GeneratorInfo[]>;
   /** Genera las piezas de un generador y las acomoda en filas; los parámetros inválidos vuelven en `error`, no como fallo. */
   generatePart(args: GeneratePartArgs): Promise<GenerateResult>;
+  /** Pone dedos, cola de milano o pestañas en una arista recta de un objeto y la contraparte en otra arista de la misma longitud; los errores vuelven en `error` (`edit/edge_joints.rs`). */
+  applyEdgeJoint(args: EdgeJointArgs): Promise<EdgeJointResult>;
   /** Círculos tangentes a 2 o 3 operandos, de menor a mayor radio; vacío si no hay solución. */
   tangentCircles(args: TangentArgs): Promise<TangentCircle[]>;
   traceImage(args: { path: string; settings: TraceSettings; size_mm: [number, number] }): Promise<TraceResult>;
@@ -1269,6 +1273,7 @@ export const COMMAND_NAMES = {
   recognizeShape: 'recognize_shape',
   listGenerators: 'list_generators',
   generatePart: 'generate_part',
+  applyEdgeJoint: 'apply_edge_joint',
   tangentCircles: 'tangent_circles',
   traceImage: 'trace_image',
   traceImageBytes: 'trace_image_bytes',

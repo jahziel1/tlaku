@@ -320,6 +320,7 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             edit::review::review_design,
             edit::parts::list_generators,
             edit::parts::generate_part,
+            edit::edge_joints::apply_edge_joint,
             edit::design::warp_objects,
             edit::design::hull_outline,
             edit::freehand::freehand_fit,

@@ -111,6 +111,23 @@ Teeth lose accuracy with modules under 1 mm in wood or acrylic (the beam is abou
 
 Both use the **fit clearance** the same way as the box: with the kerf on the layer, leave it at 0; otherwise calibrate it with the **Fit test** (its "Slot against the material edge" mode is made for tabs).
 
+## Joints on an edge of your own objects
+
+The joints above come out as sample pieces. To put them on **objects you already drew** (two rectangles, two parts of your design) use **Tools > Edge joints…** with the object, or both objects, selected. A dialog opens with the chosen edge and a **preview** of the objects with the edges highlighted:
+
+- **Edge with the joint**: the object (when several are selected) and the edge number, from a list that gives its length and which side it is on ("Edge 2 · 40.0 mm · right"). Only **straight edges** of closed outer contours of **6 mm or more** are listed; curves, inner holes, locked objects and text, images and codes cannot be given teeth (convert them to a path first). Edges are numbered in the order the contour is drawn; the closing line of the contour counts as the last one.
+- **This edge carries**: the **teeth** (male: they stick out of the object) or the **slots** (female: they cut into it). The mating part always carries the opposite.
+- **Mating part**: another edge of the **same length** (within 0.05 mm), on another object or the same one (for example the top and bottom edges of a strip). Only edges of that length are listed. If there is none, turn the mating part off and apply the joint to a single edge. The dialog **does not move** any object: you place them where you will cut or assemble them.
+- **Joint type**:
+  - **Fingers**: the same layout as the boxes (an odd number of equal cells, at least 3; the requested width only picks how many). The fingers are the odd cells and the ends stay **flush**: the contour's corners do not move and the neighbouring edges do not change.
+  - **Dovetail** (same plane): trapezoidal tails with **neck**, **depth**, **angle** and **count**, with the same shape and clearance as the sample piece.
+  - **Tabs and slots** (perpendicular): the male carries tabs of the requested width and a length equal to the **thickness** of the other piece's material; the female keeps its edge but opens **through slots** at the **distance from the edge** you choose.
+- **Fit clearance** (slot − tooth): applied **on the female side only**, half on each side; with **0**, the two edges together fill the same space with no gaps or overlaps. With kerf set on the layer, leave it at 0 (see "Kerf and clearance").
+
+**Apply** changes the objects **in place** (same name, layer and group) and closes the dialog: it is **a single undo step**. The objects become plain paths (they lose their parametric shape, if they had one, and their transform is baked into the coordinates). If the object came from a generator, **Regenerate** rebuilds the original set and discards this change.
+
+Errors the dialog marks in red without touching anything: curved or too short edge, open contour, fingers that do not fit (or narrower than 1.5 mm), tails that do not fit, slots outside the object or closer than 1.5 mm to its border, a joint that crosses another part of the contour (depth greater than the material) and edges of different lengths.
+
 ## Rounded box
 
 **Base and lid with rounded corners and a single wall** that wraps around and **bends at the corners** thanks to a living hinge, joined with fingers to the base and the lid. **Three parts** come out: *Base*, *Lid* (if you ask for it) and *Wall with hinge*.
@@ -129,6 +146,6 @@ Parameters are saved **in the project**. Selecting the group shows the **Generat
 
 ## Limits
 
-- Boxes are **flat panels with fingers**; rounded corners are the **Rounded box**, with a single wall with a hinge. Dividers and plinth use nominal sizes and clearance; the fit test gives you the value for your material. The loose joints are not yet applied to an edge of an object in your design: they come out as sample pieces with the length you ask for. The **sliding lid** is a simple solution: make sure the strip above the side panels (two thicknesses) holds up in your material.
+- Boxes are **flat panels with fingers**; rounded corners are the **Rounded box**, with a single wall with a hinge. Dividers and plinth use nominal sizes and clearance; the fit test gives you the value for your material. The loose joints come out as sample pieces; to put them on an object of your own use **Edge joints…** (straight edges only; the joint has **not yet been cut in real material**). The **sliding lid** is a simple solution: make sure the strip above the side panels (two thicknesses) holds up in your material.
 - Geometry and fit are checked by automated tests, but the **real fit depends on your machine and material**: always cut the test piece and a small box first.
 - Everything is computed on your computer; nothing is sent to the internet.

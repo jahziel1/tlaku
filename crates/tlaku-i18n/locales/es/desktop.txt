@@ -742,3 +742,10 @@ desktop.script.mine_too_many = Ya hay {max} scripts guardados. Borra alguno para
 desktop.script.mine_not_found = No existe el script «{name}» en «Mis scripts».
 desktop.script.mine_read_back = {path}: no se pudo leer lo guardado.
 desktop.script.mine_data_dir = No se encontró la carpeta de datos de Tlaku para «Mis scripts»: {err}
+
+# edge_joints.rs (uniones en la arista de un objeto)
+desktop.edit.edge_joints.missing = El objeto {id} ya no está en el diseño.
+desktop.edit.edge_joints.not_editable = El objeto {id} no es un trazo vectorial editable (texto, imagen o código): conviértelo a trayecto antes.
+desktop.edit.edge_joints.locked = El objeto {id} está bloqueado: desbloquéalo para ponerle una unión.
+desktop.edit.edge_joints.no_contour = El objeto {id} no tiene el contorno {index}: tiene {count}.
+desktop.edit.edge_joints.hole = El contorno {index} de {id} es un hueco: elige una arista del contorno exterior.
