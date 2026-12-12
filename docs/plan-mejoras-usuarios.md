@@ -827,9 +827,14 @@ el actualizador desactivado dentro del sandbox (`updater.rs::in_flatpak`, `updat
 con pruebas). Permisos: red, `--device=all` (serie, USB, cámara), `dri`, y tres carpetas XDG por la
 vista previa `asset://`. **Falta:** probarlo en Linux (sobre todo si `serialport` ve los puertos dentro
 del sandbox); id decidido: `io.github.jahziel1.tlaku` (antes `org.tlaku.app`, que exigía dominio en Flathub; la app
-migra sola sus datos con `id_migration.rs`); que Flathub acepte reempaquetar (si no, estrategia B con
-`flatpak-cargo-generator` y `flatpak-node-generator`, descrita en `docs/publicar.md#flatpak-y-flathub`);
-regla udev para K40 y galvo. Snap sigue descartado.
+migra sola sus datos con `id_migration.rs`); regla udev para K40 y galvo. Snap sigue descartado.
+**Estrategia B (compilar desde fuentes), escrita el 2026-12-11, sin compilar en Linux:** manifiesto
+`packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml` (extensiones `rust-stable` y `node24`, sin red),
+`scripts/flathub-fuentes.sh` (genera `cargo-sources.json` y `node-sources.json` con `flatpak-builder-tools`;
+probado aquí: 716 crates y 363 paquetes npm), `.github/workflows/flatpak-fuentes.yml` (solo a mano) y
+`release-version.mjs flathub-fuentes` / `after --fuentes` (carpeta del PR a Flathub con etiqueta y commit).
+Falta compilarla en Linux (la extensión de Rust trae 1.98.1 y el repositorio fija 1.99.0) y que Flathub la acepte;
+detalle en `docs/publicar.md#estrategia-b-compilar-desde-fuentes`.
 
 ---
 
@@ -1014,7 +1019,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 | 7. Nesting | **Hecho** (`tlaku-nest`, con varias hojas, retazos, veta y agrupación por capa; medido contra ESICUP) | Alta | Alta, ya cubierta (113 votos; LightBurn lo cobra en Pro) | L solo si se cambia de motor |
 | 8. Vista previa realista | **Hecho en su versión reducida (Ola D, 2026-10-15): vista «por tonos» aproximada, calibrable; sin texturas** (antes: Parcial, tono por potencia en trazos) | Media-baja si es "realista"; media si es tonal | Baja (4 y 5 votos) | M (tonal), L (texturas) |
 | 10. Historial de versiones | **Hecho (Ola C, 2026-10-15)**; antes: Parcial (deshacer y recuperación; no tras guardar) | Alta | Baja-media (12, 11, 14 votos) | M |
-| 11. Linux ARM64 / Flatpak / Snap | **Hecho: Linux ARM64 (v0.1.0, 30ba3bce) y Flatpak (v0.1.0, 8116e99c)**; Snap no se hace | ARM64 alta; Flatpak media; Snap no conviene | Media (49 votos; 19 097 vistas) | S ARM64, M Flatpak |
+| 11. Linux ARM64 / Flatpak / Snap | **Hecho: Linux ARM64 (v0.1.0, 30ba3bce) y Flatpak (v0.1.0, 8116e99c)**; para Flathub, estrategia B (compilar desde fuentes) escrita, sin compilar en Linux; Snap no se hace | ARM64 alta; Flatpak media; Snap no conviene | Media (49 votos; 19 097 vistas) | S ARM64, M Flatpak |
 | 12. Respaldo y sincronización | Hecho (respaldo a carpeta + importar con vista previa; versión reducida) | Alta si se reduce a respaldo en carpeta | Baja (5 y 4 votos) | S-M |
 | 13. Texto avanzado | Parcial (curvo, trayecto, ligaduras base) | Alta (OpenType), media (variables) | Media (33 votos) | S-M |
 | 14. Datos variables CSV | **Hecho** (varios CSV, imágenes, códigos, filas elegidas, ajustes de capa); quedan buscar y reemplazar en bloque y marcar filas «hechas» | Alta | **Muy alta** (270 y 142 votos) | M |

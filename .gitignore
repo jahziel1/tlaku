@@ -10,3 +10,8 @@ apps/desktop/src-tauri/permissions/
 
 # Resultados de las evaluaciones MCP con agentes (tests/evals/mcp)
 tests/evals/mcp/results/
+
+# Fuentes de Cargo y npm del manifiesto Flatpak que compila desde el código (scripts/flathub-fuentes.sh).
+# Las de la carpeta de Flathub (packaging/flathub/) sí se versionan: son lo que se envía en el PR.
+packaging/flatpak/cargo-sources.json
+packaging/flatpak/node-sources.json

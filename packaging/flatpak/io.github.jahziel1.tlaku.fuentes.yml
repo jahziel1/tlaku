@@ -1,0 +1,97 @@
+# Manifiesto Flatpak de Tlaku, estrategia B: COMPILA desde el código fuente, sin red durante la
+# compilación (lo que Flathub prefiere). Guía: docs/publicar.md#estrategia-b-compilar-desde-fuentes
+#
+# Necesita dos archivos junto a este, que se generan (no están en git; son de ~400 KB cada uno):
+#   cargo-sources.json   crates de Cargo.lock           (flatpak-cargo-generator.py)
+#   node-sources.json    paquetes de package-lock.json  (flatpak-node-generator)
+#   bash scripts/flathub-fuentes.sh packaging/flatpak
+#
+# Compilar a mano (Linux con flatpak-builder; tarda: compila ~700 crates):
+#   flatpak-builder --force-clean --user --install-deps-from=flathub \
+#     --repo=repo build-dir packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml
+#   flatpak build-bundle repo tlaku.flatpak io.github.jahziel1.tlaku
+#
+# La fuente de Tlaku es la carpeta local (`type: dir`). `node scripts/release-version.mjs
+# flathub-fuentes vX.Y.Z` la cambia por la etiqueta y el commit de GitHub y escribe la carpeta del PR a
+# Flathub (packaging/flathub/io.github.jahziel1.tlaku-fuentes/). Sin probar en un Linux real todavía.
+id: io.github.jahziel1.tlaku
+
+# Mismo runtime que la estrategia A: la Plataforma GNOME trae GTK 3, WebKitGTK 4.1 y libsoup 3
+# (y el SDK sus cabeceras), así que no hay que compilar WebKitGTK. Al subir de versión, sube también
+# la imagen de la CI (.github/workflows/flatpak-fuentes.yml).
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+
+# Extensiones del SDK: Rust (cargo y rustc, sin rustup: `rust-toolchain.toml` no se usa; la versión
+# la fija la extensión y debe ser compatible con la edición 2024 del espacio de trabajo) y Node
+# (la interfaz pide Node >= 22.19; la CI usa 24). Flatpak elige la rama de la extensión según el SDK.
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node24
+
+command: tlaku
+
+# Permisos: los mismos que la estrategia A y por las mismas razones (detalle en docs/publicar.md).
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network
+  - --device=all
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  - --filesystem=xdg-pictures:ro
+
+modules:
+  - name: tlaku
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node24/bin
+      env:
+        # Las fuentes de cargo-sources.json dejan `cargo/config` y `cargo/vendor/` en la carpeta de
+        # compilación (/run/build/<módulo>); Cargo las usa como único origen de crates.
+        CARGO_HOME: /run/build/tlaku/cargo
+        CARGO_NET_OFFLINE: 'true'
+        # Cachés que rellena node-sources.json (formato de flatpak-node-generator, `--xdg-layout`).
+        XDG_CACHE_HOME: /run/build/tlaku/flatpak-node/cache
+        npm_config_cache: /run/build/tlaku/flatpak-node/npm-cache
+        npm_config_offline: 'true'
+        npm_config_audit: 'false'
+        npm_config_fund: 'false'
+    sources:
+      # Fuente de Tlaku. Aquí, la copia local del repositorio (para probar en la CI o a mano);
+      # release-version.mjs la cambia por `type: git` con la etiqueta y el commit para Flathub.
+      # Mantén `skip` en una sola línea: el script lo reconoce así.
+      - type: dir
+        path: ../..
+        skip: [.git, .claude, target, site-dist, build-dir, repo, .flatpak-builder, apps/desktop/node_modules, apps/desktop/dist, packaging/flatpak/debs]
+      - cargo-sources.json
+      - node-sources.json
+    build-commands:
+      # Cabeceras de Node para node-gyp (las crea la fuente `shell` de node-sources.json).
+      - bash flatpak-node/setup_sdk_node_headers.sh
+      # Interfaz: `build:tauri` es `tsc --noEmit && vite build --mode tauri` (lo mismo que hace
+      # `beforeBuildCommand` de tauri.conf.json); deja apps/desktop/dist, que Tauri incrusta.
+      - cd apps/desktop && npm ci --offline
+      - cd apps/desktop && npm run build:tauri
+      # Aplicación: sin la CLI de Tauri (que además empaquetaría un .deb que no hace falta).
+      # `tauri/custom-protocol` es lo que añade la CLI en `tauri build`: sirve la interfaz incrustada
+      # en vez de la URL de desarrollo.
+      - cargo build --release --offline --locked -p tlaku-desktop --features tauri/custom-protocol
+      # El ejecutable se instala como `tlaku`, que es lo que lanza el .desktop.
+      - install -Dm755 target/release/tlaku-desktop /app/bin/tlaku
+      # El .desktop, los metadatos, el tipo MIME y el ícono vienen del repositorio, con el
+      # identificador de la aplicación como nombre, como exige Flathub.
+      - install -Dm644 packaging/flatpak/io.github.jahziel1.tlaku.desktop /app/share/applications/io.github.jahziel1.tlaku.desktop
+      - install -Dm644 packaging/flatpak/io.github.jahziel1.tlaku.metainfo.xml /app/share/metainfo/io.github.jahziel1.tlaku.metainfo.xml
+      - install -Dm644 packaging/flatpak/io.github.jahziel1.tlaku.mime.xml /app/share/mime/packages/io.github.jahziel1.tlaku.xml
+      - install -Dm644 packaging/flatpak/io.github.jahziel1.tlaku.svg /app/share/icons/hicolor/scalable/apps/io.github.jahziel1.tlaku.svg
+      # Red de seguridad: si el ejecutable necesita una biblioteca que el runtime no trae (por
+      # ejemplo libxdo), la compilación falla aquí con el nombre en vez de fallar al abrir la app.
+      - |
+        if ldd /app/bin/tlaku | grep "not found"; then
+          echo "faltan bibliotecas en el runtime (lista arriba): hay que añadir un módulo que las compile" >&2
+          exit 1
+        fi

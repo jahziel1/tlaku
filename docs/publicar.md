@@ -79,6 +79,9 @@ falla (ver [Firma](#firma-de-código) y [Qué ve el usuario sin firma](#qué-ve-
    git diff --stat      # README.md, README.es.md, packaging/homebrew, packaging/winget/.../0.2.0
    ```
 
+   Para la carpeta de Flathub que compila desde el código añade `--fuentes` (o corre
+   `node scripts/release-version.mjs flathub-fuentes v0.2.0`): ver [Estrategia B](#estrategia-b-compilar-desde-fuentes).
+
    Al empujar ese cambio a `main` el sitio se vuelve a construir y anuncia la versión nueva: el sitio
    muestra siempre la última Release publicada, no la de `tauri.conf.json`.
 
@@ -258,6 +261,9 @@ compilaron aquí; las corre la CI).
 | `packaging/flatpak/io.github.jahziel1.tlaku.svg` | Ícono (copia de `apps/desktop/src-tauri/icons/source/tlaku.svg`; Flathub prefiere SVG). `flatpak.yml` avisa si difieren. |
 | `.github/workflows/flatpak.yml` | Baja los `.deb` de la Release, construye con `flatpak/flatpak-github-actions/flatpak-builder@v6` en `x86_64` y `aarch64` (este con QEMU, como documenta esa acción) y adjunta los `.flatpak` a la misma Release. Se lanza a mano con la etiqueta de una Release que ya tenga los `.deb`. |
 | `release.yml` (trabajo `flatpak`) | Llama a `flatpak.yml` tras «instaladores», solo con etiqueta. No cambia los otros trabajos. |
+| `packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml` | Manifiesto de la **estrategia B**: compila Tlaku desde el código, sin red (ver [Estrategia B](#estrategia-b-compilar-desde-fuentes)). |
+| `scripts/flathub-fuentes.sh` | Genera `cargo-sources.json` y `node-sources.json` (los que necesita el manifiesto B) con `flatpak-builder-tools`. |
+| `.github/workflows/flatpak-fuentes.yml` | Prueba el manifiesto B en Linux (`flatpak-builder`, x86_64). **Solo a mano** (`workflow_dispatch`): tarda mucho. |
 
 ### Estrategia: reempaquetar el `.deb` (A) y no compilar desde fuentes (B)
 
@@ -270,22 +276,87 @@ Se evaluaron dos caminos (guía de Tauri: <https://v2.tauri.app/distribute/flatp
   requisitos dicen que el código abierto debe compilarse íntegramente desde fuentes (con excepciones
   caso por caso). Un PR que reempaqueta un binario puede ser rechazado o pedir justificación; no hay
   garantía.
-- **B. Compilar desde fuentes** (lo que Flathub prefiere; no implementada). Hay que generar
-  `cargo-sources.json` (`flatpak-cargo-generator.py Cargo.lock`) y `node-sources.json`
-  (`flatpak-node-generator npm apps/desktop/package-lock.json`) con
-  <https://github.com/flatpak/flatpak-builder-tools>, usar las extensiones
-  `org.freedesktop.Sdk.Extension.rust-stable` y `node` y compilar sin red: `CARGO_HOME` apuntando a las
-  fuentes generadas, `npm ci --offline`, `npm run build:tauri` y `npx tauri build -b deb` (o
-  `cargo build --release -p tlaku-desktop`; Tauri exige el `dist` ya construido) y extraer el `.deb` igual
-  que en A. Cuidado con tres cosas: (1) el toolchain está fijado a Rust 1.99.0 en `rust-toolchain.toml`
-  y el workspace usa edition 2024: la extensión `rust-stable` del runtime elegido debe ser igual o más
-  nueva; (2) `build.rs` y `tauri-build` no deben intentar salir a la red; (3) el árbol de dependencias
-  de npm y Cargo es grande: el manifiesto de fuentes se regenera en cada versión. Es mantenimiento
-  real; no se hizo ahora porque no se puede probar sin Linux.
+- **B. Compilar desde fuentes** (lo que Flathub prefiere; **implementada, sin probar en Linux**): manifiesto
+  `io.github.jahziel1.tlaku.fuentes.yml`, detallada en [Estrategia B](#estrategia-b-compilar-desde-fuentes).
+  Es mantenimiento real (las fuentes de Cargo y npm se regeneran en cada versión) y no se pudo
+  compilar aquí (macOS).
 
 **Recomendación:** usar A para el `.flatpak` de cada Release (instalable con `flatpak install --user`
-sin esperar a nadie) y, **si Flathub rechaza A**, pasar a B solo para el repositorio de Flathub. El
+sin esperar a nadie) y B para el repositorio de Flathub (donde A probablemente se rechace). El
 resto (permisos, metainfo, `.desktop`, ícono, código del actualizador) es común a las dos.
+
+### Estrategia B: compilar desde fuentes
+
+`packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml` compila la app dentro del sandbox, sin red
+(`flatpak-builder` la corta durante la compilación; todo se baja antes, por las fuentes declaradas):
+
+- **Runtime y SDK:** `org.gnome.Platform//50` (como A) más las extensiones
+  `org.freedesktop.Sdk.Extension.rust-stable` y `...node24` (Flatpak elige la rama que corresponde al SDK).
+- **Fuentes de Cargo:** `cargo-sources.json` (`flatpak-cargo-generator.py Cargo.lock`): cada crate como
+  `archive` con su suma de `Cargo.lock` (716 crates, sin dependencias de git) y un `cargo/config` que reemplaza
+  crates.io por `cargo/vendor`. El manifiesto fija `CARGO_HOME=/run/build/tlaku/cargo` y compila con
+  `cargo build --release --offline --locked -p tlaku-desktop --features tauri/custom-protocol`.
+- **Fuentes de npm:** `node-sources.json` (`flatpak-node-generator npm apps/desktop/package-lock.json`): 363
+  paquetes con su integridad y la caché de npm; el manifiesto corre `npm ci --offline` y
+  `npm run build:tauri` (lo que hace `beforeBuildCommand`), y Tauri incrusta `apps/desktop/dist`.
+- **Sin la CLI de Tauri:** se llama a `cargo` directamente con `tauri/custom-protocol` (lo que añade la CLI
+  en `tauri build`); así no se empaqueta un `.deb` que no hace falta. El ejecutable de Cargo es
+  `tlaku-desktop` y se instala como `/app/bin/tlaku`. `.desktop`, metainfo, MIME e ícono se instalan desde
+  `packaging/flatpak/` del propio repositorio (A los trae como fuentes aparte). La comprobación con `ldd` es la de A.
+- **Fuente de Tlaku:** en el manifiesto de `packaging/flatpak/`, la carpeta local (`type: dir`, `path: ../..`);
+  en el de Flathub, la etiqueta y el commit de GitHub (`type: git`, `tag: vX.Y.Z`, `commit: <sha>`).
+
+**Generar las fuentes** (necesita red, git, `python3` ≥ 3.11 con `venv`; unos 30 s; no instala nada fuera de una carpeta
+temporal; las herramientas se bajan de <https://github.com/flatpak/flatpak-builder-tools> —MIT— fijadas al commit
+`HERRAMIENTAS_COMMIT` del script):
+
+```sh
+bash scripts/flathub-fuentes.sh packaging/flatpak     # deja cargo-sources.json y node-sources.json (fuera de git)
+```
+
+El resultado es determinista: depende solo de `Cargo.lock` y `package-lock.json`. Se generó aquí con el
+árbol de la 0.1.8 (1433 entradas de Cargo, 728 de npm); las dos corridas dieron el mismo `cargo-sources.json`.
+
+**Probarlo en Linux:**
+
+- En la CI: Actions > «Flatpak desde fuentes» > Run workflow (opcional: una rama o etiqueta). Genera las
+  fuentes, valida metadatos y compila con `flatpak-builder` en x86_64 (hasta 3 h; deja el `.flatpak` como
+  artefacto 7 días). No corre en los PR ni con las etiquetas, para no alargar la CI.
+- A mano, en un Linux con `flatpak-builder`: genera las fuentes (arriba) y
+  `flatpak-builder --force-clean --user --install-deps-from=flathub --repo=repo build-dir packaging/flatpak/io.github.jahziel1.tlaku.fuentes.yml`.
+
+**Carpeta del PR a Flathub (modo B):**
+
+```sh
+node scripts/release-version.mjs flathub-fuentes v0.2.0      # tras publicar v0.2.0; solo esta carpeta
+node scripts/release-version.mjs after v0.2.0 --fuentes      # lo de `after` y además esta carpeta
+```
+
+Escribe `packaging/flathub/io.github.jahziel1.tlaku-fuentes/` con `io.github.jahziel1.tlaku.yml` (el manifiesto B con
+la etiqueta y el commit que GitHub da para esa etiqueta), `cargo-sources.json` y `node-sources.json`. Hace falta que la
+etiqueta esté en GitHub y que `tauri.conf.json` diga esa versión (y que el árbol sea el de la etiqueta: las fuentes salen
+de sus `Cargo.lock` y `package-lock.json`). Con `--sin-generar` solo escribe el manifiesto. Si prefieres no usar el
+script: copia el manifiesto, cambia el bloque `type: dir` por
+`type: git` + `url: https://github.com/jahziel1/tlaku.git` + `tag` + `commit` y copia los dos JSON.
+La carpeta **no está en el repositorio** hasta que la generes con una versión publicada; la de modo A
+(`packaging/flathub/io.github.jahziel1.tlaku/`) no cambia. Los metadatos (`.desktop`, metainfo, MIME, SVG) no
+se copian: se instalan desde la etiqueta, y el `<release>` de esa versión debe estar ya en el metainfo.
+
+**Lo que no se pudo verificar (macOS) y puede fallar en la primera compilación:**
+
+1. **Versión de Rust.** `rust-toolchain.toml` fija 1.99.0 (rustup); la extensión `rust-stable` de la rama 25.08 trae
+   **1.98.1** (leído el 2026-12-11) y no lee ese archivo. El espacio de trabajo no declara `rust-version`; si
+   falla por una función de 1.99, espera la extensión nueva o baja la versión mínima en el código.
+   Revisa también que la rama de la extensión que use GNOME 50 exista (hoy hay `25.08` y `26.08`).
+2. **Dependencias nativas.** `serialport` (`libudev`), Tauri (GTK 3, WebKitGTK 4.1, libsoup 3) y `ring` (compilador de C)
+   deben salir del SDK de GNOME; si falta una, el error sale en `cargo build`, no al abrir la app.
+3. **`npm ci --offline`.** `flatpak-node-generator` incluye los paquetes opcionales de **todas** las plataformas
+   (p. ej. los 11 `@tauri-apps/cli-*`); npm instala solo el de la arquitectura. Si `npm ci` pide red, revisa
+   `npm_config_cache` y que `node24` sea la versión que el generador vio (usa `--node-sdk-extension` si cambias de extensión).
+4. **Tiempo y memoria.** Compilar ~700 crates tarda; en el runner de GitHub (4 núcleos) calcula 1–2 h. aarch64
+   no se prueba en la CI (con QEMU tardaría muchas horas); Flathub lo compila en su infraestructura.
+5. **`build.rs` y git.** `tauri-build` guarda el hash corto de git (`TLAKU_GIT_COMMIT`); con la fuente `dir` no hay `.git`
+   y sale `nogit` (con `type: git`, el hash real).
 
 ### Runtime: `org.gnome.Platform//50`
 
@@ -399,8 +470,9 @@ control remoto desde el celular; Ayuda > Buscar actualizaciones (debe decir que 
    ```
 
    Los otros tres archivos (`.desktop`, metainfo, SVG) se suben junto al manifiesto (Flathub no admite
-   binarios en el PR; el SVG es texto). Con la estrategia B, ahí también van `cargo-sources.json` y
-   `node-sources.json`.
+   binarios en el PR; el SVG es texto). Con la estrategia B se sube la carpeta
+   `packaging/flathub/io.github.jahziel1.tlaku-fuentes/` (manifiesto + `cargo-sources.json` + `node-sources.json`; los
+   metadatos salen de la etiqueta): ver [Estrategia B](#estrategia-b-compilar-desde-fuentes).
 4. **Abre el PR**: bifurca <https://github.com/flathub/flathub>, clona la rama `new-pr`
    (`git clone --branch=new-pr git@github.com:<tu usuario>/flathub.git`), crea una rama con el nombre
    de la app, añade los archivos y abre el PR **contra `new-pr`** (no contra `master`); sigue la lista de
@@ -420,7 +492,7 @@ control remoto desde el celular; Ayuda > Buscar actualizaciones (debe decir que 
 - Probar el paquete en un Linux real (x86_64 y, si se puede, ARM64): ventana, serie, USB, cámara, actualizador.
 - ~~Decidir el identificador y el dominio~~ (hecho: `io.github.jahziel1.tlaku`).
 - ~~Que exista la Release `v0.1.0`~~ (publicada el 2026-10-15; la carpeta de envío está en `packaging/flathub/`, ver [Dar de alta en tiendas](#flathub-linux)).
-- Decidir A o B según la respuesta de los revisores y mantener el runtime al día.
+- Compilar el manifiesto B en Linux (Actions > «Flatpak desde fuentes») y corregir lo que salga (ver «Lo que no se pudo verificar»); decidir A o B según la respuesta de los revisores y mantener el runtime al día.
 - Una regla udev distribuida para K40 y galvo (hoy no la hay) y confirmar que `serialport` ve los puertos dentro del sandbox.
 - Opcional: ampliar el alcance de `asset://` a la ruta del portal para poder quitar los `--filesystem`.
 - Opcional: asociación de archivos `.tlaku` (hay que implementarla en la app antes de poner `MimeType`).
@@ -611,7 +683,7 @@ vX.Y.Z`** con cada versión publicada; no se edita a mano:
 | `flathub.json` | **No hace falta**: Flathub compila x86_64 y aarch64 por omisión, y solo se necesita para limitar arquitecturas o desactivar compilaciones. |
 
 `diff -r packaging/flatpak packaging/flathub/io.github.jahziel1.tlaku` solo debe mostrar el manifiesto
-`.yml`.
+`.yml` (y, en `packaging/flatpak`, el manifiesto de la estrategia B `.fuentes.yml`, que aquí no se copia).
 
 **Validación hecha (macOS):** `appstreamcli validate --pedantic --no-net` sin avisos (con red solo
 avisa que `ko-fi.com` devuelve 403 a los robots; el linter de Flathub usa `--no-net`);
@@ -633,11 +705,11 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo repo
 
 1. **Compilar desde fuentes.** «All source available submissions must be built entirely from source
    code.» Las excepciones son «case-by-case» para proveedores conocidos. La estrategia A (reempaquetar
-   los `.deb`) **probablemente será rechazada**; esta carpeta la deja lista porque es lo que se
-   construyó y publicó como `.flatpak` en la Release, pero el camino realista es la **estrategia B**
-   (descrita arriba, en [Estrategia](#estrategia-reempaquetar-el-deb-a-y-no-compilar-desde-fuentes-b)):
-   `cargo-sources.json` + `node-sources.json` con `flatpak-builder-tools`, módulo `simple` que compila
-   offline. No está hecha ni probada.
+   los `.deb`) **probablemente será rechazada**; la carpeta `io.github.jahziel1.tlaku/` la deja lista porque es lo que se
+   construyó y publicó como `.flatpak` en la Release. El camino realista es la **estrategia B**, que ya
+   está escrita (manifiesto `io.github.jahziel1.tlaku.fuentes.yml`, `scripts/flathub-fuentes.sh`, la carpeta
+   `io.github.jahziel1.tlaku-fuentes/` que genera `release-version.mjs flathub-fuentes`; ver
+   [Estrategia B](#estrategia-b-compilar-desde-fuentes)) pero **todavía no se ha compilado en Linux**.
 2. **Política de IA de Flathub.** Exige declarar cualquier código, documentación o empaquetado generado
    con IA, y dice: «Flathub manifests must not contain AI-generated or AI-assisted content» (declararlo
    no exime) y «AI tools or agents must not open or automate Flathub submission pull requests» ni
@@ -847,6 +919,7 @@ vuelve a construir y da de alta una propiedad de tipo **Dominio**.
 | cargo-deny | `cargo deny check licenses sources` |
 | Interfaz | `tsc --noEmit`, `eslint`, `vitest run` y la tabla de atajos del README |
 | Flatpak (`flatpak.yml`; solo con etiqueta o a mano) | `appstreamcli validate --no-net` y `desktop-file-validate` de los metadatos, `flatpak-builder` en x86_64 y aarch64 y adjunta los `.flatpak` a la Release |
+| Flatpak desde fuentes (`flatpak-fuentes.yml`; **solo a mano**) | genera `cargo-sources.json` y `node-sources.json`, valida los metadatos y compila el manifiesto de la estrategia B con `flatpak-builder` (x86_64, hasta 3 h); deja el `.flatpak` como artefacto |
 | Manifiestos de tiendas (`winget.yml`; opcional, al publicar una Release o a mano) | genera los manifiestos de winget de esa versión, los valida contra el esquema JSON y los deja como artefacto; no envía nada |
 | Prueba de humo (Linux) | arranca la app Tauri real bajo Xvfb (`apps/desktop/scripts/smoke-tauri.sh`) |
 | Rust y humo (Linux ARM64) | en `ubuntu-22.04-arm`: `cargo nextest run --workspace --all-features` y la prueba de humo. Sin fmt ni clippy (no dependen de la arquitectura). Aún no es obligatorio en el ruleset |
