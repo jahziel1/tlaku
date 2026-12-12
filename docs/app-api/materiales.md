@@ -71,10 +71,21 @@ Con una copia buena el índice se devuelve aunque falle la descarga (`source: 'c
   rango, licencia CC0, dirección del issue, confirmaciones sin repetir ni de quien aportó) y la coherencia de
   `operation`/`verified_by`. Un solo error descarta todo y se conserva la última copia buena. Los campos
   desconocidos de la misma versión se ignoran (compatibilidad hacia adelante).
-- **Caché:** `community-catalog.json` en la carpeta de caché de la app (`{ fetched_at, etag, index }`, escritura
-  atómica); se revalida al leerla, así que un archivo dañado o alterado se ignora.
+- **Firma** (`src-tauri/src/community_catalog/signature.rs`): CI firma con Ed25519 (formato minisign) los bytes
+  exactos de `index.json` y publica `catalog/v1/index.json.sig`. Con clave pública en `src-tauri/catalog.pub`, la app
+  baja también la firma (otro `GET` al mismo sitio, tope de 4 KiB) y la verifica **antes** de validar, mostrar o
+  guardar el catálogo. Sin firma, con firma mala, de otra clave o con el catálogo alterado: se descarta, se
+  conserva la última copia buena y `CatalogState.error` lo explica («no se usó... se conserva la última copia
+  verificada»). **Transición:** mientras `catalog.pub` esté vacío (hoy) no hay con qué verificar y se acepta el
+  catálogo sin firma (y no se pide `.sig`); con una clave puesta la firma es obligatoria. La clave y la firma
+  se leen tal cual (texto minisign) o en base64 (como las deja `tauri signer`). Procedimiento para crear la clave y
+  cargar el secreto: `docs/publicar.md`, «Firma del catálogo de materiales».
+- **Caché:** `community-catalog.json` en la carpeta de caché de la app (`{ fetched_at, etag, body, signature }`,
+  con el texto exacto que firmó CI; escritura atómica); se revalida al leerla (firma incluida), así que un archivo
+  dañado o alterado se ignora. Una caché del formato anterior (con `index`) se ignora y se vuelve a bajar.
 - El catálogo son solo datos. Nada se ejecuta ni se envía a la máquina: «Usar» copia un ajuste a la
   biblioteca local (`save_material_library`), «Aplicar a la capa» pasa por una pregunta de confirmación y un
   paso de deshacer, y compartir solo abre el formulario de GitHub en el navegador (alcance de `opener` sin cambios).
-- Limitación conocida: no hay firma criptográfica del índice (el plan evaluaba minisign). La integridad descansa
-  en HTTPS hacia GitHub Pages, en la validación de arriba y en que nada del catálogo actúa solo.
+- Limitación conocida: hasta que el autor cree la clave y la ponga en `catalog.pub` (periodo de transición), la
+  integridad descansa en HTTPS hacia GitHub Pages, en la validación de arriba y en que nada del catálogo actúa
+  solo. Con la clave puesta, además, el catálogo debe venir firmado.

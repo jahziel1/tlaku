@@ -119,7 +119,30 @@ impl Server {
         Source {
             url: self.url.clone(),
             https_only: false,
+            public_key: String::new(),
         }
+    }
+
+    /// La misma dirección, pero verificando con una clave pública.
+    fn source_with_key(&self, key: &str) -> Source {
+        Source {
+            public_key: key.to_string(),
+            ..self.source()
+        }
+    }
+
+    /// Sirve el catálogo en `/catalog/v1/index.json` y la firma (si hay) en `.../index.json.sig`.
+    fn serving_signed(body: String, signature: Option<String>) -> Self {
+        Self::start(move |req, _| {
+            if req.starts_with("GET /catalog/v1/index.json.sig") {
+                match &signature {
+                    Some(s) => http("200 OK", &[], s.as_bytes()),
+                    None => http("404 Not Found", &[], b"no hay firma"),
+                }
+            } else {
+                http("200 OK", &[("ETag", "\"v1\"")], body.as_bytes())
+            }
+        })
     }
 
     fn requests(&self) -> Vec<String> {
@@ -137,6 +160,7 @@ fn dead_source() -> Source {
     Source {
         url: format!("http://127.0.0.1:{port}/catalog/v1/index.json"),
         https_only: false,
+        public_key: String::new(),
     }
 }
 
@@ -154,7 +178,7 @@ async fn descarga_valida_y_guarda_la_cache() {
     assert!(fetched > 1.7e12, "ms desde 1970: {fetched}");
 
     // La caché se lee sin red y conserva la fecha de la descarga.
-    let cached = cached_state(&dir.0);
+    let cached = cached_state(&dir.0, &server.source());
     assert_eq!(cached.source, CatalogSource::Cache);
     assert_eq!(cached.fetched_at, Some(fetched));
     assert_eq!(cached.index.unwrap().entries.len(), 1);
@@ -208,7 +232,10 @@ async fn sin_conexion_y_sin_cache_no_hay_catalogo_pero_hay_motivo() {
     assert!(state.index.is_none());
     assert!(state.error.is_some());
     assert!(!cache_path(&dir.0).exists());
-    assert_eq!(cached_state(&dir.0).source, CatalogSource::None);
+    assert_eq!(
+        cached_state(&dir.0, &dead_source()).source,
+        CatalogSource::None
+    );
 }
 
 #[tokio::test]
@@ -228,7 +255,10 @@ async fn un_indice_invalido_se_descarta_y_se_conserva_la_cache_buena() {
     assert_eq!(state.index, first.index);
     assert!(state.error.unwrap().contains("power"));
     // Y la caché en disco sigue siendo la buena.
-    assert_eq!(read_cache(&dir.0).unwrap().index, first.index.unwrap());
+    assert_eq!(
+        read_cache(&dir.0, &good.source()).unwrap().index,
+        first.index.unwrap()
+    );
 }
 
 #[tokio::test]
@@ -319,7 +349,7 @@ async fn con_etag_la_segunda_vez_pregunta_y_un_304_renueva_la_fecha() {
     assert_eq!(second.error, None);
     assert_eq!(server.requests().len(), 2);
     // La caché guardó la fecha nueva y conserva el etag.
-    let cached = read_cache(&dir.0).unwrap();
+    let cached = read_cache(&dir.0, &server.source()).unwrap();
     assert_eq!(Some(cached.fetched_at), second.fetched_at);
     assert_eq!(cached.etag.as_deref(), Some("\"v1\""));
 }
@@ -385,28 +415,35 @@ fn el_destino_de_produccion_es_fijo_y_es_el_sitio_del_proyecto() {
 #[test]
 fn una_cache_danada_o_alterada_se_ignora() {
     let dir = TempDir::new();
-    let index: serde_json::Value = serde_json::from_str(&one_entry()).unwrap();
-    let write = |value: serde_json::Value| {
+    let source = dead_source();
+    let body = one_entry();
+    let write = |body: &str, fetched_at: f64| {
+        let value = serde_json::json!({"fetched_at": fetched_at, "body": body});
         fs::write(cache_path(&dir.0), value.to_string()).unwrap();
     };
-    write(serde_json::json!({"fetched_at": 1.7e12, "index": index}));
-    assert!(read_cache(&dir.0).is_some());
+    write(&body, 1.7e12);
+    assert!(read_cache(&dir.0, &source).is_some());
 
-    let mut tampered = index.clone();
+    let mut tampered: serde_json::Value = serde_json::from_str(&body).unwrap();
     tampered["entries"][0]["power"] = 500.into();
-    write(serde_json::json!({"fetched_at": 1.7e12, "index": tampered}));
-    assert!(read_cache(&dir.0).is_none(), "valores imposibles");
+    write(&tampered.to_string(), 1.7e12);
+    assert!(read_cache(&dir.0, &source).is_none(), "valores imposibles");
 
-    write(serde_json::json!({"fetched_at": -1, "index": index}));
-    assert!(read_cache(&dir.0).is_none(), "fecha imposible");
+    write(&body, -1.0);
+    assert!(read_cache(&dir.0, &source).is_none(), "fecha imposible");
 
     fs::write(cache_path(&dir.0), "{ no es json").unwrap();
-    assert!(read_cache(&dir.0).is_none());
-    assert_eq!(cached_state(&dir.0).source, CatalogSource::None);
+    assert!(read_cache(&dir.0, &source).is_none());
+    assert_eq!(cached_state(&dir.0, &source).source, CatalogSource::None);
 
-    let huge = vec![b' '; MAX_INDEX_BYTES + CACHE_OVERHEAD + 1];
+    // El formato anterior (con el índice ya parseado y sin texto firmado) ya no se usa.
+    let old = serde_json::json!({"fetched_at": 1.7e12, "index": serde_json::from_str::<serde_json::Value>(&body).unwrap()});
+    fs::write(cache_path(&dir.0), old.to_string()).unwrap();
+    assert!(read_cache(&dir.0, &source).is_none());
+
+    let huge = vec![b' '; CACHE_MAX_BYTES + 1];
     fs::write(cache_path(&dir.0), huge).unwrap();
-    assert!(read_cache(&dir.0).is_none());
+    assert!(read_cache(&dir.0, &source).is_none());
 }
 
 /// Comprobación manual contra el sitio real (`cargo test -p tlaku-desktop --lib -- --ignored sitio_real`):
@@ -422,4 +459,290 @@ async fn sitio_real_responde_por_tls() {
         (None, Some(error)) => assert!(error.contains("404"), "{error}"),
         other => panic!("estado inesperado: {other:?}"),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Firma del catálogo
+// ---------------------------------------------------------------------------
+
+/// Catálogo y firma de prueba, hechos con una llave desechable (`fixtures/test.pub`). Para
+/// regenerarlos: compilar el catálogo con `cargo run -p tlaku-doc --example community_catalog`
+/// (`--date 2026-10-15`) y firmarlo con `npx tauri signer sign` (la firma queda en base64).
+const SIGNED_BODY: &str = include_str!("fixtures/index.json");
+const SIGNATURE: &str = include_str!("fixtures/index.json.sig");
+/// Clave pública que SÍ corresponde a la firma, y otra que no.
+const GOOD_KEY: &str = include_str!("fixtures/test.pub");
+const OTHER_KEY: &str = include_str!("fixtures/other.pub");
+
+fn signed_server() -> Server {
+    Server::serving_signed(SIGNED_BODY.to_string(), Some(SIGNATURE.to_string()))
+}
+
+#[tokio::test]
+async fn con_firma_buena_se_usa_y_se_guarda_con_su_firma() {
+    let dir = TempDir::new();
+    let server = signed_server();
+    let source = server.source_with_key(GOOD_KEY);
+    let state = refresh(&dir.0, &source).await;
+    assert_eq!(state.source, CatalogSource::Network, "{:?}", state.error);
+    assert_eq!(state.error, None);
+    assert_eq!(state.index.unwrap().entries.len(), 1);
+    // Pidió el catálogo y su firma, y nada más.
+    let reqs = server.requests();
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs[0].starts_with("GET /catalog/v1/index.json HTTP/1.1"));
+    assert!(reqs[1].starts_with("GET /catalog/v1/index.json.sig HTTP/1.1"));
+    // La caché guarda el texto y la firma, y se vuelve a verificar al leerla.
+    assert_eq!(cached_state(&dir.0, &source).source, CatalogSource::Cache);
+    let raw: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(cache_path(&dir.0)).unwrap()).unwrap();
+    assert_eq!(raw["body"], SIGNED_BODY);
+    assert_eq!(raw["signature"], SIGNATURE);
+    // Con otra clave configurada, esa misma caché ya no vale.
+    let other = server.source_with_key(OTHER_KEY);
+    assert_eq!(cached_state(&dir.0, &other).source, CatalogSource::None);
+}
+
+#[tokio::test]
+async fn la_clave_y_la_firma_valen_en_texto_o_en_base64() {
+    use base64::Engine as _;
+    let raw = |b64: &str| {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .unwrap();
+        String::from_utf8(bytes).unwrap()
+    };
+    let dir = TempDir::new();
+    let server = Server::serving_signed(SIGNED_BODY.to_string(), Some(raw(SIGNATURE)));
+    // Clave en el formato de dos líneas de minisign, con comentarios `#` del archivo incluidos.
+    let key = format!("# comentario\n{}", raw(GOOD_KEY));
+    let state = refresh(&dir.0, &server.source_with_key(&key)).await;
+    assert_eq!(state.source, CatalogSource::Network, "{:?}", state.error);
+    // Y la línea de la clave sola.
+    let only_line = raw(GOOD_KEY).lines().nth(1).unwrap().to_string();
+    let dir2 = TempDir::new();
+    let state = refresh(&dir2.0, &server.source_with_key(&only_line)).await;
+    assert_eq!(state.source, CatalogSource::Network, "{:?}", state.error);
+}
+
+#[tokio::test]
+async fn con_firma_de_otra_clave_no_se_usa() {
+    let dir = TempDir::new();
+    let server = signed_server();
+    let state = refresh(&dir.0, &server.source_with_key(OTHER_KEY)).await;
+    assert!(state.index.is_none());
+    assert_eq!(state.source, CatalogSource::None);
+    let error = state.error.unwrap();
+    assert!(
+        error.contains("firma") || error.contains("signature"),
+        "{error}"
+    );
+    assert!(
+        !cache_path(&dir.0).exists(),
+        "no se guarda lo no verificado"
+    );
+}
+
+/// Firma en base64 -> texto minisign.
+fn decode_signature(b64: &str) -> String {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .unwrap();
+    String::from_utf8(bytes).unwrap()
+}
+
+/// Cambia un carácter de la firma propiamente dicha (línea 2 del archivo minisign).
+fn flip_signature_byte(b64: &str) -> String {
+    let text = decode_signature(b64);
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut chars: Vec<char> = lines[1].chars().collect();
+    chars[30] = if chars[30] == 'A' { 'B' } else { 'A' };
+    lines[1] = chars.into_iter().collect();
+    lines.join("\n") + "\n"
+}
+
+/// Cambia el comentario de confianza (lo cubre la firma global).
+fn flip_trusted_comment(b64: &str) -> String {
+    decode_signature(b64).replace("file:index.json", "file:otro.json")
+}
+
+#[tokio::test]
+async fn una_firma_danada_o_que_no_es_firma_no_se_usa() {
+    for bad in [
+        "no es una firma".to_string(),
+        flip_signature_byte(SIGNATURE),
+        flip_trusted_comment(SIGNATURE),
+        SIGNATURE[..SIGNATURE.len() / 2].to_string(),
+        String::new(),
+    ] {
+        let dir = TempDir::new();
+        let server = Server::serving_signed(SIGNED_BODY.to_string(), Some(bad.clone()));
+        let state = refresh(&dir.0, &server.source_with_key(GOOD_KEY)).await;
+        assert!(state.index.is_none(), "{bad}");
+        assert!(state.error.is_some(), "{bad}");
+        assert!(!cache_path(&dir.0).exists(), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn sin_firma_con_clave_configurada_no_se_usa() {
+    let dir = TempDir::new();
+    let server = Server::serving_signed(SIGNED_BODY.to_string(), None);
+    let state = refresh(&dir.0, &server.source_with_key(GOOD_KEY)).await;
+    assert!(state.index.is_none());
+    let error = state.error.unwrap();
+    assert!(error.contains("firma"), "aviso claro: {error}");
+    assert!(!cache_path(&dir.0).exists());
+}
+
+#[tokio::test]
+async fn un_catalogo_alterado_con_la_firma_original_no_se_usa_y_queda_la_cache_buena() {
+    let dir = TempDir::new();
+    let good = signed_server();
+    let source = good.source_with_key(GOOD_KEY);
+    let first = refresh(&dir.0, &source).await;
+    assert_eq!(first.source, CatalogSource::Network, "{:?}", first.error);
+
+    // Cambio mínimo y válido para el esquema (otra potencia declarada): solo la firma lo delata.
+    assert!(SIGNED_BODY.contains("22 W"));
+    let tampered = SIGNED_BODY.replace("22 W", "23 W");
+    assert_ne!(tampered, SIGNED_BODY);
+    assert!(tlaku_doc::validate_index(&tampered).is_ok());
+    let evil = Server::serving_signed(tampered, Some(SIGNATURE.to_string()));
+    let state = refresh(&dir.0, &evil.source_with_key(GOOD_KEY)).await;
+    assert_eq!(state.source, CatalogSource::Cache);
+    assert_eq!(state.index, first.index);
+    assert!(state.error.unwrap().contains("firma"));
+    // La caché en disco sigue siendo la buena.
+    assert_eq!(
+        read_cache(&dir.0, &source).unwrap().index,
+        first.index.unwrap()
+    );
+}
+
+#[tokio::test]
+async fn sin_firma_tampoco_pisa_una_cache_firmada() {
+    let dir = TempDir::new();
+    let good = signed_server();
+    let first = refresh(&dir.0, &good.source_with_key(GOOD_KEY)).await;
+    assert_eq!(first.source, CatalogSource::Network);
+    // El sitio (o quien lo suplante) ahora sirve otro catálogo válido pero sin firma.
+    let unsigned = Server::serving_signed(one_entry(), None);
+    let state = refresh(&dir.0, &unsigned.source_with_key(GOOD_KEY)).await;
+    assert_eq!(state.source, CatalogSource::Cache);
+    assert_eq!(state.index, first.index);
+    assert!(state.error.is_some());
+}
+
+#[tokio::test]
+async fn una_cache_alterada_en_disco_se_ignora_con_clave_configurada() {
+    let dir = TempDir::new();
+    let server = signed_server();
+    let source = server.source_with_key(GOOD_KEY);
+    refresh(&dir.0, &source).await;
+    assert!(read_cache(&dir.0, &source).is_some());
+    // Alguien edita la caché a mano: el texto cambia pero la firma guardada ya no corresponde.
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(cache_path(&dir.0)).unwrap()).unwrap();
+    raw["body"] = SIGNED_BODY.replace("22 W", "23 W").into();
+    fs::write(cache_path(&dir.0), raw.to_string()).unwrap();
+    assert!(read_cache(&dir.0, &source).is_none());
+    // Y quitar la firma de la caché tampoco la deja pasar.
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(cache_path(&dir.0)).unwrap()).unwrap();
+    raw["body"] = SIGNED_BODY.into();
+    raw.as_object_mut().unwrap().remove("signature");
+    fs::write(cache_path(&dir.0), raw.to_string()).unwrap();
+    assert!(read_cache(&dir.0, &source).is_none());
+}
+
+#[tokio::test]
+async fn con_etag_y_clave_un_304_conserva_la_firma_de_la_cache() {
+    let dir = TempDir::new();
+    let server = Server::start(|req, _| {
+        if req.starts_with("GET /catalog/v1/index.json.sig") {
+            http("200 OK", &[], SIGNATURE.as_bytes())
+        } else if req.to_lowercase().contains("if-none-match: \"v1\"") {
+            http("304 Not Modified", &[("ETag", "\"v1\"")], b"")
+        } else {
+            http("200 OK", &[("ETag", "\"v1\"")], SIGNED_BODY.as_bytes())
+        }
+    });
+    let source = server.source_with_key(GOOD_KEY);
+    let first = refresh(&dir.0, &source).await;
+    assert_eq!(first.source, CatalogSource::Network, "{:?}", first.error);
+    let second = refresh(&dir.0, &source).await;
+    assert_eq!(second.source, CatalogSource::Network);
+    assert_eq!(second.error, None);
+    assert_eq!(second.index, first.index);
+    // La caché sigue verificándose tras el 304.
+    assert!(read_cache(&dir.0, &source).is_some());
+}
+
+#[tokio::test]
+async fn un_error_del_sitio_al_bajar_la_firma_deja_la_cache() {
+    let dir = TempDir::new();
+    let good = signed_server();
+    let first = refresh(&dir.0, &good.source_with_key(GOOD_KEY)).await;
+    let flaky = Server::start(|req, _| {
+        if req.starts_with("GET /catalog/v1/index.json.sig") {
+            http("503 Service Unavailable", &[], b"nope")
+        } else {
+            http("200 OK", &[], SIGNED_BODY.as_bytes())
+        }
+    });
+    let state = refresh(&dir.0, &flaky.source_with_key(GOOD_KEY)).await;
+    assert_eq!(state.source, CatalogSource::Cache);
+    assert_eq!(state.index, first.index);
+    assert!(state.error.unwrap().contains("503"));
+}
+
+#[tokio::test]
+async fn una_firma_enorme_se_corta() {
+    let dir = TempDir::new();
+    let server = Server::serving_signed(SIGNED_BODY.to_string(), Some("x".repeat(100_000)));
+    let state = refresh(&dir.0, &server.source_with_key(GOOD_KEY)).await;
+    assert!(state.index.is_none());
+    assert!(
+        state
+            .error
+            .unwrap()
+            .contains(&MAX_SIGNATURE_BYTES.to_string())
+    );
+}
+
+#[tokio::test]
+async fn una_clave_invalida_no_deja_usar_ningun_catalogo() {
+    let dir = TempDir::new();
+    let server = signed_server();
+    let state = refresh(&dir.0, &server.source_with_key("esto no es una clave")).await;
+    assert!(state.index.is_none());
+    assert!(state.error.unwrap().contains("clave"));
+    assert!(!cache_path(&dir.0).exists());
+}
+
+#[tokio::test]
+async fn transicion_sin_clave_acepta_el_catalogo_sin_firma_y_no_pide_la_firma() {
+    // Clave vacía o solo con comentarios (como el `catalog.pub` actual): no hay con qué verificar.
+    for key in ["", "  \n", "# solo comentarios\n# otra línea\n"] {
+        let dir = TempDir::new();
+        let server = Server::serving_signed(SIGNED_BODY.to_string(), None);
+        let state = refresh(&dir.0, &server.source_with_key(key)).await;
+        assert_eq!(state.source, CatalogSource::Network, "{:?}", state.error);
+        assert_eq!(state.error, None);
+        assert_eq!(server.requests().len(), 1, "no pide la firma sin clave");
+        assert_eq!(
+            cached_state(&dir.0, &server.source_with_key(key)).source,
+            CatalogSource::Cache
+        );
+    }
+}
+
+#[test]
+fn la_clave_incluida_en_la_app_es_vacia_o_valida() {
+    // Vacía (transición) o una clave minisign de verdad: nunca algo a medias que deje la app sin catálogo.
+    assert!(signature::parse_public_key(CATALOG_PUBLIC_KEY).is_ok());
+    // Y las fuentes de producción la usan tal cual.
+    assert_eq!(Source::site().public_key, CATALOG_PUBLIC_KEY);
 }

@@ -690,6 +690,9 @@ desktop.community.too_big = The catalog is larger than the allowed maximum ({max
 desktop.community.not_utf8 = The downloaded catalog is not valid text: it was discarded.
 desktop.community.invalid = The downloaded catalog is not valid and was discarded: {err}
 desktop.community.write_cache = Could not save the local copy of the catalog: {err}
+desktop.community.sig_key = The catalog public key included in this version is not valid ({err}): no downloaded catalog is used.
+desktop.community.sig_missing = The downloaded catalog has no signature, so it was not used: the last verified copy is kept.
+desktop.community.sig_bad = The signature of the downloaded catalog is not valid ({err}): it was not used and the last verified copy is kept.
 
 # job_history.rs
 desktop.job_history.data_dir = Could not find the app data folder: {err}

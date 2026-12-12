@@ -1,0 +1,6 @@
+# Clave pública con la que la app verifica la firma del catálogo de la comunidad.
+#
+# VACÍA = periodo de transición: la app acepta el catálogo sin firma (como hasta ahora). Para cerrar la
+# transición, pega aquí el contenido de `tlaku-catalog.key.pub` (ver docs/publicar.md, «Firma del
+# catálogo de materiales»). Con una clave puesta, un catálogo sin firma o con firma mala NO se usa.
+# Las líneas que empiezan con «#» se ignoran. Es una clave pública: puede estar en el repositorio.

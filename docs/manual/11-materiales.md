@@ -120,7 +120,7 @@ El botón **Explorar la comunidad…** (arriba del panel Materiales) abre un nav
 
 **Cuándo usa internet.** Solo al abrir esa ventana (o al pulsar **Actualizar**): la app baja un archivo de solo lectura de `jahziel1.github.io` y nada más. El sitio solo ve tu dirección IP; no se envía tu diseño, tu máquina ni ningún identificador. Nunca se descarga al arrancar ni en segundo plano. La última copia queda guardada en tu equipo con su fecha, así que **sin conexión sigues viendo la última copia** (la línea de estado te dice de qué día es y por qué no se pudo actualizar).
 
-**Antes de mostrarlo se valida.** La app revisa el catálogo descargado (versión, tamaño, número de ajustes y que cada valor tenga sentido: potencia de 0 a 100 %, velocidades positivas...). Si algo no cuadra, lo descarta, lo dice y conserva la última copia buena. Son solo datos: nada del catálogo se ejecuta ni se envía a la máquina.
+**Antes de mostrarlo se valida.** La app revisa el catálogo descargado (versión, tamaño, número de ajustes y que cada valor tenga sentido: potencia de 0 a 100 %, velocidades positivas...). Si algo no cuadra, lo descarta, lo dice y conserva la última copia buena. El catálogo también viene **firmado** por el proyecto: cuando tu versión de Tlaku trae la clave de verificación, un catálogo sin firma, con una firma que no corresponde o alterado en el camino no se usa; la ventana te avisa («la firma no es válida» o «no trae firma») y sigues con la última copia verificada. Son solo datos: nada del catálogo se ejecuta ni se envía a la máquina.
 
 **Qué ves.**
 
