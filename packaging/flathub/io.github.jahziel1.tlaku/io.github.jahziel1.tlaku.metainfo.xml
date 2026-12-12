@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.8" date="2026-12-12">
+      <description>
+        <p>Centerline tracing for line drawings and single-stroke lettering. Design scripts gain a settings form, helpers, examples and a highlighted editor, run in a separate process that is stopped if it hangs, can be saved in a My scripts folder and used from the tablet, and the manual has a gallery of recipes.</p>
+        <p xml:lang="es">Vectorizado por línea central para dibujos a línea y letras de un trazo. Los scripts de diseño ganan un formulario para sus ajustes, ayudas, ejemplos y un editor con resaltado; corren en un proceso aparte que se detiene si se cuelga, se guardan en una carpeta Mis scripts y se usan desde la tablet, y el manual trae una galería de recetas.</p>
+      </description>
+    </release>
     <release version="0.1.7" date="2026-12-11">
       <description>
         <p>AI agents can now turn complex images into laser designs: importing SVG, DXF or PDF files into the open design, tracing by tones into matching layers, automatic stencil bridges, simplifying traces, splitting a shape into pieces, and photo crop and engraving settings.</p>
