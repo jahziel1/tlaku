@@ -1,4 +1,4 @@
-import { Boxes, Camera, Ellipsis, Layers, QrCode, Redo2, Settings, Shapes, Undo2 } from 'lucide-react';
+import { Boxes, Camera, Ellipsis, FileCode, Layers, QrCode, Redo2, Settings, Shapes, Undo2 } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useCommand } from '@/commands/useCommand';
@@ -9,6 +9,7 @@ import type { ToolId } from '@/store/selection';
 import { CodeSheet } from './CodeSheet';
 import { LayersSheet } from './LayersSheet';
 import { PartsSheet } from './PartsSheet';
+import { ScriptsSheet } from './ScriptsSheet';
 import { SettingsSheet } from './SettingsSheet';
 import { useTabletSettings } from './tabletSettings';
 
@@ -42,19 +43,21 @@ function ToolButton({ tool, onPicked }: { tool: ToolId; onPicked?: () => void })
   );
 }
 
-type MoreSheet = 'layers' | 'parts' | 'code' | 'settings';
+type MoreSheet = 'layers' | 'parts' | 'code' | 'scripts' | 'settings';
 
 /** Las hojas del botón «Más»: capas, piezas de los generadores, códigos QR y ajustes. */
 const MORE_SHEETS: { id: MoreSheet; Icon: typeof Layers }[] = [
   { id: 'layers', Icon: Layers },
   { id: 'parts', Icon: Boxes },
   { id: 'code', Icon: QrCode },
+  { id: 'scripts', Icon: FileCode },
   { id: 'settings', Icon: Settings },
 ];
 
 function SheetFor({ which, onClose }: { which: MoreSheet; onClose: () => void }) {
   if (which === 'layers') return <LayersSheet onClose={onClose} />;
   if (which === 'parts') return <PartsSheet onClose={onClose} />;
+  if (which === 'scripts') return <ScriptsSheet onClose={onClose} />;
   if (which === 'settings') return <SettingsSheet onClose={onClose} />;
   return <CodeSheet onClose={onClose} />;
 }

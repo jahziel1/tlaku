@@ -7,14 +7,14 @@
 use crate::engine::{EngineInput, RegisteredOp, ScriptEngine, ScriptMeta};
 use crate::error::{ErrorKind, ScriptError};
 use crate::limits::Limits;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::time::{Duration, Instant};
 use tlaku_doc::Document;
 use tlaku_mcp::design_ops::{AllowedDirs, Batch, Effects};
 
 /// Cuántos objetos crea, cambia y borra el lote (netos: un objeto creado y borrado no cuenta).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     pub created: usize,
     pub changed: usize,
@@ -24,7 +24,7 @@ pub struct Summary {
 }
 
 /// El resultado de una corrida: el documento propuesto (para la vista previa) y lo que hizo.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScriptRun {
     pub meta: ScriptMeta,
     /// El diseño ya con el lote aplicado (el original no se toca).
@@ -56,8 +56,25 @@ pub fn run_script_with(
     values: &Map<String, Value>,
     limits: &Limits,
 ) -> Result<ScriptRun, ScriptError> {
+    run_script_full(engine, source, doc, selection, values, None, limits)
+}
+
+/// Como [`run_script_with`], más el tamaño de la cama (`[ancho, alto]` en mm) del perfil de máquina activo,
+/// que el script lee como `tlaku.doc.bed_mm`. Un valor que no es un ancho y un alto razonables (no finito,
+/// cero, negativo, enorme) se ignora y el script ve `null`; con `None`, también.
+pub fn run_script_full(
+    engine: &dyn ScriptEngine,
+    source: &str,
+    doc: &Document,
+    selection: &[String],
+    values: &Map<String, Value>,
+    bed_mm: Option<[f64; 2]>,
+    limits: &Limits,
+) -> Result<ScriptRun, ScriptError> {
     let started = Instant::now();
-    let input = EngineInput::from_document(doc, selection).with_values(values.clone());
+    let input = EngineInput::from_document(doc, selection)
+        .with_bed(bed_mm)
+        .with_values(values.clone());
     let out = engine.run(source, &input, limits)?;
     let (document, summary, notes) = apply_ops(doc, &out.ops, limits)?;
     Ok(ScriptRun {

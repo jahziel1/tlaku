@@ -123,6 +123,8 @@
     split: op('split'),
     fillHoles: op('fill_holes'),
     polarArray: op('polar_array'),
+    // El SVG va como texto en `svg`; `path` no se acepta (Rust lo rechaza): un script no lee archivos.
+    importSvg: op('import_svg'),
   });
 
   // --- Ayudas puras: tlaku.geo, tlaku.measure, tlaku.rng ---------------------------------
@@ -267,6 +269,23 @@
       const key = lower(name);
       return d.objects.filter((o) => lower(o.layer) === key);
     };
+    // Contornos de un objeto (o de un grupo) aplanados con la tolerancia, en mm y Y hacia arriba:
+    // un arreglo de contornos; cada contorno es un arreglo de puntos [x, y] con la propiedad `closed`.
+    // `null` si el id no existe. Rust lo calcula con lo que hay en el diseño; no cambia nada.
+    d.outline = (id, tol_mm) => {
+      if (typeof id !== 'string') throw new TypeError('outline: the id must be a text.');
+      const tol = tol_mm === undefined || tol_mm === null ? 0.1 : num(tol_mm, 'tol_mm');
+      const raw = JSON.parse(native.outline(id, tol));
+      if (raw === null) return null;
+      return Object.freeze(
+        raw.map((c) => {
+          const pts = c.points;
+          pts.closed = c.closed;
+          return Object.freeze(pts);
+        }),
+      );
+    };
+    d.bed_mm = JSON.parse(native.bed());
     d.selectionBounds = () => {
       const ids = new Set(d.selection);
       return geo.bboxUnion(d.objects.filter((o) => ids.has(o.id)).map((o) => o.bbox_mm));

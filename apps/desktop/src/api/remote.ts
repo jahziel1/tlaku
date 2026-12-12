@@ -40,6 +40,8 @@ export const REMOTE_COMMANDS: readonly string[] = [
   'review_design',
   'trace_image_bytes',
   'design_cut_preview',
+  'script_inspect',
+  'script_run',
 ];
 
 const ALLOWED = new Set(REMOTE_COMMANDS);

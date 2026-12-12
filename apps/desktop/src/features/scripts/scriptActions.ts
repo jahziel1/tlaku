@@ -4,6 +4,7 @@ import { proposeScriptResult, tabRevision } from '@/features/mcpLive/handlers';
 import { getLanguage, t } from '@/i18n';
 import { errorMessage } from '@/lib/errors';
 import { tabDoc, useStore } from '@/store';
+import { activeBedMm } from './bedMm';
 import { scriptName } from './paramValues';
 import { SCRIPT_EXAMPLES } from './scriptExamples';
 import { applyMeta, closeScriptsDialog, loadBuiltInScript, useScripts } from './scriptsStore';
@@ -90,7 +91,7 @@ export async function previewScript(): Promise<void> {
   const revision = tabRevision(useStore.getState(), tabId);
   let reply;
   try {
-    reply = await getApi().scriptRun({ source: state.source, document: doc, selection: [...s.selectedIds], values });
+    reply = await getApi().scriptRun({ source: state.source, document: doc, selection: [...s.selectedIds], values, bed_mm: activeBedMm() });
   } catch (e) {
     useScripts.setState({ running: false, error: fail(t('scripts.error.run', { error: errorMessage(e) })) });
     return;

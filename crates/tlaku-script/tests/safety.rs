@@ -142,17 +142,15 @@ fn ops_match_op_enum() {
     let meta = QuickJsEngine.inspect(src, &Limits::default()).unwrap();
     let mut from_js: Vec<String> = meta.description.split(',').map(snake).collect();
     from_js.sort();
-    // `import_svg` queda fuera en S1 y S2 (lee el disco); todo lo demás debe estar.
-    let mut from_enum: Vec<String> = op_names()
-        .into_iter()
-        .filter(|n| n != "import_svg")
-        .collect();
+    // Desde S3 (etapa C) también `import_svg`: el script solo da el SVG como texto (`svg`), sin archivo
+    // temporal, y `path` es un error (ver `tests/s3c.rs`).
+    let mut from_enum: Vec<String> = op_names();
     from_enum.sort();
     assert_eq!(
         from_js, from_enum,
         "agregar una variante a `Op` falla esta prueba hasta decidir si se expone a los scripts"
     );
-    assert!(!meta.name.contains("importSvg"));
+    assert!(from_js.contains(&"import_svg".to_string()));
 }
 
 /// Lanza `body` en `run` y devuelve el mensaje con el que termina (los scripts de estas pruebas lo
@@ -248,7 +246,19 @@ fn tlaku_is_exactly_this() {
     );
     assert_eq!(
         got,
-        "doc,geo,measure,ops,rng,script|addShape,addText,boolean,bridges,close,delete,duplicate,fillHoles,offset,polarArray,removeSmall,setLayer,simplify,split,transform"
+        "doc,geo,measure,ops,rng,script|addShape,addText,boolean,bridges,close,delete,duplicate,fillHoles,importSvg,offset,polarArray,removeSmall,setLayer,simplify,split,transform"
+    );
+}
+
+#[test]
+fn tlaku_doc_is_exactly_this() {
+    // `outline` y `bed_mm` (S3-C) son de solo lectura; nada más (ni la máquina, ni rutas).
+    let got = probe(
+        "throw new Error(Object.getOwnPropertyNames(tlaku.doc).sort().join(',') + '|' + Object.isFrozen(tlaku.doc) + '|' + Object.isFrozen(tlaku.doc.outline));",
+    );
+    assert_eq!(
+        got,
+        "bed_mm,bounds_mm,byLayer,find,layers,objects,outline,selection,selectionBounds|true|true"
     );
 }
 
@@ -401,8 +411,9 @@ fn the_script_gets_no_clock_and_no_randomness() {
 
 #[test]
 fn the_script_cannot_ask_for_a_file_through_import_svg() {
-    // `importSvg` no existe en `tlaku.ops`, y aunque se coló un `op` a mano el objeto de operaciones
-    // no llega a `native.op` con otro nombre: el nombre lo fija cada función.
+    // `importSvg` existe desde S3-C pero solo acepta el SVG como texto: `path` es un error, y aunque se
+    // cuele un `op` a mano el objeto de operaciones no llega a `native.op` con otro nombre: el nombre lo
+    // fija cada función.
     let e = run_on(
         &script("tlaku.ops.addShape({ op: 'import_svg', shape: 'rect', at: [0, 0], w_mm: 1, h_mm: 1 });"),
         &Document::default(),
@@ -419,5 +430,6 @@ fn the_script_cannot_ask_for_a_file_through_import_svg() {
         &Limits::default(),
     )
     .unwrap_err();
-    assert_eq!(none.kind, ErrorKind::Runtime);
+    assert_eq!(none.kind, ErrorKind::BadOp);
+    assert!(none.message.contains("path"), "{none:?}");
 }

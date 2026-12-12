@@ -29,7 +29,7 @@ mod open_files;
 mod prefs;
 mod probe;
 mod remote;
-mod script;
+pub mod script;
 mod settings_backup;
 pub mod smoke;
 mod telemetry;
@@ -330,6 +330,10 @@ fn build_app_with(context: tauri::Context, single_instance: bool) -> tauri::App 
             edit::cut_preview::design_cut_preview,
             script::run::script_inspect,
             script::run::script_run,
+            script::mine::script_mine_list,
+            script::mine::script_mine_load,
+            script::mine::script_mine_save,
+            script::mine::script_mine_delete,
             edit::trace::vectors_to_bitmap,
             edit::trace::save_processed_image,
             edit::imaging::preview_image,

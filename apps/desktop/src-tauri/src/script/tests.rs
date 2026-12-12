@@ -1,8 +1,29 @@
-use super::run::{RunReply, compute};
-use super::text::view;
+//! La lógica de la respuesta (traducción de errores, forma de lo que ve la interfaz) se prueba aquí con el
+//! motor **en proceso** (`compute`, solo de pruebas); el camino real, por el proceso hijo con el binario de
+//! la app, se prueba en `tests/script_worker.rs` (`current_exe` aquí es el binario de pruebas).
+
+use super::run::{RunReply, reply};
+use super::text::{view, worker_view};
 use serde_json::{Map, json};
 use tlaku_doc::Document;
-use tlaku_script::{ErrorKind, ScriptError};
+use tlaku_script::worker::WorkerError;
+use tlaku_script::{ErrorKind, Limits, QuickJsEngine, ScriptError, run_script_with};
+
+fn compute(
+    source: &str,
+    document: &Document,
+    selection: &[String],
+    values: &Map<String, serde_json::Value>,
+) -> RunReply {
+    reply(run_script_with(
+        &QuickJsEngine,
+        source,
+        document,
+        selection,
+        values,
+        &Limits::default(),
+    ))
+}
 
 const RECT: &str = "tlaku.script({ name: 'Rectángulo', run() { tlaku.ops.addShape({ shape: 'rect', at: [0, 0], w_mm: 10, h_mm: 5 }); } });";
 
@@ -62,8 +83,7 @@ fn an_infinite_loop_comes_back_as_an_error_and_the_design_is_untouched() {
 
 #[test]
 fn fixed_errors_are_translated_in_both_languages() {
-    use tlaku_i18n::{Locale, locale, set_locale};
-    let previous = locale();
+    use tlaku_i18n::{Locale, with_locale};
     let cases = [
         ErrorKind::Timeout { limit_ms: 2000 },
         ErrorKind::Memory { limit_mib: 32 },
@@ -75,20 +95,70 @@ fn fixed_errors_are_translated_in_both_languages() {
         ErrorKind::BadParam { name: "n".into() },
     ];
     let mut texts: Vec<Vec<String>> = Vec::new();
+    // Idioma solo de este hilo: las pruebas corren en paralelo y el global se pisaría.
     for l in [Locale::Es, Locale::En] {
-        set_locale(l);
-        texts.push(
+        texts.push(with_locale(l, || {
             cases
                 .iter()
                 .map(|k| view(&ScriptError::new(k.clone(), "raw")).message)
-                .collect(),
-        );
+                .collect()
+        }));
     }
-    set_locale(previous);
     for (es, en) in texts[0].iter().zip(&texts[1]) {
         assert_ne!(es, en, "el mismo texto en los dos idiomas: {es}");
         assert!(!es.contains("desktop.script"), "{es}");
         assert!(!en.contains("desktop.script"), "{en}");
+    }
+}
+
+#[test]
+fn worker_failures_are_translated_in_both_languages_and_name_the_cause() {
+    use tlaku_i18n::{Locale, with_locale};
+    let cases = [
+        WorkerError::TimedOut { limit_ms: 13_000 },
+        WorkerError::Crashed {
+            code: Some(7),
+            signal: None,
+        },
+        WorkerError::Crashed {
+            code: None,
+            signal: Some(6),
+        },
+        WorkerError::BadResponse("x".into()),
+        WorkerError::Spawn("no such file".into()),
+        WorkerError::Cancelled,
+        WorkerError::RequestTooLarge {
+            max_bytes: 64 * 1024 * 1024,
+        },
+    ];
+    let mut texts: Vec<Vec<String>> = Vec::new();
+    for l in [Locale::Es, Locale::En] {
+        texts.push(with_locale(l, || {
+            cases.iter().map(|e| worker_view(e).message).collect()
+        }));
+    }
+    for (es, en) in texts[0].iter().zip(&texts[1]) {
+        assert_ne!(es, en, "el mismo texto en los dos idiomas: {es}");
+        assert!(!es.contains("desktop.script"), "{es}");
+        assert!(!en.contains("desktop.script"), "{en}");
+        assert!(es.contains("Tu diseño no cambió"), "{es}");
+        assert!(en.contains("Your design did not change"), "{en}");
+    }
+    assert!(texts[0][0].contains("13 s"), "{}", texts[0][0]);
+    assert!(texts[0][1].contains("code 7"), "{}", texts[0][1]);
+    assert!(texts[0][2].contains("signal 6"), "{}", texts[0][2]);
+    assert!(texts[0][4].contains("no such file"), "{}", texts[0][4]);
+}
+
+#[test]
+fn the_app_never_runs_the_engine_in_its_own_process() {
+    // El plan B «correr en proceso» está prohibido (S3 A): ni el motor ni el lote se llaman desde `run.rs`.
+    let src = include_str!("run.rs");
+    for line in src.lines() {
+        let code = line.split("//").next().unwrap_or("");
+        for bad in ["QuickJsEngine", "run_script_with", "run_script("] {
+            assert!(!code.contains(bad), "run.rs llama a `{bad}`: {line}");
+        }
     }
 }
 
@@ -108,11 +178,34 @@ fn the_commands_use_snake_case_arguments() {
 }
 
 #[test]
-fn scripts_never_reach_the_machine_or_the_tablet() {
+fn the_my_scripts_commands_use_snake_case_arguments_and_stay_off_the_tablet() {
+    let src = include_str!("mine.rs");
+    for name in [
+        "script_mine_list",
+        "script_mine_load",
+        "script_mine_save",
+        "script_mine_delete",
+    ] {
+        let at = src.find(&format!("pub async fn {name}")).unwrap();
+        let before = &src[..at];
+        let attr = before.rfind("#[tauri::command").unwrap();
+        assert!(
+            before[attr..].starts_with("#[tauri::command(rename_all = \"snake_case\")]"),
+            "{name} debe llevar #[tauri::command(rename_all = \"snake_case\")]"
+        );
+        // Tocan el disco de la computadora: la tablet no los pide (tiene sus propios guardados).
+        assert!(!crate::design_remote::dispatch::is_allowed(name), "{name}");
+    }
+}
+
+#[test]
+fn scripts_never_reach_the_machine_and_only_the_two_commands_reach_the_tablet() {
     // Ni un solo nombre de máquina en el código del módulo (se ignoran los comentarios).
     for (file, src) in [
         ("mod.rs", include_str!("mod.rs")),
         ("run.rs", include_str!("run.rs")),
+        ("mine.rs", include_str!("mine.rs")),
+        ("remote.rs", include_str!("remote.rs")),
         ("text.rs", include_str!("text.rs")),
     ] {
         for (n, line) in src.lines().enumerate() {
@@ -132,11 +225,11 @@ fn scripts_never_reach_the_machine_or_the_tablet() {
             }
         }
     }
-    // Y la tablet todavía no puede ejecutar scripts (es S3, con el proceso aislado).
+    // La tablet puede pedir exactamente estos dos (S3-B, con el proceso aislado y el tope de tamaño).
     for cmd in ["script_run", "script_inspect"] {
         assert!(
-            !crate::design_remote::dispatch::is_allowed(cmd),
-            "{cmd} no debe estar en la lista de la tablet"
+            crate::design_remote::dispatch::is_allowed(cmd),
+            "{cmd} debe estar en la lista de la tablet"
         );
     }
 }
@@ -168,7 +261,7 @@ fn the_form_values_reach_the_script_and_are_bounded_in_rust() {
 
 #[test]
 fn inspect_gives_the_form_declaration() {
-    use tlaku_script::{Limits, QuickJsEngine, ScriptEngine};
+    use tlaku_script::ScriptEngine;
     let meta = QuickJsEngine.inspect(GRID, &Limits::default()).unwrap();
     let r = serde_json::to_value(&meta).unwrap();
     assert_eq!(r["name_en"], "Numbered grid");
@@ -176,4 +269,25 @@ fn inspect_gives_the_form_declaration() {
     assert_eq!(r["params"][0]["key"], "cols");
     assert_eq!(r["params"][0]["type"], "integer");
     assert_eq!(r["params"][0]["default"], 4);
+}
+
+#[test]
+fn the_tablet_size_limits_are_checked_before_anything_runs() {
+    use super::remote::within_limits;
+    let doc = Document::default();
+    let values = json!({"a": 1}).as_object().cloned().unwrap();
+    assert!(within_limits(RECT, Some(&doc), &[], Some(&values)));
+    assert!(!within_limits(
+        &"x".repeat(65 * 1024),
+        Some(&doc),
+        &[],
+        None
+    ));
+    let many: Vec<String> = (0..=crate::edit::cut_preview::MAX_OBJECTS)
+        .map(|i| format!("o{i}"))
+        .collect();
+    assert!(!within_limits(RECT, Some(&doc), &many, None));
+    let big: serde_json::Map<String, serde_json::Value> =
+        (0..65).map(|i| (format!("k{i}"), json!(i))).collect();
+    assert!(!within_limits(RECT, Some(&doc), &[], Some(&big)));
 }

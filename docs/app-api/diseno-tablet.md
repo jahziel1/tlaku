@@ -97,7 +97,9 @@ del diseño.
 Comandos permitidos (lista cerrada; el resto responde `forbidden`): `freehand_fit`, `recognize_shape`,
 `geometry_op`, `shape_op`, `warp_objects`, `hull_outline`, `tangent_circles`, `text_outline`, `font_capabilities`,
 `list_fonts`, `generate_code`, `list_generators`, `generate_part`, `review_design`,
-`trace_image_bytes` y `design_cut_preview`. Sus argumentos y resultados son los de [edicion.md](edicion.md).
+`trace_image_bytes`, `design_cut_preview`, `script_inspect` y `script_run` (scripts, S3-B: argumentos y resultados en
+[scripts.md](scripts.md); un solo script a la vez en toda la app y tope de tamaño de la petición). Los demás tienen
+sus argumentos y resultados en [edicion.md](edicion.md).
 
 ### Idioma de los errores
 

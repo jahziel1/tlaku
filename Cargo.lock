@@ -6414,11 +6414,13 @@ dependencies = [
 name = "tlaku-script"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "rquickjs",
  "serde",
  "serde_json",
  "tlaku-doc",
  "tlaku-mcp",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

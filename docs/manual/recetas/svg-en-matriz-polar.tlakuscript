@@ -1,0 +1,23 @@
+tlaku.script({
+  api: 1,
+  name: 'SVG repetido en matriz polar',
+  name_en: 'SVG repeated in a polar array',
+  description: 'Importa un SVG que va dentro del script (cámbialo por el tuyo) y lo repite alrededor de un centro.',
+  description_en: 'Imports an SVG that lives inside the script (replace it with yours) and repeats it around a center.',
+  params: {
+    count:  { type: 'integer', label: 'Cuántas copias en total', label_en: 'Copies in total', default: 8, min: 2, max: 60 },
+    radius: { type: 'number', label: 'Distancia al centro', label_en: 'Distance to the center', unit: 'mm', default: 30, min: 5, max: 300 },
+    size:   { type: 'number', label: 'Tamaño de cada pieza', label_en: 'Size of each piece', unit: 'mm', default: 20, min: 3, max: 200 },
+    layer:  { type: 'layer', label: 'Capa', label_en: 'Layer', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops } = tlaku;
+    // Un pétalo de ejemplo. Pega aquí tu propio SVG (hasta unos 60 KiB junto con el resto del script).
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="40mm" viewBox="0 0 20 40">' +
+      '<path d="M10 0 C20 12 20 28 10 40 C0 28 0 12 10 0 Z" fill="#000000"/></svg>';
+    const id = ops.importSvg({ svg, id: 'pieza', layer: p.layer, at: [0, 0] });
+    // La pieza se ajusta al tamaño pedido y se coloca a `radius` del origen; luego se gira todo alrededor del origen.
+    ops.transform({ ids: id, fit_into: [-p.size / 4, p.radius, p.size / 2, p.size] });
+    ops.polarArray({ ids: id, count: p.count, center_mm: [0, 0] });
+  },
+});

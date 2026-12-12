@@ -277,6 +277,53 @@ pub fn import_file_untrusted(
     import_file_inner(path, opts, extras, true)
 }
 
+/// Importa un SVG que ya está en memoria (el texto que manda un script o un agente), **sin tocar el
+/// disco**: no lee los archivos que el SVG enlaza por ruta (solo valen las imágenes incrustadas) y no
+/// escribe nada. Un SVG que solo trae imágenes incrustadas es un error aquí (importarlas obligaría a
+/// escribirlas en un archivo). Hace lo mismo que [`import_file_untrusted`] para un `.svg`: curvas
+/// conservadas, un objeto por color, `extras.scale`/`dpi`/`group`/`target_layer`.
+pub fn import_svg_bytes_untrusted(
+    data: &[u8],
+    opts: &ImportOptions,
+    extras: &ImportExtras,
+) -> Result<ImportResult, String> {
+    // Solo da nombre a los mensajes; no se abre.
+    let label = Path::new("svg");
+    let doc = tlaku_svg::import_svg_sandboxed(data, opts.tolerance_mm).map_err(|e| {
+        tr!(
+            "pipeline.import.invalid_svg",
+            path = label.display(),
+            error = e
+        )
+    })?;
+    let mut warnings = doc.warnings.clone();
+    let has_images = !doc.images.is_empty();
+    let mut factor = 1.0;
+    if let Some(dpi) = extras.dpi.filter(|d| d.is_finite() && *d > 0.0)
+        && !svg_has_physical_units(data)
+    {
+        factor = IMAGE_DPI / dpi;
+    }
+    let layers = if opts.keep_curves {
+        doc.into_curves(opts.flip_y)
+    } else {
+        job_layers(doc.into_job(|_| tlaku_core::CutSettings::default(), opts.flip_y))
+    };
+    if layers.is_empty() {
+        if has_images {
+            return Err(
+                "The SVG only has embedded images, which cannot be imported from SVG text. Save the \
+                 image to a file and import it as an image, or import the SVG from a file (`path`)."
+                    .to_string(),
+            );
+        }
+        return Err(empty_error(label, InputKind::Svg, &warnings));
+    }
+    let mut result = from_curves(layers, Vec::new());
+    result.warnings.append(&mut warnings);
+    Ok(apply_extras(result, extras, factor))
+}
+
 fn import_file_inner(
     path: &Path,
     opts: &ImportOptions,

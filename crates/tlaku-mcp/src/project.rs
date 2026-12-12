@@ -35,6 +35,28 @@ pub fn import_untrusted_named(
     Ok((result, named.names))
 }
 
+/// Como [`import_untrusted_named`] para un SVG que ya está **en memoria** (el texto que manda el
+/// agente o un script): no escribe ningún archivo temporal ni lee nada del disco (ni siquiera las
+/// imágenes que el SVG enlaza por ruta). Un SVG que solo trae imágenes incrustadas es un error.
+pub fn import_svg_text_named(
+    data: &[u8],
+    per_element: bool,
+) -> Result<(tlaku_doc::ImportResult, Vec<Option<String>>), String> {
+    let mut result = tlaku_pipeline::import_svg_bytes_untrusted(
+        data,
+        &tlaku_pipeline::ImportOptions::default(),
+        &tlaku_pipeline::ImportExtras::default(),
+    )?;
+    let named = crate::svg_names::name_objects_bytes(
+        data,
+        std::mem::take(&mut result.objects),
+        per_element,
+    );
+    result.objects = named.objects;
+    result.warnings.extend(named.notes);
+    Ok((result, named.names))
+}
+
 pub fn load(path: &Path) -> ToolResult<Document> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| ToolError::new(format!("{}: {e}", path.display())))?;

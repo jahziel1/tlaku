@@ -37,6 +37,12 @@ const THREAD_STACK: usize = 8 * 1024 * 1024;
 /// Llamadas a `tlaku.measure.text` por corrida y largo del texto que se mide.
 const MAX_MEASURES: usize = 500;
 const MAX_MEASURE_CHARS: usize = 2000;
+/// `tlaku.doc.outline`: puntos que puede devolver una llamada y todas las de una corrida.
+pub const MAX_OUTLINE_POINTS_CALL: usize = 100_000;
+pub const MAX_OUTLINE_POINTS_RUN: usize = 200_000;
+/// Tolerancia de aplanado de `outline` (mm; por omisión 0,1, ver el preludio): mínimo y máximo que se aceptan.
+pub const OUTLINE_TOL_MIN_MM: f64 = 0.01;
+pub const OUTLINE_TOL_MAX_MM: f64 = 10.0;
 
 /// QuickJS detrás del trait [`ScriptEngine`].
 #[derive(Debug, Default, Clone, Copy)]
@@ -56,6 +62,8 @@ impl ScriptEngine for QuickJsEngine {
             object_ids: HashSet::new(),
             group_ids: HashSet::new(),
             values: serde_json::Map::new(),
+            document: None,
+            bed_mm: None,
         };
         execute(Mode::Inspect, source, &input, limits).map(|o| o.meta)
     }
@@ -117,6 +125,12 @@ struct State {
     /// Los `params` que el script declaró (los valida `params::parse_decls` al llamar a `tlaku.script`).
     params: Option<Vec<ParamDecl>>,
     measures: usize,
+    /// El diseño (solo lectura) para `tlaku.doc.outline`; `None` al inspeccionar.
+    document: Option<Arc<tlaku_doc::Document>>,
+    /// Puntos que `outline` ya entregó en esta corrida.
+    outline_points: usize,
+    /// Cama de la máquina activa, ya revisada (`tlaku.doc.bed_mm`).
+    bed_mm: Option<[f64; 2]>,
 }
 
 impl State {
@@ -152,7 +166,7 @@ impl State {
             }
         };
         match name {
-            "add_shape" | "add_text" => own(obj, "id", self),
+            "add_shape" | "add_text" | "import_svg" => own(obj, "id", self),
             "boolean" | "offset" => own(obj, "result", self),
             "duplicate" => self.assign_duplicate(obj),
             _ => Json::Null,
@@ -279,6 +293,9 @@ fn in_thread(
         max_bytes: limits.max_ops_bytes,
         params: None,
         measures: 0,
+        document: input.document.clone(),
+        outline_points: 0,
+        bed_mm: input.bed_mm.and_then(crate::engine::sane_bed),
     }));
 
     let meta = ctx.with(|ctx| {
@@ -321,6 +338,19 @@ fn drive<'js>(
             Function::new(ctx.clone(), move |ctx: Ctx<'js>, json: String| {
                 register_params(&ctx, &st, &json)
             })?,
+        )?;
+        let st = state.clone();
+        native.set(
+            "outline",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>, id: String, tol_mm: f64| outline(&ctx, &st, &id, tol_mm),
+            )?,
+        )?;
+        let st = state.clone();
+        native.set(
+            "bed",
+            Function::new(ctx.clone(), move || json!(st.borrow().bed_mm).to_string())?,
         )?;
         let st = state.clone();
         native.set(
@@ -453,6 +483,70 @@ fn measure<'js>(
     Ok(json!({ "w_mm": w, "h_mm": h }).to_string())
 }
 
+/// `native.outline(id, tol_mm)`: `tlaku.doc.outline`. Solo lee: aplana los contornos del objeto (o de
+/// todos los de un grupo) con la tolerancia, en mm y con Y hacia arriba, y los devuelve como JSON
+/// `[{ "closed": bool, "points": [[x, y], ...] }, ...]`; `null` si el id no existe.
+fn outline<'js>(
+    ctx: &Ctx<'js>,
+    state: &Rc<RefCell<State>>,
+    id: &str,
+    tol_mm: f64,
+) -> rquickjs::Result<String> {
+    let fail = |msg: String| throw_coded(ctx, "outline", &msg, None);
+    if !tol_mm.is_finite() || tol_mm <= 0.0 {
+        return Err(fail(
+            "tlaku.doc.outline: `tol_mm` must be a number greater than 0.".into(),
+        ));
+    }
+    let tol = tol_mm.clamp(OUTLINE_TOL_MIN_MM, OUTLINE_TOL_MAX_MM);
+    let (doc, used) = {
+        let st = state.borrow();
+        (st.document.clone(), st.outline_points)
+    };
+    let Some(doc) = doc else {
+        return Ok("null".into());
+    };
+    // Un id de objeto, o un id de grupo (todos sus objetos).
+    let mut objects: Vec<&tlaku_doc::DesignObject> =
+        doc.objects.iter().filter(|o| o.id == id).collect();
+    if objects.is_empty() {
+        objects = doc
+            .objects
+            .iter()
+            .filter(|o| o.group.as_deref() == Some(id))
+            .collect();
+    }
+    if objects.is_empty() {
+        return Ok("null".into());
+    }
+    let round = |v: f64| (v * 10_000.0).round() / 10_000.0;
+    let mut contours = Vec::new();
+    let mut points = 0usize;
+    for obj in objects {
+        for curve in obj.curves() {
+            for pl in curve.flatten(tol) {
+                points += pl.points.len();
+                if points > MAX_OUTLINE_POINTS_CALL {
+                    return Err(fail(format!(
+                        "tlaku.doc.outline: the outline of '{id}' has more than {MAX_OUTLINE_POINTS_CALL} points; raise `tol_mm`."
+                    )));
+                }
+                if used + points > MAX_OUTLINE_POINTS_RUN {
+                    return Err(fail(format!(
+                        "tlaku.doc.outline: more than {MAX_OUTLINE_POINTS_RUN} points in one run; raise `tol_mm` or ask for fewer outlines."
+                    )));
+                }
+                contours.push(json!({
+                    "closed": pl.closed,
+                    "points": pl.points.iter().map(|p| [round(p.x), round(p.y)]).collect::<Vec<_>>(),
+                }));
+            }
+        }
+    }
+    state.borrow_mut().outline_points += points;
+    Ok(Json::Array(contours).to_string())
+}
+
 /// `native.op(name, json, stack)`: registra una operación del script (ver `State::assign_ids`).
 fn register_op<'js>(
     ctx: &Ctx<'js>,
@@ -492,6 +586,25 @@ fn register_op<'js>(
             None,
         )
     })?;
+    if name == "import_svg" {
+        // Un script no toca el disco: solo importa SVG que lleva dentro como texto.
+        if value.get("path").is_some_and(|p| !p.is_null()) {
+            return Err(throw_coded(
+                ctx,
+                "bad_op",
+                "tlaku.ops.importSvg: `path` is not allowed in a script (scripts do not read files); give the markup in `svg`.",
+                None,
+            ));
+        }
+        if !value.get("svg").is_some_and(Json::is_string) {
+            return Err(throw_coded(
+                ctx,
+                "bad_op",
+                "tlaku.ops.importSvg: give the SVG markup as a text in `svg`.",
+                None,
+            ));
+        }
+    }
     let returned = st.assign_ids(name, &mut value);
     let index = st.ops.len();
     let op = parse_op(index, &value).map_err(|e| throw_coded(ctx, "bad_op", e.message(), None))?;

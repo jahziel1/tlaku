@@ -1,8 +1,9 @@
 //! `import_svg`: SVG como texto o como archivo de una carpeta permitida.
 //!
 //! El SVG pasa por el mismo importador que la app (`tlaku-pipeline`, que usa `tlaku-svg`): curvas
-//! conservadas, Y hacia arriba, un objeto por color. Un SVG recibido como texto se escribe en un
-//! archivo temporal privado del proceso solo mientras se importa.
+//! conservadas, Y hacia arriba, un objeto por color. Un SVG recibido como texto se importa **desde
+//! la memoria** (sin archivo temporal y sin leer nada del disco, ni las imágenes que enlace por
+//! ruta); por eso un SVG de solo imágenes incrustadas solo se puede importar por `path`.
 
 use super::{Batch, Effects, check_id};
 use crate::error::{ToolError, ToolResult};
@@ -13,7 +14,7 @@ use serde::Deserialize;
 use tlaku_doc::affine;
 
 /// Tamaño máximo del SVG que se recibe como texto.
-const MAX_SVG_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_SVG_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ImportSvg {
@@ -37,11 +38,6 @@ pub struct ImportSvg {
     pub one_object_per_element: Option<bool>,
 }
 
-/// Carpeta temporal del proceso para los SVG recibidos como texto.
-fn temp_dir() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("tlaku-mcp-{}", std::process::id()))
-}
-
 pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     let base = p.id.as_deref().unwrap_or("svg");
     check_id(base)?;
@@ -54,17 +50,7 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
                     text.len()
                 );
             }
-            let dir = temp_dir();
-            std::fs::create_dir_all(&dir)
-                .map_err(|e| ToolError::new(format!("Cannot create a temporary folder: {e}")))?;
-            static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let file = dir.join(format!("in-{n}.svg"));
-            std::fs::write(&file, text)
-                .map_err(|e| ToolError::new(format!("Cannot write the temporary SVG: {e}")))?;
-            let res = crate::project::import_untrusted_named(&file, per_element);
-            let _ = std::fs::remove_file(&file);
-            res
+            crate::project::import_svg_text_named(text.as_bytes(), per_element)
         }
         (None, Some(path)) => {
             let file = b.allowed.resolve_read(path, &["svg"])?;

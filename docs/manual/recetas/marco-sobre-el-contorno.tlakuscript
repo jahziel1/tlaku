@@ -1,0 +1,26 @@
+tlaku.script({
+  api: 1,
+  name: 'Marco que sigue el contorno',
+  name_en: 'Frame that follows the outline',
+  description: 'Rodea el primer objeto seleccionado con un marco del mismo contorno, separado y con el ancho que elijas.',
+  description_en: 'Surrounds the first selected object with a frame that follows its outline, spaced and as wide as you choose.',
+  params: {
+    gap:   { type: 'number', label: 'Separación al objeto', label_en: 'Distance to the object', unit: 'mm', default: 2, min: 0.2, max: 50 },
+    width: { type: 'number', label: 'Ancho del marco', label_en: 'Frame width', unit: 'mm', default: 3, min: 0.5, max: 50 },
+    tol:   { type: 'number', label: 'Tolerancia del contorno', label_en: 'Outline tolerance', unit: 'mm', default: 0.1, min: 0.02, max: 2 },
+    layer: { type: 'layer', label: 'Capa del marco', label_en: 'Frame layer', default: 'Corte' },
+  },
+  run(p) {
+    const { ops, doc } = tlaku;
+    const id = doc.selection[0];
+    if (id === undefined) throw new Error('Selecciona un objeto cerrado primero. / Select a closed object first.');
+    const contours = (doc.outline(id, p.tol) || []).filter((c) => c.closed && c.length >= 3);
+    if (contours.length === 0) throw new Error('El objeto no tiene un contorno cerrado. / The object has no closed outline.');
+    // Una copia plana del contorno (con la tolerancia pedida) sobre la que se calculan los dos desfases.
+    const copies = contours.map((c) => ops.addShape({ shape: 'polygon', points: c.map((q) => [q[0], q[1]]), layer: p.layer }));
+    const outer = ops.offset({ ids: copies, distance_mm: p.gap + p.width, join: 'round', keep_inputs: true });
+    const inner = ops.offset({ ids: copies, distance_mm: p.gap, join: 'round', keep_inputs: true });
+    ops.boolean({ kind: 'difference', a: [outer], b: [inner], layer: p.layer });
+    ops.delete({ ids: copies });
+  },
+});

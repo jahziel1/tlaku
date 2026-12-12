@@ -113,8 +113,8 @@ Objeto **congelado** (`Object.freeze` profundo) armado en Rust con los mismos ti
 | `bounds_mm` | caja de todo el documento, o `null` |
 | `find(id)`, `byLayer(nombre)`, `selectionBounds()` | ayudas puras sobre lo anterior |
 
-**No incluye puntos ni trayectorias** en S1 ni S2 (solo cajas). Un `tlaku.doc.outline(id, tol_mm)` con puntos y tope
-llega en S3 si lo piden.
+**No incluye puntos ni trayectorias** en S1 ni S2 (solo cajas). Desde S3 (etapa C) hay `tlaku.doc.outline(id, tol_mm)`
+(puntos, con tope) y `tlaku.doc.bed_mm` (la cama del perfil activo): ver «Resultado S3, etapa C».
 
 ### 3.3 `tlaku.ops.*` (las mismas operaciones de `apply_ops`)
 
@@ -128,7 +128,7 @@ función van en camelCase, como en JavaScript:
 | `addText({...})` | `add_text` | hasta 2000 caracteres; fuente por omisión «Hershey Roman Simplex» |
 | `transform({...})` | `transform` | mover, escalar, girar, espejo, ajustar a recuadro |
 | `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer` | las del mismo nombre | |
-| ~~`importSvg`~~ | `import_svg` | **fuera en S1 y S2**: pasa por un archivo temporal del proceso (`ops/svg.rs`, `temp_dir()`) y su campo `path` lee el disco. `addShape` con `path` cubre cualquier forma; en S3 se reconsidera con una versión que importe desde memoria |
+| `importSvg` | `import_svg` | **Desde S3-C**, solo con `svg` (texto, hasta 4 MB) y desde la memoria: sin archivo temporal y sin leer el disco; `path` es un error en la línea de la llamada. (En S1 y S2 estaba fuera: pasaba por un temporal y su `path` leía el disco.) |
 
 Reglas:
 
@@ -310,6 +310,26 @@ enorme) no se interrumpen a mitad. Se mitigan con los topes de memoria, de punto
 (sección 9, fase S1); si una de esas pruebas no corta a tiempo, el proceso hijo con muerte forzada de S3 pasa a ser requisito
 de S1.
 
+**Proceso hijo (S3, etapa A).** Desde S3 el motor y el aplicar el lote **no corren en el proceso de la app**: `script_inspect` y
+`script_run` lanzan el mismo ejecutable con el primer argumento `script-worker` (`crates/tlaku-script/src/worker.rs`), le
+mandan una petición JSON por stdin y leen una respuesta JSON de stdout. Si el hijo no contesta a tiempo, el padre lo mata
+(`Child::kill` + `wait`, sin zombis). Plazos totales: `inspect` 1,5 s (500 ms del motor + 1 s de margen) y `run` 13 s (2 s del
+motor + 10 s del lote + 1 s de margen); el motor sigue cortando con su propio gancho a los 2 s y esa respuesta llega con su
+línea, y el plazo del padre es la red de seguridad para lo que el gancho no corta. Qué cubre:
+
+| Cae en el hijo | Qué ve la persona |
+|---|---|
+| Cuelgue nativo (regex catastrófica, booleana enorme) | «El script tardó más de N s y se detuvo a la fuerza» |
+| Caída o fallo de memoria del C de QuickJS (señal, código distinto de 0) | «El proceso del script terminó de forma inesperada (señal 6)» |
+| Respuesta vacía, basura o de más de 64 MiB | «El proceso del script dio una respuesta que no se entiende» |
+| No se pudo lanzar el hijo | Un error claro; **no** se corre el motor en la app como plan B |
+
+En todos los casos el diseño no cambia y la app sigue viva. Topes: petición y respuesta de 64 MiB cada una. **Lo que no es:** no
+es un sandbox del sistema operativo (el hijo tiene los permisos de la app; lo que impide tocar archivos o la máquina sigue
+siendo el motor sin E/S y la regla de dependencias); el tope de memoria del sistema es solo una defensa extra: `RLIMIT_AS` de
+1 GiB en Linux y un Job Object de 1 GiB en Windows, y **ninguno en macOS** (`RLIMIT_AS` no se respeta ahí: solo valen los 32 MiB
+del motor y la muerte por tiempo). Un hijo cuyo padre desapareció se termina solo a los 30 s.
+
 **Sin acceso:** no existen `fetch`, `XMLHttpRequest`, `WebSocket`, `setTimeout`, `setInterval`, `require`, `import()`,
 `process`, `window`, `document`, `localStorage`, `__TAURI__` ni `invoke`; una prueba compara los nombres propios de
 `globalThis` con una **lista exacta** y falla si aparece uno más. El script no recibe preferencias, perfil de la máquina,
@@ -323,7 +343,7 @@ misma limpieza que `docsync.rs`).
 | Crate | `crates/tlaku-script` (nuevo). Depende de `tlaku-mcp` para `ops::{Op, Batch, parse_ops}` y del documento (`tlaku-doc`), y de `tlaku-text` para `measure.text`. **No depende de ningún crate de máquina.** La app ya enlaza `tlaku-mcp`, así que no suma peso; si `rmcp`/`axum` estorban a las pruebas de `tlaku-script`, se extrae `ops/` a un `tlaku-ops` (pendiente a medir, no bloquea S1) |
 | Comando `script_inspect` | `{ source }` → `{ meta: { api, name, description, params[] } }` o `{ error: { message, line, column } }` |
 | Comando `script_run` | `{ source, values, document, selection }` → `{ ops[], document, summary, notes[], stats: { ms, ops } }` o `{ error }`. Devuelve el **documento ya aplicado** (para la vista previa) y el lote (para el resumen) |
-| Hilo | `std::thread` propio por cálculo con el semáforo de un cálculo a la vez; el comando de Tauri espera sin bloquear la ventana (`spawn_blocking`) |
+| Hilo y proceso | Semáforo de un cálculo a la vez; el comando de Tauri espera sin bloquear la ventana (`spawn_blocking`) a un **proceso hijo** (`<ejecutable> script-worker`, ver sección 4) que corre el motor y aplica el lote |
 | Archivos de la app | `apps/desktop/src-tauri/src/script/{mod,inspect,run}.rs` (comandos finos sobre `tlaku-script`) |
 | Argumentos | Llegan en snake_case desde `api.ts`: los dos comandos llevan `#[tauri::command(rename_all = "snake_case")]` (regla del proyecto: el modo mock no detecta este error). El `mock` los simula con un intérprete mínimo o resultados fijos de los ejemplos |
 
@@ -396,7 +416,7 @@ Un script **no puede** arrancar, mover ni conectar la máquina, por construcció
 | Prueba | Qué garantiza |
 |---|---|
 | `deps_have_no_machine_crates` | lee `cargo metadata` de `tlaku-script` y falla si aparece un crate de máquina, de red o de `tauri` |
-| `ops_match_op_enum` | la lista de funciones de `tlaku.ops` (menos `importSvg`) es **igual** a las variantes de `Op`; agregar una variante al enum falla la prueba hasta decidir si se expone |
+| `ops_match_op_enum` | la lista de funciones de `tlaku.ops` es **igual** a las variantes de `Op` (desde S3-C también `importSvg`); agregar una variante al enum falla la prueba hasta decidir si se expone |
 | `globals_are_exactly_this` | los nombres propios de `globalThis` y de `tlaku` son una lista fija |
 | `no_dynamic_code` | `eval('1')`, `new Function('return 1')`, `(()=>{}).constructor('return 1')()`, el constructor de `async function` y `[].constructor.constructor(...)` fallan |
 | `no_io_names` | `fetch`, `require`, `import('x')`, `setTimeout`, `process`, `globalThis.process`, `Date`, `Math.random` no existen |
@@ -497,14 +517,138 @@ Alcance original de S2:
 
 ### S3: lo demás
 
-- **Proceso hijo** para ejecutar el motor (la propia app con un primer argumento nuevo, como `mcp`): muerte forzada, memoria
+- ~~**Proceso hijo** para ejecutar el motor (la propia app con un primer argumento nuevo, como `mcp`): muerte forzada, memoria
   acotada por el sistema, cuelgue sin tumbar la app. Pruebas: un script que cuelga el motor se mata y la app sigue; el hijo
-  muerto no deja archivos.
-- **Tablet:** `script_run` y `script_inspect` en `ALLOWED` (tres sitios), la hoja de scripts en la tablet (abre, guarda en el
-  dispositivo y ejecuta; no edita código). Pruebas de `dispatch`: está en la lista y el resto sigue prohibido; un cálculo a la vez.
-- «Mis scripts» (carpeta propia de la app, con importar y exportar), `tlaku.doc.outline`, `importSvg` desde memoria, tamaño de la
-  cama como dato de lectura (`tlaku.doc.bed_mm`), manual completo con una galería de recetas.
+  muerto no deja archivos.~~ **Hecho en la etapa A** (abajo).
+- ~~**Tablet:** `script_run` y `script_inspect` en `ALLOWED` (tres sitios), la hoja de scripts en la tablet (abre, guarda en el
+  dispositivo y ejecuta; no edita código). Pruebas de `dispatch`: está en la lista y el resto sigue prohibido; un cálculo a la vez.~~
+  **Hecho en la etapa B** (abajo).
+- ~~«Mis scripts» (carpeta propia de la app, con importar y exportar), `tlaku.doc.outline`, `importSvg` desde memoria, tamaño de la
+  cama como dato de lectura (`tlaku.doc.bed_mm`), manual completo con una galería de recetas.~~ **Hecho en la etapa C** (abajo).
 - Fuera de alcance incluso aquí: asincronía, módulos, persistencia entre corridas, red y archivos.
+
+**Resultado S3, etapa A: el motor en un proceso hijo (hecho).** Decisiones y diferencias con lo pedido:
+
+- **`worker.rs`** en `tlaku-script`: `Request`/`Response` (JSON, enum externo para no pasar el documento por un búfer
+  intermedio), `serve` (el hijo), `run_in_child` y `run_in_child_cancellable` (el padre; la cancelación es una bandera
+  `AtomicBool`, la app todavía no la usa) y `WorkerError`. `serve_unhardened` existe para probar la lógica dentro del proceso de pruebas
+  (el `serve` real aplica las defensas y arma un temporizador que mata el proceso). El padre escribe y lee en hilos propios, así
+  un hijo que no lee o no escribe no lo cuelga, y limita la respuesta a 64 MiB (si pasa, mata al hijo).
+- **Ida y vuelta por JSON:** `ScriptMeta`, `ParamDecl`, `ErrorKind`, `ScriptError`, `Summary` y `ScriptRun` ganaron `Deserialize`.
+  `ErrorKind` y `ScriptError` se leen a mano (`TooBig::what` es un `&'static str` y con `derive` obligaba a `'de: 'static`).
+  `serde_json` con `float_roundtrip` en este crate: sin él los decimales volvían con un ulp de diferencia y el hijo no daba **lo
+  mismo** que el motor en proceso (la prueba lo detectó).
+- **Binario de pruebas `tlaku-script-worker`** (`src/bin/`): el mismo `serve` más modos de fallo que se eligen con el primer argumento
+  (`hang`, `abort`, `exit7`, `garbage`, `huge`, `hang_after_reply`, `slow_ok`, `alloc`). No lo usa la app. **No se encontró** un
+  script real que cuelgue el motor más allá del gancho: la regex catastrófica `/(a+)+$/` también la corta el gancho de
+  QuickJS (prueba en `tests/limits.rs` y `tests/worker.rs`), así que el cuelgue nativo se simula con `hang`.
+- **App:** `main.rs` reconoce `script-worker` (antes de `run()`: sin Tauri, sin ventana, sin instancia única). `script/run.rs` usa
+  `current_exe()`; `compute_with` e `inspect_with` reciben el ejecutable y los argumentos (para las pruebas) y `script` pasó a
+  `pub mod` para que `tests/script_worker.rs` lance el binario real de la app. Los textos nuevos
+  (`desktop.script.worker_*`) están en `es` y `en`. La interfaz no cambia: mismas respuestas `ok`/`error`; los fallos del hijo
+  vuelven como `error` sin línea.
+- **Pruebas:** `tests/worker.rs` (14; 15 en Linux, con el tope de memoria), `tests/worker_files.rs` (el hijo no deja archivos con
+  `TMPDIR` propio, ni respondiendo ni muerto), `src-tauri/tests/script_worker.rs` (6, contra el ejecutable de la app) y las de
+  `script/tests.rs` (traducción de los fallos del hijo y que `run.rs` no llama al motor).
+- **Sin verificar aquí:** el tope de memoria de Linux (`setrlimit`) y el Job Object de Windows (el de Windows se comprobó solo que
+  compila para `x86_64-pc-windows-msvc` en un crate aparte; el del Linux no se compiló: no hay objetivo instalado); la ventana de consola de
+  Windows (se pide `CREATE_NO_WINDOW`) y las tuberías de un ejecutable de subsistema «windows» como hijo; el comportamiento
+  empaquetado (macOS .app, Flatpak, MSI). La prueba `the_system_memory_cap_stops_a_runaway_child` solo corre en Linux.
+
+**Resultado S3, etapa B: scripts en la tablet (hecho).** Decisiones y diferencias con lo pedido:
+
+- **Rust.** `script_inspect` y `script_run` entran a `ALLOWED` (los tres sitios: la lista, el brazo de `dispatch` y
+  `the_list_is_exactly_this`) y a `REMOTE_COMMANDS` de `api/remote.ts`. Los atiende `script/remote.rs`, que **primero**
+  revisa el tamaño (código ≤ 64 KiB, ≤ 5000 objetos con el mismo peso de curvas que `design_cut_preview`, ≤ 5000 ids de
+  selección, ≤ 64 valores) y devuelve `status: "error"` con `desktop.script.remote_too_big`; después llama a las mismas
+  funciones de la app, así que comparte el semáforo `BUSY` con la ventana de la PC (la segunda corrida recibe «Ya hay otro
+  script en curso»). No hay rutas ni disco: no se tocó el motor, que no lee imágenes ni archivos.
+- **Idioma (corrección de paso).** Los textos de `view`/`worker_view` se armaban dentro del `spawn_blocking`, donde el
+  idioma por conexión de la tablet (`with_locale` es por hilo) no existe: un «se detuvo a la fuerza» habría salido en el
+  idioma de la PC. `script_inspect` y `script_run` ahora capturan el idioma antes y lo reponen dentro del hilo (también
+  beneficia a la PC: no cambia nada si no hay un idioma por conexión).
+- **Pruebas de `dispatch`** (`design_remote/tests.rs`): una corrida con el turno tomado responde «en curso» en español y en
+  inglés según el saludo de la tablet (también `script_inspect`); una petición demasiado grande (código, objetos) se rechaza
+  sin lanzar el hijo; argumentos que no encajan o con `path` dan `bad_args`; otros nombres de scripts siguen `forbidden`.
+  `the_list_is_exactly_this`, `every_registered_command_outside_the_list_is_rejected` y la regla de nombres sospechosos
+  cubren el resto. **No hay prueba de la corrida feliz por el WebSocket**: ahí `current_exe` es el binario de pruebas y no
+  sabe ser el hijo; el camino real del hijo ya lo prueba `src-tauri/tests/script_worker.rs`.
+- **Interfaz** (`features/tablet/ScriptsSheet.tsx`, `tabletScripts.ts`): hoja «Scripts» en **Más** (icono `FileCode`).
+  Reutiliza el estado de `features/scripts` (`useScripts`), `ScriptParams` (el mismo formulario, con controles de 44 px por
+  CSS de `tablet.css`), `loadExample`/`inspectScript`, `diffDocuments`, `summarizeDiff` y `ProposalPreview`. Los ejemplos leen
+  su formulario al elegirse (vienen con la app); un archivo **o uno guardado** solo carga el texto y pide «Leer parámetros»
+  (un guardado pudo venir de un archivo ajeno: se trata igual). El código es un `textarea` de solo lectura.
+- **Guardado en el dispositivo:** `localStorage` (`tlaku.tablet.scripts.v1`), máx. 20 scripts de 64 KiB y 512 KiB en total;
+  guardar con el mismo nombre reemplaza; sin almacenamiento (modo privado) lo dice. «Borrar» pide una segunda pulsación.
+  Nada de esto viaja a la computadora.
+- **Vista previa y aplicar:** `script_run` por el canal de la tablet con el documento del almacén de la tablet, su
+  selección y los valores; la propuesta se muestra con Ahora/Propuesta dentro de la hoja (no con `ProposalHost`, que es de la
+  PC). **Aplicar** = `applyAgentDocument(doc, nombre, 'script')`, una sola entrada «Script: nombre»; si la revisión del
+  diseño cambió mientras se miraba (la PC mandó un cambio), no se toca nada y se avisa que caducó; **Descartar** vuelve al
+  formulario sin tocar nada. La sincronización con la PC es la de cualquier gesto.
+- **Pruebas** (`ScriptsSheet.test.tsx`, 13): lista y `axe`, abrir un ejemplo/archivo no ejecuta (contadores del motor
+  simulado), archivo demasiado grande, guardar/reabrir/reemplazar/borrar, vista previa con `values`, aplicar = una entrada
+  y deshacer, caducidad, error con su línea, inglés y apertura desde «Más»; topes y almacenamiento corrupto de `tabletScripts`.
+- **Sin verificar:** un iPad o Android reales (táctil, `<input type=file>` con `.tlakuscript`: iOS puede no ofrecer la
+  extensión desconocida, por eso el filtro también acepta `.js`/`.txt`/texto), el diseño visual de la hoja en pantalla
+  chica (solo CSS, sin captura) y la corrida real por el WebSocket de un diseño grande.
+
+**Resultado S3, etapa C: «Mis scripts», `outline`, `importSvg`, `bed_mm` y la galería (hecho).** Decisiones y diferencias con lo pedido:
+
+- **«Mis scripts»** (`src-tauri/src/script/mine.rs`): `<app_data_dir>/scripts/<nombre>.tlakuscript` (la de datos, como `autosave` y el
+  historial de trabajos; las plantillas usan la de configuración). Cuatro comandos: `script_mine_list` (nombre, fecha y tamaño;
+  **no** lee el contenido), `script_mine_load`, `script_mine_save` y `script_mine_delete`. **Importar y exportar no son
+  comandos:** la interfaz combina el diálogo de archivos con `read_settings_backup` / `write_settings_backup` (que ya existían
+  y ya tienen tope) y los comandos de arriba; así no hay comandos nuevos que reciban una ruta. El nombre se **sanea** (no se
+  rechaza: `../../x` queda `_.._x`; vacío, error), 80 caracteres, nombres reservados de Windows con un `_` delante, 64 KiB de
+  código (el tope del motor), 500 scripts, escritura atómica; un enlace simbólico o una carpeta dentro de la carpeta no cuenta
+  (ni se lista, ni se lee, ni se borra). **Borrado normal con confirmación en la interfaz** (la app no tiene papelera). Abrir uno es
+  como abrir del disco: `loadScriptText` (`fromFile`, sin inspeccionar) y espera a «Leer parámetros». Guardar sobre un nombre que ya
+  existe (y no es el que se abrió de ahí) pide una segunda pulsación. Los cuatro **no** están en la lista de la tablet (la tablet
+  tiene sus guardados en el dispositivo).
+- **`tlaku.doc.outline(id, tol_mm)`** se calcula en Rust (`quickjs.rs::outline`) con `DesignObject::curves().flatten(tol)`, el mismo
+  aplanado de la vista previa y de la salida a la máquina; el motor guarda un `Arc<Document>` (`EngineInput::document`; `None` al
+  inspeccionar, donde todo da `null`). Devuelve un arreglo de contornos; **cada contorno es un arreglo de puntos `[x, y]` con la
+  propiedad `closed`** (no `{ closed, points }`: así `outline(id)[0][0]` es un punto y `outline(id)[0].closed` dice si cierra; ojo
+  que `JSON.stringify` no guarda esa propiedad). Redondeado a 0,0001 mm, en mm y Y hacia arriba, con el `transform` del objeto
+  ya aplicado. Un contorno cerrado no repite el primer punto (un rectángulo da 4). Un id de grupo da los contornos de todos sus
+  objetos; **un id desconocido da `null`** (como `find`). Tolerancia: 0,1 mm por omisión, se acota a 0,01–10 mm (por debajo se sube
+  al mínimo); un valor que no es número positivo es error en la línea de la llamada. **Topes:** 100 000 puntos por llamada y
+  200 000 por corrida, con un mensaje que dice que subas `tol_mm`; se comprueba contorno a contorno, antes de armar la respuesta.
+  Es pura: no registra operaciones ni toca el documento (una prueba lo comprueba).
+- **`importSvg` desde memoria.** Se agregó `tlaku_pipeline::import_svg_bytes_untrusted(&[u8], …)` (importa con `import_svg_sandboxed`, sin
+  tocar el disco) y `tlaku_mcp::project::import_svg_text_named` + `svg_names::name_objects_bytes`; la rama `svg` de `ops/svg.rs`
+  (que también usa el MCP) dejó de escribir un temporal. Lo que **cambia** para el MCP: un SVG recibido como texto que **solo** trae
+  imágenes incrustadas ahora es un error claro (antes escribía las imágenes junto al temporal, que vivía en la carpeta temporal
+  del sistema); con `path` sigue igual. Lo demás se conserva (curvas, un objeto por color, nombres por elemento, `at`, `layer`).
+  Las imágenes que el SVG enlaza por ruta o `file:` se ignoran (no se leen). Desde el script, `path` es `BadOp` en la línea de la
+  llamada (se rechaza en `register_op`, de Rust, no en el preludio); `svg` es obligatorio y de tipo texto; el tope de 4 MB es el del
+  MCP, y el de 4 MiB de operaciones serializadas del motor corta antes. Devuelve el id (se inventa `s_N` si no lo da; con varios colores
+  es el id del grupo, que vale para `transform`, `polarArray`, etc.). **No existen** `width_mm`/`height_mm` (el encargo los nombraba): para
+  un tamaño se usa `transform` con `fit_into`, como hace la receta de la matriz polar.
+- **`tlaku.doc.bed_mm`**: `[ancho, alto]` o `null`; solo esos dos números (nada del perfil). La interfaz lo saca del perfil activo del
+  almacén (`features/scripts/bedMm.ts`; sin perfil, `null`; **no** cae en el perfil de reserva). La cama cruza al hijo en **su propio
+  campo**: `Request::Run` ganó `#[serde(default)] bed_mm: Option<[f64; 2]>` (aditivo: un mensaje sin el campo se sigue entendiendo) y
+  `handle` lo pasa a `run_script_full` (como `run_script_with` más la cama; `run_script_with` la llama con `None`). Nada viaja dentro
+  de `values`: una clave `$tlaku_bed_mm` en `values` es una clave no declarada más. `EngineInput::with_bed` sanea: un valor no finito,
+  cero, negativo o fuera de 1 mm–100 m se ignora y el script ve `null`. En la tablet sale del perfil que la tablet ya trae con el documento (`get_document` → `device`) y
+  `script_run` por el canal acepta `bed_mm` opcional.
+- **Galería** (`docs/manual/recetas/*.tlakuscript`, la única copia del código): 8 recetas (caja con encastres, rejilla de llaveros, marco
+  que sigue el contorno, centrar en la cama, etiquetas numeradas, SVG en matriz polar, cruces de registro, puntos sobre el contorno).
+  `tests/recipes.rs` corre las ocho con sus valores por omisión sobre un diseño de prueba, comprueba su resultado concreto (la caja:
+  tamaños y que los dedos de cada unión son **complementarios** por punto dentro del contorno; el marco: caja ampliada en
+  `separación + ancho`; el centrado: centro de la cama; los puntos: cantidad por perímetro) y que **los dos manuales traen cada
+  receta tal cual** (copiada del archivo). La caja es abierta (sin tapa); su ajuste se razonó y se probó por geometría (dedos complementarios), no cortada ni armada en material.
+- **Manual** (`06d-scripts.md`, es y en): contornos/SVG/cama, «Mis scripts», «Scripts en la tablet» (la etapa B solo lo tenía como una viñeta
+  de «Problemas comunes»), la galería, límites nuevos y problemas comunes.
+- **Pruebas nuevas:** `tests/s3c.rs` (23: rectángulo = 4 esquinas, círculo respeta la tolerancia, id desconocido/grupo, topes por llamada y
+  por corrida, pura, cama, `importSvg` con `path`/imágenes enlazadas/solo imágenes incrustadas/4 MB/sin temporal, igual que el MCP),
+  `tests/safety.rs` (`ops_match_op_enum` ya incluye `importSvg`, `tlaku_doc_is_exactly_this`), `tests/recipes.rs` (12),
+  `script/mine.rs` (6: nombres raros, tope, enlaces, 500), `tests/script_worker.rs` (la cama por el hijo real),
+  `ScriptsMine.test.tsx` (12) y una en `ScriptsSheet.test.tsx`.
+- **Sin verificar:** «Mis scripts» con el diálogo nativo de archivos en una app empaquetada (el modo simulado reutiliza el último
+  archivo); nombres con caracteres raros en Windows de verdad (solo el saneado en macOS); una caja de la galería cortada en material;
+  la interfaz en una pantalla estrecha (solo CSS, sin captura).
 
 ## 10. Riesgos y qué se queda fuera
 

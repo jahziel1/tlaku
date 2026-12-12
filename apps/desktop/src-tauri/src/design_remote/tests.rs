@@ -1462,4 +1462,125 @@ fn a_preview_with_bad_arguments_fails_cleanly() {
     assert!(!all_text(&r).contains("passwd"), "{r}");
 }
 
+// --- scripts (S3-B) ---
+
+const TABLET_SCRIPT: &str = "tlaku.script({ name: 'Uno', run() {} });";
+
+fn script_args(source: &str) -> Value {
+    json!({ "source": source, "document": tlaku_doc::Document::default(), "selection": [],
+            "values": { "w": 3 } })
+}
+
+#[test]
+fn the_tablet_runs_scripts_one_at_a_time_in_its_own_language() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    let say = |ws: &mut Ws, lang: &str, id: u64, cmd: &str, args: Value| {
+        ws.send(Message::text(
+            json!({ "event": "hello", "lang": lang }).to_string(),
+        ))
+        .unwrap();
+        call(ws, id, cmd, args)
+    };
+    // Mientras otro script corre (la ventana de la PC, por ejemplo), la tablet recibe «en curso».
+    let held = crate::script::run::hold_for_tests().expect("nadie más usa el turno en esta prueba");
+    let r = say(&mut ws, "es", 1, "script_run", script_args(TABLET_SCRIPT));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["status"], "error", "{r}");
+    assert_eq!(
+        r["result"]["error"]["message"],
+        "Ya hay otro script en curso. Espera a que termine."
+    );
+    let r = say(&mut ws, "en", 2, "script_run", script_args(TABLET_SCRIPT));
+    assert_eq!(
+        r["result"]["error"]["message"],
+        "Another script is already running. Wait for it to finish."
+    );
+    let r = say(
+        &mut ws,
+        "en",
+        3,
+        "script_inspect",
+        json!({ "source": TABLET_SCRIPT }),
+    );
+    assert_eq!(r["result"]["status"], "error", "{r}");
+    assert!(
+        r["result"]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Another script"),
+        "{r}"
+    );
+    drop(held);
+}
+
+#[test]
+fn a_script_request_that_is_too_large_is_refused_before_any_work() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    ws.send(Message::text(
+        json!({ "event": "hello", "lang": "en" }).to_string(),
+    ))
+    .unwrap();
+    let big = format!("{TABLET_SCRIPT}\n//{}", "x".repeat(70 * 1024));
+    let r = call(&mut ws, 1, "script_run", script_args(&big));
+    assert_eq!(r["result"]["status"], "error", "{r}");
+    let m = r["result"]["error"]["message"].as_str().unwrap();
+    assert!(
+        m.starts_with("The script or the design is too large"),
+        "{m}"
+    );
+    let r = call(&mut ws, 2, "script_inspect", json!({ "source": big }));
+    assert_eq!(r["result"]["status"], "error", "{r}");
+    // Un diseño con demasiados objetos.
+    let objects: Vec<Value> = (0..=crate::edit::cut_preview::MAX_OBJECTS)
+        .map(|i| square_object(&format!("o{i}")))
+        .collect();
+    let doc = json!({ "version": 2, "objects": objects, "layers": [], "device_id": null });
+    let r = call(
+        &mut ws,
+        3,
+        "script_run",
+        json!({ "source": TABLET_SCRIPT, "document": doc, "selection": [] }),
+    );
+    assert_eq!(r["result"]["status"], "error", "{r}");
+    assert!(
+        r["result"]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("too large"),
+        "{r}"
+    );
+    // Y los argumentos que no encajan fallan con claridad, sin correr nada ni tocar el disco.
+    let r = call(&mut ws, 4, "script_run", json!({ "source": 5 }));
+    assert_eq!(r["error"]["code"], "bad_args", "{r}");
+    let r = call(
+        &mut ws,
+        5,
+        "script_inspect",
+        json!({ "path": "/etc/passwd" }),
+    );
+    assert_eq!(r["error"]["code"], "bad_args", "{r}");
+}
+
+#[test]
+fn script_commands_beyond_the_two_stay_forbidden() {
+    let (_s, p, addr) = start();
+    let mut ws = tablet(addr, &p);
+    for (i, cmd) in [
+        "script_save",
+        "script_open",
+        "script_load",
+        "script_files",
+        "scripts_list",
+        "run_script",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = call(&mut ws, 10 + i as u64, cmd, json!({ "path": "/tmp/x" }));
+        assert_eq!(r["error"]["code"], "forbidden", "{cmd}: {r}");
+    }
+}
+
 mod tls_mode;

@@ -5,15 +5,16 @@
 use crate::error::ScriptError;
 use crate::limits::Limits;
 use crate::params::ParamDecl;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 use tlaku_doc::Document;
 use tlaku_mcp::design_ops::{MAX_OBJECTS, Op, doc_bbox, layer_infos, object_info};
 
 /// Lo que un script declara con `tlaku.script({...})`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScriptMeta {
     pub api: u64,
     pub name: String,
@@ -39,6 +40,17 @@ pub struct EngineInput {
     /// Valores de `params` que mandó la interfaz (sin validar: el motor los valida y acota contra lo
     /// que el script declaró). Vacío = todos los `default`.
     pub values: Map<String, Value>,
+    /// El documento, para lo que se calcula en Rust bajo demanda (`tlaku.doc.outline`). `None` al
+    /// inspeccionar: sin diseño no hay contornos.
+    pub document: Option<Arc<Document>>,
+    /// Tamaño de la cama de la máquina activa (`tlaku.doc.bed_mm`), en mm: solo ancho y alto.
+    pub bed_mm: Option<[f64; 2]>,
+}
+
+/// Cama aceptada por el motor: dos números finitos entre 1 mm y 100 m (lo demás se ignora).
+pub fn sane_bed(bed: [f64; 2]) -> Option<[f64; 2]> {
+    let ok = |v: f64| v.is_finite() && (1.0..=100_000.0).contains(&v);
+    (ok(bed[0]) && ok(bed[1])).then_some(bed)
 }
 
 impl EngineInput {
@@ -62,7 +74,16 @@ impl EngineInput {
             object_ids: doc.objects.iter().map(|o| o.id.clone()).collect(),
             group_ids: doc.objects.iter().filter_map(|o| o.group.clone()).collect(),
             values: Map::new(),
+            document: Some(Arc::new(doc.clone())),
+            bed_mm: None,
         }
+    }
+
+    /// El tamaño de la cama del perfil de máquina activo (`tlaku.doc.bed_mm`); un valor que no es un
+    /// ancho y un alto razonables se ignora (el script ve `null`).
+    pub fn with_bed(mut self, bed_mm: Option<[f64; 2]>) -> Self {
+        self.bed_mm = bed_mm.and_then(sane_bed);
+        self
     }
 
     /// Los valores del formulario (`params`) con los que se llamará a `run`.

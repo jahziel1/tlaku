@@ -4,7 +4,7 @@
 //! lenguaje de operaciones ya lo son). La app traduce los `kind` fijos al idioma de la interfaz
 //! (`apps/desktop/src-tauri/src/script/`) y muestra el `message` tal cual en los demás.
 
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
 /// La clase de fallo; lo que la interfaz necesita para decir algo útil.
@@ -59,6 +59,85 @@ pub struct ScriptError {
     pub line: Option<u32>,
     /// Columna (desde 1) cuando el motor la da.
     pub column: Option<u32>,
+}
+
+/// Se leen a mano (del proceso hijo, `worker.rs`): `TooBig::what` es un `&'static str`, que `derive` no
+/// deja leer, y `kind` va aplanado en `ScriptError`.
+impl<'de> Deserialize<'de> for ErrorKind {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let v = serde_json::Value::deserialize(d)?;
+        Self::from_json(&v).ok_or_else(|| D::Error::custom("unknown or malformed error kind"))
+    }
+}
+
+impl ErrorKind {
+    fn from_json(v: &serde_json::Value) -> Option<Self> {
+        let num = |k: &str| v.get(k).and_then(serde_json::Value::as_u64);
+        let size = |k: &str| num(k).and_then(|n| usize::try_from(n).ok());
+        Some(match v.get("kind")?.as_str()? {
+            "syntax" => Self::Syntax,
+            "runtime" => Self::Runtime,
+            "timeout" => Self::Timeout {
+                limit_ms: num("limit_ms")?,
+            },
+            "memory" => Self::Memory {
+                limit_mib: num("limit_mib")?,
+            },
+            "stack" => Self::Stack,
+            "too_many_ops" => Self::TooManyOps { max: size("max")? },
+            "too_big" => Self::TooBig {
+                what: if v.get("what")?.as_str()? == "script" {
+                    "script"
+                } else {
+                    "operations"
+                },
+                max_bytes: size("max_bytes")?,
+            },
+            "api_too_new" => Self::ApiTooNew {
+                api: num("api")?,
+                max: num("max")?,
+            },
+            "no_script" => Self::NoScript,
+            "script_twice" => Self::ScriptTwice,
+            "bad_script" => Self::BadScript,
+            "bad_param" => Self::BadParam {
+                name: v.get("name")?.as_str()?.to_string(),
+            },
+            "bad_op" => Self::BadOp,
+            "batch" => Self::Batch,
+            "batch_timeout" => Self::BatchTimeout {
+                limit_ms: num("limit_ms")?,
+            },
+            "internal" => Self::Internal,
+            _ => return None,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for ScriptError {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let value = serde_json::Value::deserialize(d)?;
+        let kind = ErrorKind::from_json(&value)
+            .ok_or_else(|| D::Error::custom("unknown or malformed error kind"))?;
+        let number = |key: &str| {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        Ok(Self {
+            kind,
+            message: value
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            line: number("line"),
+            column: number("column"),
+        })
+    }
 }
 
 impl ScriptError {

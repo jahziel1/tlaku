@@ -1,0 +1,36 @@
+tlaku.script({
+  api: 1,
+  name: 'Puntos a lo largo del contorno',
+  name_en: 'Dots along the outline',
+  description: 'Reparte círculos pequeños a intervalos iguales sobre el contorno del primer objeto seleccionado.',
+  description_en: 'Spreads small circles at equal intervals along the outline of the first selected object.',
+  params: {
+    step:  { type: 'number', label: 'Separación entre puntos', label_en: 'Distance between dots', unit: 'mm', default: 8, min: 1, max: 100 },
+    dot:   { type: 'number', label: 'Diámetro de cada punto', label_en: 'Dot diameter', unit: 'mm', default: 2, min: 0.5, max: 20 },
+    layer: { type: 'layer', label: 'Capa', label_en: 'Layer', default: 'Grabado' },
+  },
+  run(p) {
+    const { ops, doc } = tlaku;
+    const id = doc.selection[0];
+    if (id === undefined) throw new Error('Selecciona un objeto primero. / Select an object first.');
+    const contours = doc.outline(id, 0.05);
+    if (contours === null) throw new Error('No se encontró el objeto. / Object not found.');
+    const dots = [];
+    for (const c of contours) {
+      const pts = c.closed ? [...c, c[0]] : c;
+      const lens = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
+      const total = lens.reduce((a, b) => a + b, 0);
+      let seg = 0;                                    // segmento donde cae el punto y dónde empieza
+      let start = 0;
+      // Un contorno cerrado no repite el primer punto al final.
+      for (let d = 0; c.closed ? d < total - 1e-6 : d <= total + 1e-6; d += p.step) {
+        while (seg < lens.length - 1 && d > start + lens[seg]) start += lens[seg++];
+        const t = lens[seg] > 0 ? Math.min(1, (d - start) / lens[seg]) : 0;
+        dots.push([pts[seg][0] + (pts[seg + 1][0] - pts[seg][0]) * t, pts[seg][1] + (pts[seg + 1][1] - pts[seg][1]) * t]);
+        if (dots.length > 900) break;
+      }
+    }
+    if (dots.length > 900) throw new Error('Saldrían ' + dots.length + ' puntos (máximo 900): sube la separación. / ' + dots.length + ' dots (max 900): raise the distance.');
+    for (const at of dots) ops.addShape({ shape: 'circle', at, d_mm: p.dot, layer: p.layer });
+  },
+});
