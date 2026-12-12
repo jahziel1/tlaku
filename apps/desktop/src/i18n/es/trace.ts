@@ -44,6 +44,7 @@ export const trace = {
   'trace.set.mode': 'Modo',
   'trace.mode.spline': 'Curvas',
   'trace.mode.polygon': 'Polígono',
+  'trace.mode.centerline': 'Línea central',
   'trace.set.reset': 'Restablecer ajustes',
 
   'trace.out.layer': 'Se agregará a la capa {name}',

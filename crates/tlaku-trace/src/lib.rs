@@ -11,6 +11,7 @@
 //! `BezPath` con dos subtrayectos).
 
 mod binarize;
+mod centerline;
 #[cfg(test)]
 mod golden;
 mod polygon;
@@ -20,14 +21,17 @@ mod vtracer;
 use image::DynamicImage;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use tlaku_core::Point;
 use tlaku_core::bezpath::{BezPath, PathSeg};
+use tlaku_core::{Point, Polyline};
+use tlaku_geom::{OptimizeOptions, optimize_polyline};
 use tlaku_i18n::tr;
 
 /// Lado máximo de la imagen, en píxeles.
 pub const MAX_DIMENSION_PX: u32 = 8192;
 /// Área máxima de la imagen, en píxeles (16 Mpx, p. ej. 4000x4000).
 pub const MAX_PIXELS: u64 = 16_000_000;
+/// Valor máximo de `spur_px`.
+pub const MAX_SPUR_PX: u32 = 500;
 
 /// Forma de las curvas resultantes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -38,6 +42,9 @@ pub enum TraceMode {
     Spline,
     /// Solo segmentos rectos.
     Polygon,
+    /// El eje de cada trazo como trayectoria abierta (o lazo cerrado), no su contorno: para
+    /// láminas de líneas y letras de un trazo. Usa `spur_px` y `smoothing`.
+    Centerline,
 }
 
 /// Ajustes del trazado.
@@ -59,6 +66,9 @@ pub struct TraceSettings {
     /// simplificación más tolerante (polygon).
     pub smoothing: f64,
     pub mode: TraceMode,
+    /// Solo `centerline`: largo (px) por debajo del cual una ramita del esqueleto que sale de un
+    /// cruce se descarta. 0 no poda.
+    pub spur_px: u32,
 }
 
 impl Default for TraceSettings {
@@ -72,6 +82,7 @@ impl Default for TraceSettings {
             corner_threshold_deg: 60.0,
             smoothing: 0.2,
             mode: TraceMode::Spline,
+            spur_px: 5,
         }
     }
 }
@@ -122,6 +133,9 @@ fn validate(settings: &TraceSettings, size_mm: [f64; 2]) -> Result<(), String> {
     }
     if !(0.0..=1.0).contains(&settings.smoothing) {
         return Err(tr!("trace.lib.bad_smoothness"));
+    }
+    if settings.spur_px > MAX_SPUR_PX {
+        return Err(tr!("trace.lib.bad_spur", max = MAX_SPUR_PX));
     }
     Ok(())
 }
@@ -185,6 +199,12 @@ pub fn trace(
                 .map(|shape| cubic_shape_to_path(shape, &to_mm))
                 .collect::<Vec<_>>()
         }
+        TraceMode::Centerline => {
+            centerline::trace_centerlines(&bitmap, f64::from(settings.spur_px))
+                .iter()
+                .filter_map(|stroke| centerline_to_path(stroke, settings, &to_mm))
+                .collect()
+        }
         TraceMode::Polygon => {
             // Por debajo de ~0.75 px una diagonal en escalera no se colapsa a una recta.
             let tolerance = 0.75 + settings.smoothing * 1.5;
@@ -211,6 +231,50 @@ impl Mapper {
     fn point(&self, (x, y): (f64, f64)) -> Point {
         Point::new(x * self.sx, (self.height_px - y) * self.sy)
     }
+}
+
+/// Simplifica un trazo del esqueleto (tolerancia en px, como el modo polígono) y lo pasa a mm.
+fn centerline_to_path(
+    stroke: &centerline::Stroke,
+    settings: &TraceSettings,
+    m: &Mapper,
+) -> Option<BezPath> {
+    let polyline = Polyline {
+        points: stroke
+            .points
+            .iter()
+            .map(|&(x, y)| Point::new(x, y))
+            .collect(),
+        closed: stroke.closed,
+    };
+    let opts = OptimizeOptions {
+        tolerance: 0.75 + settings.smoothing * 1.5,
+        smooth: true,
+        corner_angle_deg: settings.corner_threshold_deg.max(1.0),
+    };
+    let simple = optimize_polyline(&polyline, &opts);
+    let mut segs = Vec::with_capacity(simple.0.len());
+    for seg in &simple.0 {
+        segs.push(match seg {
+            PathSeg::MoveTo { to } => PathSeg::MoveTo {
+                to: m.point((to.x, to.y)),
+            },
+            PathSeg::LineTo { to } => PathSeg::LineTo {
+                to: m.point((to.x, to.y)),
+            },
+            PathSeg::CubicTo { ctrl1, ctrl2, to } => PathSeg::CubicTo {
+                ctrl1: m.point((ctrl1.x, ctrl1.y)),
+                ctrl2: m.point((ctrl2.x, ctrl2.y)),
+                to: m.point((to.x, to.y)),
+            },
+            PathSeg::QuadTo { ctrl, to } => PathSeg::QuadTo {
+                ctrl: m.point((ctrl.x, ctrl.y)),
+                to: m.point((to.x, to.y)),
+            },
+            PathSeg::Close => PathSeg::Close,
+        });
+    }
+    (segs.len() >= 2).then_some(BezPath(segs))
 }
 
 fn cubic_shape_to_path(shape: &spline::CubicShape, m: &Mapper) -> BezPath {

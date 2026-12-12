@@ -92,6 +92,7 @@ export function TraceDialog({ imageId, image }: { imageId: string; image: ImageO
             showImage={showImage}
             onShowImage={useTraceDialog.getState().setShowImage}
             stale={run.status === 'computing'}
+            lineOnly={settings.mode === 'centerline'}
           />
           <div className="tr-stats" aria-live="polite">
             {stats.shapes === 0 ? (

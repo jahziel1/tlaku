@@ -120,7 +120,7 @@ export function Controls({ image, settings, onChange, onReset }: Props) {
       <div className="tr-field">
         <span id={modeLabel} className="tr-field__label">{t('trace.set.mode')}</span>
         <div className="tr-seg" role="radiogroup" aria-labelledby={modeLabel}>
-          {(['spline', 'polygon'] as const).map((m) => (
+          {(['spline', 'polygon', 'centerline'] as const).map((m) => (
             <label key={m}>
               <input type="radio" name={modeName} checked={settings.mode === m} onChange={() => onChange({ mode: m })} />
               <span>{t(`trace.mode.${m}`)}</span>

@@ -116,6 +116,9 @@
   stroke-width: 1.5px;
   stroke-linejoin: round;
 }
+.tr-ink[data-lines='true'] {
+  fill: none;
+}
 .tr-stage[data-stale='true'] .tr-ink {
   opacity: 0.45;
 }
