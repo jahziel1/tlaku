@@ -1005,8 +1005,8 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 
 | Mejora | Estado | Viabilidad | Demanda | Esfuerzo |
 |---|---|---|---|---|
-| 1. Pestañas | Parcial («Nueva ventana», D19) | Media (rediseño del estado por documento) | Alta (33, 24 votos; 8 486 vistas) | L (S la barra de documentos) |
-| 2. Generadores de piezas | No existe | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
+| 1. Pestañas | **Hecho** (v0.1.0: pestañas de documentos en una misma ventana, `features/tabs/`; «Nueva ventana» en el menú, D19) | Media (rediseño del estado por documento) | Alta (33, 24 votos; 8 486 vistas) | L (S la barra de documentos) |
+| 2. Generadores de piezas | **Hecho en lo técnico (v0.1.0 a v0.1.6)**: cajas con dientes, divisores, bisagras, engranajes, uniones y caja redondeada en `crates/tlaku-parts`; falta validar con material real | Alta (propio, sin dependencias) | Alta en bisagras (83 votos) y cajas (14 y 8 votos; miles de vistas); media-baja engranajes | L (por fases) |
 | 3. Calculadora de costos | **Hecho**, con cotización imprimible para el cliente | Alta | Media-alta (30 y 27 votos) | S-M |
 | 4. Cola e historial | **Hecho** (historial en archivo con ajustes, cola guiada, retomar tras un cierre) | Alta (historial), media (cola guiada) | Historial alta (71 votos); cola baja (7 votos) | S-M historial, M cola |
 | 5. Biblioteca comunitaria | **Hecho en lo técnico (Ola D)**: catálogo publicado, navegador y caché sin conexión; faltan aportes reales (0) y firma | Alta técnicamente; depende de la masa crítica | Media implícita (foros) | M |
@@ -1014,7 +1014,7 @@ un lote de 3 placas con serie y logotipo distinto sobre material de desecho.
 | 7. Nesting | **Hecho** (`tlaku-nest`, con varias hojas, retazos, veta y agrupación por capa; medido contra ESICUP) | Alta | Alta, ya cubierta (113 votos; LightBurn lo cobra en Pro) | L solo si se cambia de motor |
 | 8. Vista previa realista | **Hecho en su versión reducida (Ola D, 2026-10-15): vista «por tonos» aproximada, calibrable; sin texturas** (antes: Parcial, tono por potencia en trazos) | Media-baja si es "realista"; media si es tonal | Baja (4 y 5 votos) | M (tonal), L (texturas) |
 | 10. Historial de versiones | **Hecho (Ola C, 2026-10-15)**; antes: Parcial (deshacer y recuperación; no tras guardar) | Alta | Baja-media (12, 11, 14 votos) | M |
-| 11. Linux ARM64 / Flatpak / Snap | No existe | ARM64 alta; Flatpak media; Snap no conviene | Media (49 votos; 19 097 vistas) | S ARM64, M Flatpak |
+| 11. Linux ARM64 / Flatpak / Snap | **Hecho: Linux ARM64 (v0.1.0, 30ba3bce) y Flatpak (v0.1.0, 8116e99c)**; Snap no se hace | ARM64 alta; Flatpak media; Snap no conviene | Media (49 votos; 19 097 vistas) | S ARM64, M Flatpak |
 | 12. Respaldo y sincronización | Hecho (respaldo a carpeta + importar con vista previa; versión reducida) | Alta si se reduce a respaldo en carpeta | Baja (5 y 4 votos) | S-M |
 | 13. Texto avanzado | Parcial (curvo, trayecto, ligaduras base) | Alta (OpenType), media (variables) | Media (33 votos) | S-M |
 | 14. Datos variables CSV | **Hecho** (varios CSV, imágenes, códigos, filas elegidas, ajustes de capa); quedan buscar y reemplazar en bloque y marcar filas «hechas» | Alta | **Muy alta** (270 y 142 votos) | M |

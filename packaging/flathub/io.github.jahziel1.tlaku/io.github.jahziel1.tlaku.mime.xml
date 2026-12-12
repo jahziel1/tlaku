@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tipo MIME de los proyectos de Tlaku para shared-mime-info: sin esto, el escritorio ve un
+     `.tlaku` como JSON genérico y «Abrir con» no ofrece Tlaku. Se instala en
+     /app/share/mime/packages/io.github.jahziel1.tlaku.xml (ver el manifiesto .yml). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-tlaku">
+    <comment>Tlaku project</comment>
+    <comment xml:lang="es">Proyecto de Tlaku</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.tlaku"/>
+  </mime-type>
+</mime-info>

@@ -1,13 +1,11 @@
-# Manifiesto para el PR a Flathub (estrategia A: reempaqueta los .deb de la Release v0.1.0).
-# Es packaging/flatpak/io.github.jahziel1.tlaku.yml con las fuentes locales cambiadas por URL + sha256
-# de la Release. Pasos del envío, riesgos (Flathub exige compilar desde fuentes) y política de IA:
-# docs/publicar.md#flathub-linux. Esta carpeta se copia tal cual al PR; no se envía desde aquí.
+# Manifiesto para el PR a Flathub (estrategia A: reempaqueta los .deb de la Release v0.1.7).
+# Lo genera `node scripts/release-version.mjs after v0.1.7` desde packaging/flatpak/io.github.jahziel1.tlaku.yml,
+# con las fuentes locales cambiadas por URL + sha256. No lo edites a mano: cambia el de packaging/flatpak.
+# Pasos del envío y riesgos (Flathub pide compilar desde fuentes): docs/publicar.md#flathub-linux.
 #
 # Probar en Linux (con flatpak-builder):
-#   flatpak-builder --force-clean --user --install-deps-from=flathub \
+#   flatpak-builder --user --install-deps-from=flathub --force-clean \
 #     --repo=repo build-dir io.github.jahziel1.tlaku.yml
-#   flatpak build-bundle repo tlaku.flatpak io.github.jahziel1.tlaku
-#   flatpak install --user tlaku.flatpak && flatpak run io.github.jahziel1.tlaku
 id: io.github.jahziel1.tlaku
 
 # GNOME y no org.freedesktop + webkit2gtk a mano: la Plataforma GNOME ya trae GTK 3, WebKitGTK 4.1
@@ -50,22 +48,24 @@ modules:
   - name: tlaku
     buildsystem: simple
     sources:
-      # Los .deb que genera release.yml (Tauri) y publica la Release v0.1.0. Al subir de versión:
-      # URL + sha256 nuevos aquí (sha256sum del asset) y un <release> nuevo en el metainfo.
+      # El .deb que genera release.yml (Tauri). Aquí van archivos locales para la CI; para Flathub se
+      # sustituye `path` por `url` + `sha256` del .deb publicado (docs/publicar.md).
       - type: file
-        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.0/Tlaku_0.1.0_amd64.deb
-        sha256: 444b1d7facbf6b998d0dad534e2a8db9fe68ae300eae60c1aaf73e581af9efbe
+        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.7/Tlaku_0.1.7_amd64.deb
+        sha256: d5be7d544054a0e6442fe7afc1df5eacf3d9da9af9afe3d44c7857188ffb64e3
         dest-filename: tlaku.deb
         only-arches: [x86_64]
       - type: file
-        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.0/Tlaku_0.1.0_arm64.deb
-        sha256: 6feb2e63e6b7c8af964359c61bb68da91dd3ecaeb9028f4235b12dcfd9f5f36d
+        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.7/Tlaku_0.1.7_arm64.deb
+        sha256: d1d0dcf1ec8edac205b98c8a9b6f50420791a7ab84464ee6f65fae66836ed543
         dest-filename: tlaku.deb
         only-arches: [aarch64]
       - type: file
         path: io.github.jahziel1.tlaku.desktop
       - type: file
         path: io.github.jahziel1.tlaku.metainfo.xml
+      - type: file
+        path: io.github.jahziel1.tlaku.mime.xml
       - type: file
         path: io.github.jahziel1.tlaku.svg
     build-commands:
@@ -91,6 +91,8 @@ modules:
       # identificador de la aplicación como nombre, como exige Flathub.
       - install -Dm644 io.github.jahziel1.tlaku.desktop /app/share/applications/io.github.jahziel1.tlaku.desktop
       - install -Dm644 io.github.jahziel1.tlaku.metainfo.xml /app/share/metainfo/io.github.jahziel1.tlaku.metainfo.xml
+      # El tipo MIME `application/x-tlaku` (archivos .tlaku): «Abrir con» y doble clic.
+      - install -Dm644 io.github.jahziel1.tlaku.mime.xml /app/share/mime/packages/io.github.jahziel1.tlaku.xml
       - install -Dm644 io.github.jahziel1.tlaku.svg /app/share/icons/hicolor/scalable/apps/io.github.jahziel1.tlaku.svg
       # Red de seguridad: si el ejecutable necesita una biblioteca que el runtime no trae (por
       # ejemplo libxdo), la compilación falla aquí con el nombre en vez de fallar al abrir la app.
