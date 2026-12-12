@@ -5,7 +5,7 @@
 use crate::error::ScriptError;
 use crate::limits::Limits;
 use crate::params::ParamDecl;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::time::Duration;
@@ -13,7 +13,7 @@ use tlaku_doc::Document;
 use tlaku_mcp::design_ops::{MAX_OBJECTS, Op, doc_bbox, layer_infos, object_info};
 
 /// Lo que un script declara con `tlaku.script({...})`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ScriptMeta {
     pub api: u64,
     pub name: String,

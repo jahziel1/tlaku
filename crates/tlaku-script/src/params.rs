@@ -16,7 +16,7 @@
 //! - Un valor que falta toma su `default`.
 
 use crate::error::{ErrorKind, ScriptError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 /// Parámetros por script.
@@ -33,7 +33,7 @@ const MAX_ITEMS: usize = 1000;
 const MAX_LAYER: usize = 100;
 
 /// Una opción de un parámetro `choice`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChoiceOption {
     pub value: String,
     pub label: String,
@@ -42,7 +42,7 @@ pub struct ChoiceOption {
 }
 
 /// Lo propio de cada tipo de parámetro.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ParamSpec {
     Number {
@@ -86,7 +86,7 @@ pub enum ParamSpec {
 }
 
 /// Un parámetro declarado: su clave en `p`, su rótulo y su tipo.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamDecl {
     pub key: String,
     pub label: String,

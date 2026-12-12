@@ -23,8 +23,8 @@ Ambos llevan `#[tauri::command(rename_all = "snake_case")]`.
 
 | Comando | Argumentos | Respuesta |
 |---|---|---|
-| `script_inspect` | `source: string` | `{ status: "ok", meta: { api, name, description, name_en?, description_en?, params } }` o `{ status: "error", error }`. Ejecuta solo la definición (`tlaku.script({...})`), con tope de 500 ms; **no** corre `run`. `params` es el formulario (ver abajo). |
-| `script_run` | `source: string`, `document: Document`, `selection: string[]`, `values?: { [clave]: valor }` | `{ status: "ok", name, document, summary: { created, changed, deleted, ops }, notes: string[], stats: { ms, ops } }` o `{ status: "error", error }` |
+| `script_inspect` | `source: string` | `{ status: "ok", meta: { api, name, description, name_en?, description_en?, params } }` o `{ status: "error", error }`. Ejecuta solo la definición (`tlaku.script({...})`), con tope de 500 ms en el motor (1,5 s en total: corre en un proceso hijo que se mata); **no** corre `run`. `params` es el formulario (ver abajo). |
+| `script_run` | `source: string`, `document: Document`, `selection: string[]`, `values?: { [clave]: valor }` | `{ status: "ok", name, document, summary: { created, changed, deleted, ops }, notes: string[], stats: { ms, ops } }` o `{ status: "error", error }`. El motor y el lote corren en un proceso hijo (`<app> script-worker`) con plazo de 13 s; si se pasa, muere o contesta basura vuelve `error` (sin `line`) y el diseño no cambia |
 
 ### `params` (S2)
 

@@ -15,6 +15,8 @@
 //! - `prelude.js`: el objeto global `tlaku` (`script`, `doc`, `ops`, `geo`, `measure`, `rng`) y el cierre del código dinámico.
 //! - `params.rs`: los siete tipos de `params`, su validación y el acotado de los valores (S2).
 //! - `apply.rs`: aplicar el lote sobre una copia del documento ([`run_script`]).
+//! - `worker.rs`: el motor en un proceso hijo que se mata si se pasa del tiempo (S3): `serve` (el hijo) y
+//!   `run_in_child` (el padre). Lo usa la app; `src/bin/tlaku-script-worker.rs` es solo para las pruebas.
 //! - `limits.rs`, `error.rs`.
 
 mod apply;
@@ -23,6 +25,7 @@ mod error;
 mod limits;
 mod params;
 mod quickjs;
+pub mod worker;
 
 pub use apply::{ScriptRun, Summary, run_script, run_script_with};
 pub use engine::{EngineInput, EngineOutput, RegisteredOp, ScriptEngine, ScriptMeta};

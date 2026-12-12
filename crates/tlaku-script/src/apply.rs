@@ -7,14 +7,14 @@
 use crate::engine::{EngineInput, RegisteredOp, ScriptEngine, ScriptMeta};
 use crate::error::{ErrorKind, ScriptError};
 use crate::limits::Limits;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::time::{Duration, Instant};
 use tlaku_doc::Document;
 use tlaku_mcp::design_ops::{AllowedDirs, Batch, Effects};
 
 /// Cuántos objetos crea, cambia y borra el lote (netos: un objeto creado y borrado no cuenta).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     pub created: usize,
     pub changed: usize,
@@ -24,7 +24,7 @@ pub struct Summary {
 }
 
 /// El resultado de una corrida: el documento propuesto (para la vista previa) y lo que hizo.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScriptRun {
     pub meta: ScriptMeta,
     /// El diseño ya con el lote aplicado (el original no se toca).

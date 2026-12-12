@@ -1,8 +1,29 @@
-use super::run::{RunReply, compute};
-use super::text::view;
+//! La lógica de la respuesta (traducción de errores, forma de lo que ve la interfaz) se prueba aquí con el
+//! motor **en proceso** (`compute`, solo de pruebas); el camino real, por el proceso hijo con el binario de
+//! la app, se prueba en `tests/script_worker.rs` (`current_exe` aquí es el binario de pruebas).
+
+use super::run::{RunReply, reply};
+use super::text::{view, worker_view};
 use serde_json::{Map, json};
 use tlaku_doc::Document;
-use tlaku_script::{ErrorKind, ScriptError};
+use tlaku_script::worker::WorkerError;
+use tlaku_script::{ErrorKind, Limits, QuickJsEngine, ScriptError, run_script_with};
+
+fn compute(
+    source: &str,
+    document: &Document,
+    selection: &[String],
+    values: &Map<String, serde_json::Value>,
+) -> RunReply {
+    reply(run_script_with(
+        &QuickJsEngine,
+        source,
+        document,
+        selection,
+        values,
+        &Limits::default(),
+    ))
+}
 
 const RECT: &str = "tlaku.script({ name: 'Rectángulo', run() { tlaku.ops.addShape({ shape: 'rect', at: [0, 0], w_mm: 10, h_mm: 5 }); } });";
 
@@ -93,6 +114,58 @@ fn fixed_errors_are_translated_in_both_languages() {
 }
 
 #[test]
+fn worker_failures_are_translated_in_both_languages_and_name_the_cause() {
+    use tlaku_i18n::{Locale, locale, set_locale};
+    let previous = locale();
+    let cases = [
+        WorkerError::TimedOut { limit_ms: 13_000 },
+        WorkerError::Crashed {
+            code: Some(7),
+            signal: None,
+        },
+        WorkerError::Crashed {
+            code: None,
+            signal: Some(6),
+        },
+        WorkerError::BadResponse("x".into()),
+        WorkerError::Spawn("no such file".into()),
+        WorkerError::Cancelled,
+        WorkerError::RequestTooLarge {
+            max_bytes: 64 * 1024 * 1024,
+        },
+    ];
+    let mut texts: Vec<Vec<String>> = Vec::new();
+    for l in [Locale::Es, Locale::En] {
+        set_locale(l);
+        texts.push(cases.iter().map(|e| worker_view(e).message).collect());
+    }
+    set_locale(previous);
+    for (es, en) in texts[0].iter().zip(&texts[1]) {
+        assert_ne!(es, en, "el mismo texto en los dos idiomas: {es}");
+        assert!(!es.contains("desktop.script"), "{es}");
+        assert!(!en.contains("desktop.script"), "{en}");
+        assert!(es.contains("Tu diseño no cambió"), "{es}");
+        assert!(en.contains("Your design did not change"), "{en}");
+    }
+    assert!(texts[0][0].contains("13 s"), "{}", texts[0][0]);
+    assert!(texts[0][1].contains("code 7"), "{}", texts[0][1]);
+    assert!(texts[0][2].contains("signal 6"), "{}", texts[0][2]);
+    assert!(texts[0][4].contains("no such file"), "{}", texts[0][4]);
+}
+
+#[test]
+fn the_app_never_runs_the_engine_in_its_own_process() {
+    // El plan B «correr en proceso» está prohibido (S3 A): ni el motor ni el lote se llaman desde `run.rs`.
+    let src = include_str!("run.rs");
+    for line in src.lines() {
+        let code = line.split("//").next().unwrap_or("");
+        for bad in ["QuickJsEngine", "run_script_with", "run_script("] {
+            assert!(!code.contains(bad), "run.rs llama a `{bad}`: {line}");
+        }
+    }
+}
+
+#[test]
 fn the_commands_use_snake_case_arguments() {
     // El modo simulado de la interfaz no detecta este error (regla del proyecto).
     let src = include_str!("run.rs");
@@ -168,7 +241,7 @@ fn the_form_values_reach_the_script_and_are_bounded_in_rust() {
 
 #[test]
 fn inspect_gives_the_form_declaration() {
-    use tlaku_script::{Limits, QuickJsEngine, ScriptEngine};
+    use tlaku_script::ScriptEngine;
     let meta = QuickJsEngine.inspect(GRID, &Limits::default()).unwrap();
     let r = serde_json::to_value(&meta).unwrap();
     assert_eq!(r["name_en"], "Numbered grid");

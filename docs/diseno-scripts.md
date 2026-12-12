@@ -310,6 +310,26 @@ enorme) no se interrumpen a mitad. Se mitigan con los topes de memoria, de punto
 (sección 9, fase S1); si una de esas pruebas no corta a tiempo, el proceso hijo con muerte forzada de S3 pasa a ser requisito
 de S1.
 
+**Proceso hijo (S3, etapa A).** Desde S3 el motor y el aplicar el lote **no corren en el proceso de la app**: `script_inspect` y
+`script_run` lanzan el mismo ejecutable con el primer argumento `script-worker` (`crates/tlaku-script/src/worker.rs`), le
+mandan una petición JSON por stdin y leen una respuesta JSON de stdout. Si el hijo no contesta a tiempo, el padre lo mata
+(`Child::kill` + `wait`, sin zombis). Plazos totales: `inspect` 1,5 s (500 ms del motor + 1 s de margen) y `run` 13 s (2 s del
+motor + 10 s del lote + 1 s de margen); el motor sigue cortando con su propio gancho a los 2 s y esa respuesta llega con su
+línea, y el plazo del padre es la red de seguridad para lo que el gancho no corta. Qué cubre:
+
+| Cae en el hijo | Qué ve la persona |
+|---|---|
+| Cuelgue nativo (regex catastrófica, booleana enorme) | «El script tardó más de N s y se detuvo a la fuerza» |
+| Caída o fallo de memoria del C de QuickJS (señal, código distinto de 0) | «El proceso del script terminó de forma inesperada (señal 6)» |
+| Respuesta vacía, basura o de más de 64 MiB | «El proceso del script dio una respuesta que no se entiende» |
+| No se pudo lanzar el hijo | Un error claro; **no** se corre el motor en la app como plan B |
+
+En todos los casos el diseño no cambia y la app sigue viva. Topes: petición y respuesta de 64 MiB cada una. **Lo que no es:** no
+es un sandbox del sistema operativo (el hijo tiene los permisos de la app; lo que impide tocar archivos o la máquina sigue
+siendo el motor sin E/S y la regla de dependencias); el tope de memoria del sistema es solo una defensa extra: `RLIMIT_AS` de
+1 GiB en Linux y un Job Object de 1 GiB en Windows, y **ninguno en macOS** (`RLIMIT_AS` no se respeta ahí: solo valen los 32 MiB
+del motor y la muerte por tiempo). Un hijo cuyo padre desapareció se termina solo a los 30 s.
+
 **Sin acceso:** no existen `fetch`, `XMLHttpRequest`, `WebSocket`, `setTimeout`, `setInterval`, `require`, `import()`,
 `process`, `window`, `document`, `localStorage`, `__TAURI__` ni `invoke`; una prueba compara los nombres propios de
 `globalThis` con una **lista exacta** y falla si aparece uno más. El script no recibe preferencias, perfil de la máquina,
@@ -323,7 +343,7 @@ misma limpieza que `docsync.rs`).
 | Crate | `crates/tlaku-script` (nuevo). Depende de `tlaku-mcp` para `ops::{Op, Batch, parse_ops}` y del documento (`tlaku-doc`), y de `tlaku-text` para `measure.text`. **No depende de ningún crate de máquina.** La app ya enlaza `tlaku-mcp`, así que no suma peso; si `rmcp`/`axum` estorban a las pruebas de `tlaku-script`, se extrae `ops/` a un `tlaku-ops` (pendiente a medir, no bloquea S1) |
 | Comando `script_inspect` | `{ source }` → `{ meta: { api, name, description, params[] } }` o `{ error: { message, line, column } }` |
 | Comando `script_run` | `{ source, values, document, selection }` → `{ ops[], document, summary, notes[], stats: { ms, ops } }` o `{ error }`. Devuelve el **documento ya aplicado** (para la vista previa) y el lote (para el resumen) |
-| Hilo | `std::thread` propio por cálculo con el semáforo de un cálculo a la vez; el comando de Tauri espera sin bloquear la ventana (`spawn_blocking`) |
+| Hilo y proceso | Semáforo de un cálculo a la vez; el comando de Tauri espera sin bloquear la ventana (`spawn_blocking`) a un **proceso hijo** (`<ejecutable> script-worker`, ver sección 4) que corre el motor y aplica el lote |
 | Archivos de la app | `apps/desktop/src-tauri/src/script/{mod,inspect,run}.rs` (comandos finos sobre `tlaku-script`) |
 | Argumentos | Llegan en snake_case desde `api.ts`: los dos comandos llevan `#[tauri::command(rename_all = "snake_case")]` (regla del proyecto: el modo mock no detecta este error). El `mock` los simula con un intérprete mínimo o resultados fijos de los ejemplos |
 
@@ -497,14 +517,42 @@ Alcance original de S2:
 
 ### S3: lo demás
 
-- **Proceso hijo** para ejecutar el motor (la propia app con un primer argumento nuevo, como `mcp`): muerte forzada, memoria
+- ~~**Proceso hijo** para ejecutar el motor (la propia app con un primer argumento nuevo, como `mcp`): muerte forzada, memoria
   acotada por el sistema, cuelgue sin tumbar la app. Pruebas: un script que cuelga el motor se mata y la app sigue; el hijo
-  muerto no deja archivos.
+  muerto no deja archivos.~~ **Hecho en la etapa A** (abajo).
 - **Tablet:** `script_run` y `script_inspect` en `ALLOWED` (tres sitios), la hoja de scripts en la tablet (abre, guarda en el
   dispositivo y ejecuta; no edita código). Pruebas de `dispatch`: está en la lista y el resto sigue prohibido; un cálculo a la vez.
 - «Mis scripts» (carpeta propia de la app, con importar y exportar), `tlaku.doc.outline`, `importSvg` desde memoria, tamaño de la
   cama como dato de lectura (`tlaku.doc.bed_mm`), manual completo con una galería de recetas.
 - Fuera de alcance incluso aquí: asincronía, módulos, persistencia entre corridas, red y archivos.
+
+**Resultado S3, etapa A: el motor en un proceso hijo (hecho).** Decisiones y diferencias con lo pedido:
+
+- **`worker.rs`** en `tlaku-script`: `Request`/`Response` (JSON, enum externo para no pasar el documento por un búfer
+  intermedio), `serve` (el hijo), `run_in_child` y `run_in_child_cancellable` (el padre; la cancelación es una bandera
+  `AtomicBool`, la app todavía no la usa) y `WorkerError`. `serve_unhardened` existe para probar la lógica dentro del proceso de pruebas
+  (el `serve` real aplica las defensas y arma un temporizador que mata el proceso). El padre escribe y lee en hilos propios, así
+  un hijo que no lee o no escribe no lo cuelga, y limita la respuesta a 64 MiB (si pasa, mata al hijo).
+- **Ida y vuelta por JSON:** `ScriptMeta`, `ParamDecl`, `ErrorKind`, `ScriptError`, `Summary` y `ScriptRun` ganaron `Deserialize`.
+  `ErrorKind` y `ScriptError` se leen a mano (`TooBig::what` es un `&'static str` y con `derive` obligaba a `'de: 'static`).
+  `serde_json` con `float_roundtrip` en este crate: sin él los decimales volvían con un ulp de diferencia y el hijo no daba **lo
+  mismo** que el motor en proceso (la prueba lo detectó).
+- **Binario de pruebas `tlaku-script-worker`** (`src/bin/`): el mismo `serve` más modos de fallo que se eligen con el primer argumento
+  (`hang`, `abort`, `exit7`, `garbage`, `huge`, `hang_after_reply`, `slow_ok`, `alloc`). No lo usa la app. **No se encontró** un
+  script real que cuelgue el motor más allá del gancho: la regex catastrófica `/(a+)+$/` también la corta el gancho de
+  QuickJS (prueba en `tests/limits.rs` y `tests/worker.rs`), así que el cuelgue nativo se simula con `hang`.
+- **App:** `main.rs` reconoce `script-worker` (antes de `run()`: sin Tauri, sin ventana, sin instancia única). `script/run.rs` usa
+  `current_exe()`; `compute_with` e `inspect_with` reciben el ejecutable y los argumentos (para las pruebas) y `script` pasó a
+  `pub mod` para que `tests/script_worker.rs` lance el binario real de la app. Los textos nuevos
+  (`desktop.script.worker_*`) están en `es` y `en`. La interfaz no cambia: mismas respuestas `ok`/`error`; los fallos del hijo
+  vuelven como `error` sin línea.
+- **Pruebas:** `tests/worker.rs` (14; 15 en Linux, con el tope de memoria), `tests/worker_files.rs` (el hijo no deja archivos con
+  `TMPDIR` propio, ni respondiendo ni muerto), `src-tauri/tests/script_worker.rs` (6, contra el ejecutable de la app) y las de
+  `script/tests.rs` (traducción de los fallos del hijo y que `run.rs` no llama al motor).
+- **Sin verificar aquí:** el tope de memoria de Linux (`setrlimit`) y el Job Object de Windows (el de Windows se comprobó solo que
+  compila para `x86_64-pc-windows-msvc` en un crate aparte; el del Linux no se compiló: no hay objetivo instalado); la ventana de consola de
+  Windows (se pide `CREATE_NO_WINDOW`) y las tuberías de un ejecutable de subsistema «windows» como hijo; el comportamiento
+  empaquetado (macOS .app, Flatpak, MSI). La prueba `the_system_memory_cap_stops_a_runaway_child` solo corre en Linux.
 
 ## 10. Riesgos y qué se queda fuera
 

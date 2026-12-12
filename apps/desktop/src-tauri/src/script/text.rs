@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use tlaku_i18n::tr;
+use tlaku_script::worker::WorkerError;
 use tlaku_script::{ErrorKind, ScriptError};
 
 /// Lo que ve la interfaz de un fallo: el texto ya traducido y dónde pasó.
@@ -63,6 +64,38 @@ pub fn view(e: &ScriptError) -> ErrorView {
 pub fn busy() -> ErrorView {
     ErrorView {
         message: tr!("desktop.script.busy"),
+        line: None,
+        column: None,
+    }
+}
+
+/// Un fallo del proceso hijo (no del script): se mató por pasarse del plazo, murió, contestó basura o
+/// no se pudo lanzar. El diseño no cambia en ningún caso.
+pub fn worker_view(e: &WorkerError) -> ErrorView {
+    let message = match e {
+        WorkerError::TimedOut { limit_ms } => {
+            tr!("desktop.script.worker_timeout", secs = secs(*limit_ms))
+        }
+        WorkerError::Crashed { code, signal } => {
+            let detail = match (signal, code) {
+                (Some(s), _) => format!("signal {s}"),
+                (None, Some(c)) => format!("code {c}"),
+                (None, None) => "?".to_string(),
+            };
+            tr!("desktop.script.worker_crashed", detail = detail)
+        }
+        WorkerError::Spawn(d) => tr!("desktop.script.worker_spawn", detail = d),
+        WorkerError::Cancelled => tr!("desktop.script.worker_cancelled"),
+        WorkerError::RequestTooLarge { max_bytes } => tr!(
+            "desktop.script.worker_too_big",
+            mib = max_bytes / (1024 * 1024)
+        ),
+        WorkerError::BadResponse(d) | WorkerError::Rejected(d) | WorkerError::Io(d) => {
+            tr!("desktop.script.worker_bad_reply", detail = d)
+        }
+    };
+    ErrorView {
+        message,
         line: None,
         column: None,
     }

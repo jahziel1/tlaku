@@ -29,7 +29,7 @@ mod open_files;
 mod prefs;
 mod probe;
 mod remote;
-mod script;
+pub mod script;
 mod settings_backup;
 pub mod smoke;
 mod telemetry;

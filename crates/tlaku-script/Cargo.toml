@@ -10,10 +10,31 @@ description = "Scripts de Tlaku en JavaScript dentro de un motor aislado: solo p
 # (gancho de interrupción), el de memoria y el de pila que pide el diseño (docs/diseno-scripts.md).
 rquickjs = "0.15"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+# `float_roundtrip`: el documento pasa por JSON entre el hijo y la app y los decimales deben volver idénticos.
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 # El MISMO lenguaje de operaciones que `tlaku_apply_ops` (enum `Op`, `parse_op`, `Batch`).
 tlaku-mcp = { version = "0.1.0", path = "../tlaku-mcp" }
 tlaku-doc = { version = "0.1.0", path = "../tlaku-doc" }
 
 # Ojo: aquí NO va ningún crate de máquina (grbl, ruida, lhymicro, galvo, emu), de red ni tauri.
 # La prueba `deps_have_no_machine_crates` lo vigila.
+
+# Defensa extra del proceso hijo (`worker.rs`): tope de memoria del sistema. Linux: `setrlimit(RLIMIT_AS)`
+# (libc, MIT o Apache-2.0). Windows: un Job Object con límite de memoria (windows-sys, MIT o Apache-2.0).
+# macOS no respeta `RLIMIT_AS`, así que ahí solo valen el límite del motor (32 MiB) y la muerte por tiempo.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[[bin]]
+# Solo para las pruebas (`tests/worker.rs`): el mismo `serve` que atiende `tlaku-desktop script-worker`,
+# más unos modos de fallo que se eligen con el primer argumento. La app no lo usa.
+name = "tlaku-script-worker"
+path = "src/bin/tlaku-script-worker.rs"
