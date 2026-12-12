@@ -318,3 +318,90 @@ fn doc_stays_deeply_frozen_with_its_helpers() {
     .unwrap_err();
     assert_eq!(e.kind, ErrorKind::Runtime);
 }
+
+// --- dirección del texto y kerning manual ---------------------------------------------------
+
+/// Texto del objeto `t` del documento que deja un script.
+fn text_obj(r: &tlaku_script::ScriptRun) -> &tlaku_doc::TextObject {
+    match &r.document.object("t").unwrap().kind {
+        tlaku_doc::ObjectKind::Text(t) => t,
+        _ => panic!("debía ser un texto"),
+    }
+}
+
+#[test]
+fn add_text_takes_direction_and_kerning_like_the_mcp() {
+    let r = run(
+        "tlaku.ops.addText({ id: 't', text: 'AVA', size_mm: 10, direction: 'rtl', \
+         kerning: { pairs: [{ pair: 'AV', value: -120 }], gaps: [{ index: 2, value: 40 }] } });",
+    )
+    .unwrap();
+    let t = text_obj(&r);
+    assert_eq!(t.direction, Some(tlaku_doc::TextDirection::Rtl));
+    let k = t.kerning.as_ref().unwrap();
+    assert_eq!((k.pairs[0].pair.as_str(), k.pairs[0].value), ("AV", -120.0));
+    assert_eq!((k.gaps[0].index, k.gaps[0].value), (2, 40.0));
+    assert!(!t.outline.is_empty(), "se convirtió a contorno");
+    // Lo que listan las descripciones de objetos (y el MCP) también lo trae.
+    let info =
+        serde_json::to_value(object_info(&r.document, r.document.object("t").unwrap())).unwrap();
+    assert_eq!(info["direction"], "rtl");
+    assert_eq!(info["kerning"]["pairs"][0]["pair"], "AV");
+    // El kerning cambia el ancho del texto.
+    let plain = run("tlaku.ops.addText({ id: 't', text: 'AVA', size_mm: 10 });").unwrap();
+    assert_ne!(text_obj(&plain).outline, t.outline);
+}
+
+#[test]
+fn measure_text_follows_the_same_kerning_as_add_text() {
+    let k = "kerning: { pairs: [{ pair: 'AV', value: 300 }] }";
+    let got = js(&format!(
+        "tlaku.measure.text('AVA', {{ size_mm: 10, direction: 'ltr', {k} }})"
+    ));
+    let (w, h) = real_size(&format!("text: 'AVA', size_mm: 10, direction: 'ltr', {k}"));
+    let (gw, gh) = (got["w_mm"].as_f64().unwrap(), got["h_mm"].as_f64().unwrap());
+    assert!(
+        (gw - w).abs() < 0.01 && (gh - h).abs() < 0.01,
+        "{gw}x{gh} frente a {w}x{h}"
+    );
+    let plain = js("tlaku.measure.text('AVA', { size_mm: 10 }).w_mm")
+        .as_f64()
+        .unwrap();
+    assert!(
+        gw > plain + 2.0,
+        "300 milésimas de em ensanchan el texto ({plain} -> {gw})"
+    );
+}
+
+#[test]
+fn add_text_rejects_bad_direction_and_kerning_with_a_clear_message() {
+    let cases = [
+        ("direction: 'up'", "rtl"),
+        (
+            "kerning: { pairs: [{ pair: 'A', value: 5 }] }",
+            "two characters",
+        ),
+        ("kerning: { pairs: [{ pair: 'AV', value: 4000 }] }", "-1000"),
+        (
+            "kerning: { gaps: [{ index: 0, value: 5 }] }",
+            "outside the text",
+        ),
+        (
+            "kerning: { gaps: [{ index: 9, value: 5 }] }",
+            "outside the text",
+        ),
+        (
+            "kerning: { pairs: [{ pair: 'AV', value: 5, extra: 1 }] }",
+            "unknown field",
+        ),
+    ];
+    for (opts, needle) in cases {
+        let e = run(&format!(
+            "tlaku.ops.addText({{ id: 't', text: 'AVA', size_mm: 10, {opts} }});"
+        ))
+        .expect_err(opts);
+        assert!(e.message.contains(needle), "{opts}: {e}");
+    }
+    let e = run("tlaku.measure.text('AVA', { size_mm: 10, direction: 'up' });").unwrap_err();
+    assert!(e.message.contains("direction"), "{e}");
+}

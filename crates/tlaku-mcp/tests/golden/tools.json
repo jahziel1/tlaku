@@ -253,6 +253,26 @@
                   "bold": {
                     "type": "boolean"
                   },
+                  "direction": {
+                    "description": "Base direction of each line: \"auto\" (default), \"ltr\" or \"rtl\". Use \"rtl\" for Arabic or\nHebrew when the line does not start with a strongly right-to-left character. The font\nmust contain those characters (tlaku_list_fonts).",
+                    "oneOf": [
+                      {
+                        "const": "auto",
+                        "description": "The first character with a strong direction decides, for each line (default).",
+                        "type": "string"
+                      },
+                      {
+                        "const": "ltr",
+                        "description": "Left to right.",
+                        "type": "string"
+                      },
+                      {
+                        "const": "rtl",
+                        "description": "Right to left (Arabic, Hebrew). The characters are written in logical order, as typed; the\nlayout reorders them visually.",
+                        "type": "string"
+                      }
+                    ]
+                  },
                   "font": {
                     "description": "Font family. Default \"Hershey Roman Simplex\" (single-line font that is always available;\ntlaku_list_fonts lists the others, including those installed on this computer).",
                     "type": "string"
@@ -263,6 +283,60 @@
                   },
                   "italic": {
                     "type": "boolean"
+                  },
+                  "kerning": {
+                    "additionalProperties": false,
+                    "description": "Manual kerning: `pairs` (a rule for each pair of characters) and `gaps` (a specific gap),\nin thousandths of an em between -1000 and 1000.",
+                    "properties": {
+                      "gaps": {
+                        "description": "Adjustments for specific gaps, letter by letter (up to 500); they win over `pairs`.",
+                        "items": {
+                          "additionalProperties": false,
+                          "description": "Manual kerning of one specific gap of the text.",
+                          "properties": {
+                            "index": {
+                              "description": "Position of the character that comes AFTER the gap, counted in characters from 0 over the\nwhole text (each line break counts as one). So 1 is the gap between the first and the\nsecond character; 0 is not valid.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "value": {
+                              "description": "Thousandths of an em; overrides the pair rule in that gap. Between -1000 and 1000.",
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "index",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "pairs": {
+                        "description": "Adjustments for every occurrence of a pair of characters (up to 200).",
+                        "items": {
+                          "additionalProperties": false,
+                          "description": "Manual kerning of every occurrence of a pair of characters.",
+                          "properties": {
+                            "pair": {
+                              "description": "Exactly two characters, in logical order (as typed), e.g. \"AV\".",
+                              "type": "string"
+                            },
+                            "value": {
+                              "description": "Thousandths of an em added to the space between them (negative brings them closer);\nbetween -1000 and 1000.",
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "pair",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
                   },
                   "layer": {
                     "anyOf": [
@@ -2779,6 +2853,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "direction": {
+              "description": "Base direction of a `text` object when it is forced: `ltr` or `rtl`; absent means `auto`.",
+              "type": "string"
+            },
             "group": {
               "description": "Group the object belongs to, if any.",
               "type": "string"
@@ -2789,6 +2867,59 @@
             "id": {
               "description": "Object id (unique in the document).",
               "type": "string"
+            },
+            "kerning": {
+              "description": "Manual kerning of a `text` object (thousandths of an em); absent when it has none.",
+              "properties": {
+                "gaps": {
+                  "description": "Adjustments of specific gaps.",
+                  "items": {
+                    "properties": {
+                      "index": {
+                        "description": "Position of the character after the gap, from 0, over the whole text.",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "value": {
+                        "description": "Thousandths of an em.",
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "index",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "pairs": {
+                  "description": "Rules for every occurrence of a pair of characters.",
+                  "items": {
+                    "properties": {
+                      "pair": {
+                        "description": "The two characters, in logical order.",
+                        "type": "string"
+                      },
+                      "value": {
+                        "description": "Thousandths of an em.",
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "pair",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "pairs",
+                "gaps"
+              ],
+              "type": "object"
             },
             "kind": {
               "description": "`vector`, `text` or `image`.",
@@ -3561,6 +3692,10 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "direction": {
+                "description": "Base direction of a `text` object when it is forced: `ltr` or `rtl`; absent means `auto`.",
+                "type": "string"
+              },
               "group": {
                 "description": "Group the object belongs to, if any.",
                 "type": "string"
@@ -3571,6 +3706,59 @@
               "id": {
                 "description": "Object id (unique in the document).",
                 "type": "string"
+              },
+              "kerning": {
+                "description": "Manual kerning of a `text` object (thousandths of an em); absent when it has none.",
+                "properties": {
+                  "gaps": {
+                    "description": "Adjustments of specific gaps.",
+                    "items": {
+                      "properties": {
+                        "index": {
+                          "description": "Position of the character after the gap, from 0, over the whole text.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "value": {
+                          "description": "Thousandths of an em.",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "index",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "pairs": {
+                    "description": "Rules for every occurrence of a pair of characters.",
+                    "items": {
+                      "properties": {
+                        "pair": {
+                          "description": "The two characters, in logical order.",
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "Thousandths of an em.",
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "pair",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "pairs",
+                  "gaps"
+                ],
+                "type": "object"
               },
               "kind": {
                 "description": "`vector`, `text` or `image`.",

@@ -125,7 +125,7 @@ función van en camelCase, como en JavaScript:
 | Función | Operación | Notas |
 |---|---|---|
 | `addShape({...})` | `add_shape` | rect, rounded_rect, circle, ellipse, polygon y `path` (datos SVG `d`: cualquier forma) |
-| `addText({...})` | `add_text` | hasta 2000 caracteres; fuente por omisión «Hershey Roman Simplex» |
+| `addText({...})` | `add_text` | hasta 2000 caracteres; fuente por omisión «Hershey Roman Simplex»; `direction` (`auto`/`ltr`/`rtl`) y `kerning` (`pairs` de dos caracteres y `gaps` por posición, milésimas de em de -1000 a 1000, hasta 200 y 500) como en el panel de texto |
 | `transform({...})` | `transform` | mover, escalar, girar, espejo, ajustar a recuadro |
 | `boolean`, `offset`, `close`, `delete`, `duplicate`, `setLayer` | las del mismo nombre | |
 | `importSvg` | `import_svg` | **Desde S3-C**, solo con `svg` (texto, hasta 4 MB) y desde la memoria: sin archivo temporal y sin leer el disco; `path` es un error en la línea de la llamada. (En S1 y S2 estaba fuera: pasaba por un temporal y su `path` leía el disco.) |
@@ -174,7 +174,7 @@ Sin estado y sin acceso a nada; se escriben una vez en un preludio de JavaScript
 | `tlaku.geo.polar(cx, cy, r, grados)` | `[x, y]` del punto sobre un círculo (grados antihorarios desde +X) |
 | `tlaku.geo.grid(cols, filas, dx, dy)` | arreglo de `{ i, col, row, x, y }`, `row` crece hacia arriba |
 | `tlaku.geo.rotate([x,y], grados, [cx,cy])`, `lerp`, `range`, `round(n, dec)`, `bboxUnion`, `bboxCenter` | cuentas habituales |
-| `tlaku.measure.text(texto, { font, size_mm, bold, italic, letter_spacing_mm })` | `{ w_mm, h_mm }` con el **mismo motor de texto** que `add_text` (`tlaku-text`); es lectura pura; tope de 500 llamadas y 2000 caracteres |
+| `tlaku.measure.text(texto, { font, size_mm, bold, italic, letter_spacing_mm, direction, kerning })` | `{ w_mm, h_mm }` con el **mismo motor de texto** que `add_text` (`tlaku-text`); es lectura pura; tope de 500 llamadas y 2000 caracteres |
 | `tlaku.rng(semilla)` | generador pseudoaleatorio determinista (el script no tiene `Math.random` ni `Date`, para que una vista previa se pueda repetir idéntica) |
 
 ### 3.6 Tres scripts reales

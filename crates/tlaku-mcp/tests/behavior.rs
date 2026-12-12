@@ -583,3 +583,48 @@ async fn list_objects_paginates_and_filters() {
         .await;
     assert_eq!(texts["total"], 1);
 }
+
+#[tokio::test]
+async fn add_text_takes_direction_and_kerning_and_reports_them() {
+    let mut c = Client::start(&[]).await;
+    let doc = c.open_empty().await;
+    // Con letras latinas y la fuente de un trazo del programa (siempre disponible), la dirección y
+    // el kerning por par y por hueco se guardan y se devuelven al listar los objetos.
+    let r = c
+        .ok(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [{
+                "op": "add_text", "id": "t", "text": "AVA", "size_mm": 10,
+                "direction": "rtl",
+                "kerning": {"pairs": [{"pair": "AV", "value": -120}], "gaps": [{"index": 2, "value": 40}]}
+            }]}),
+        )
+        .await;
+    assert!(r.to_string().contains("\"t\""), "{r}");
+    let list = c.ok("tlaku_list_objects", json!({"doc_id": doc})).await;
+    let t = &list["objects"][0];
+    assert_eq!(t["direction"], "rtl", "{t}");
+    assert_eq!(t["kerning"]["pairs"][0]["pair"], "AV");
+    assert_eq!(t["kerning"]["pairs"][0]["value"], -120.0);
+    assert_eq!(t["kerning"]["gaps"][0]["index"], 2);
+    // Un valor fuera de rango se rechaza con el nombre del campo y el rango.
+    let msg = c
+        .err(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [{
+                "op": "add_text", "text": "AV", "size_mm": 10,
+                "kerning": {"pairs": [{"pair": "AV", "value": 5000}]}
+            }]}),
+        )
+        .await;
+    assert!(msg.contains("ops[0]") && msg.contains("-1000"), "{msg}");
+    let msg = c
+        .err(
+            "tlaku_apply_ops",
+            json!({"doc_id": doc, "ops": [{"op": "add_text", "text": "AV", "size_mm": 10, "direction": "up"}]}),
+        )
+        .await;
+    assert!(msg.contains("ops[0]") && msg.contains("rtl"), "{msg}");
+    let list = c.ok("tlaku_list_objects", json!({"doc_id": doc})).await;
+    assert_eq!(list["total"], 1, "los lotes rechazados no dejan nada");
+}
