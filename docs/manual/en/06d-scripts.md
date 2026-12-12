@@ -114,6 +114,6 @@ They are normal `.tlakuscript` files: load them, see how they are made and chang
 - **"The script creates more than 1000 operations":** split the work into several scripts or join shapes with a single operation (for example `path` with SVG data).
 - **The form does not appear:** the script does not declare `params`, or its code has an error (it is reported under the examples). If the code comes from a file, press **Read parameters**.
 - **The preview does not open:** a job is running from that tab, or another proposal is already open.
-- **What comes next:** "My scripts" in a folder of their own, running them as a separate process and using them from the tablet are planned and do not exist yet.
+- **What comes next:** "My scripts" in a folder of their own is planned and does not exist yet. From the tablet you can already open, save on the device and run scripts (**More → Scripts**; only the parameters are adjusted there, the code is not edited: see "Design from a tablet").
 
 For the technical detail and the security design, see `docs/diseno-scripts.md` in the repository.

@@ -83,8 +83,7 @@ fn an_infinite_loop_comes_back_as_an_error_and_the_design_is_untouched() {
 
 #[test]
 fn fixed_errors_are_translated_in_both_languages() {
-    use tlaku_i18n::{Locale, locale, set_locale};
-    let previous = locale();
+    use tlaku_i18n::{Locale, with_locale};
     let cases = [
         ErrorKind::Timeout { limit_ms: 2000 },
         ErrorKind::Memory { limit_mib: 32 },
@@ -96,16 +95,15 @@ fn fixed_errors_are_translated_in_both_languages() {
         ErrorKind::BadParam { name: "n".into() },
     ];
     let mut texts: Vec<Vec<String>> = Vec::new();
+    // Idioma solo de este hilo: las pruebas corren en paralelo y el global se pisaría.
     for l in [Locale::Es, Locale::En] {
-        set_locale(l);
-        texts.push(
+        texts.push(with_locale(l, || {
             cases
                 .iter()
                 .map(|k| view(&ScriptError::new(k.clone(), "raw")).message)
-                .collect(),
-        );
+                .collect()
+        }));
     }
-    set_locale(previous);
     for (es, en) in texts[0].iter().zip(&texts[1]) {
         assert_ne!(es, en, "el mismo texto en los dos idiomas: {es}");
         assert!(!es.contains("desktop.script"), "{es}");
@@ -115,8 +113,7 @@ fn fixed_errors_are_translated_in_both_languages() {
 
 #[test]
 fn worker_failures_are_translated_in_both_languages_and_name_the_cause() {
-    use tlaku_i18n::{Locale, locale, set_locale};
-    let previous = locale();
+    use tlaku_i18n::{Locale, with_locale};
     let cases = [
         WorkerError::TimedOut { limit_ms: 13_000 },
         WorkerError::Crashed {
@@ -136,10 +133,10 @@ fn worker_failures_are_translated_in_both_languages_and_name_the_cause() {
     ];
     let mut texts: Vec<Vec<String>> = Vec::new();
     for l in [Locale::Es, Locale::En] {
-        set_locale(l);
-        texts.push(cases.iter().map(|e| worker_view(e).message).collect());
+        texts.push(with_locale(l, || {
+            cases.iter().map(|e| worker_view(e).message).collect()
+        }));
     }
-    set_locale(previous);
     for (es, en) in texts[0].iter().zip(&texts[1]) {
         assert_ne!(es, en, "el mismo texto en los dos idiomas: {es}");
         assert!(!es.contains("desktop.script"), "{es}");
@@ -181,11 +178,12 @@ fn the_commands_use_snake_case_arguments() {
 }
 
 #[test]
-fn scripts_never_reach_the_machine_or_the_tablet() {
+fn scripts_never_reach_the_machine_and_only_the_two_commands_reach_the_tablet() {
     // Ni un solo nombre de máquina en el código del módulo (se ignoran los comentarios).
     for (file, src) in [
         ("mod.rs", include_str!("mod.rs")),
         ("run.rs", include_str!("run.rs")),
+        ("remote.rs", include_str!("remote.rs")),
         ("text.rs", include_str!("text.rs")),
     ] {
         for (n, line) in src.lines().enumerate() {
@@ -205,11 +203,11 @@ fn scripts_never_reach_the_machine_or_the_tablet() {
             }
         }
     }
-    // Y la tablet todavía no puede ejecutar scripts (es S3, con el proceso aislado).
+    // La tablet puede pedir exactamente estos dos (S3-B, con el proceso aislado y el tope de tamaño).
     for cmd in ["script_run", "script_inspect"] {
         assert!(
-            !crate::design_remote::dispatch::is_allowed(cmd),
-            "{cmd} no debe estar en la lista de la tablet"
+            crate::design_remote::dispatch::is_allowed(cmd),
+            "{cmd} debe estar en la lista de la tablet"
         );
     }
 }
@@ -249,4 +247,25 @@ fn inspect_gives_the_form_declaration() {
     assert_eq!(r["params"][0]["key"], "cols");
     assert_eq!(r["params"][0]["type"], "integer");
     assert_eq!(r["params"][0]["default"], 4);
+}
+
+#[test]
+fn the_tablet_size_limits_are_checked_before_anything_runs() {
+    use super::remote::within_limits;
+    let doc = Document::default();
+    let values = json!({"a": 1}).as_object().cloned().unwrap();
+    assert!(within_limits(RECT, Some(&doc), &[], Some(&values)));
+    assert!(!within_limits(
+        &"x".repeat(65 * 1024),
+        Some(&doc),
+        &[],
+        None
+    ));
+    let many: Vec<String> = (0..=crate::edit::cut_preview::MAX_OBJECTS)
+        .map(|i| format!("o{i}"))
+        .collect();
+    assert!(!within_limits(RECT, Some(&doc), &many, None));
+    let big: serde_json::Map<String, serde_json::Value> =
+        (0..65).map(|i| (format!("k{i}"), json!(i))).collect();
+    assert!(!within_limits(RECT, Some(&doc), &[], Some(&big)));
 }

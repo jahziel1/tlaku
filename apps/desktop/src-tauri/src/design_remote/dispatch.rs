@@ -24,6 +24,11 @@
 //! tiempo máximo (`edit/cut_preview.rs`). El perfil de la máquina llega por el mensaje del
 //! transporte `get_device` (`docsync.rs`), que no es un comando y tampoco está en esta lista.
 //!
+//! Scripts (`script_inspect`, `script_run`; S3-B): entran porque son cálculo puro sobre texto y un
+//! diseño, sin rutas ni disco, y corren en un proceso hijo con plazo (`script/remote.rs`: tope de
+//! tamaño de la petición y el mismo semáforo de «un script a la vez» que la ventana de la PC). El
+//! motor solo **propone**: la tablet muestra la propuesta y es ella quien aplica o descarta.
+//!
 //! Agregar un comando exige editar [`ALLOWED`], su brazo en [`dispatch`] y la lista fija de la
 //! prueba `the_list_is_exactly_this`: tres sitios a propósito.
 
@@ -54,6 +59,8 @@ pub const ALLOWED: &[&str] = &[
     "review_design",
     "trace_image_bytes",
     "design_cut_preview",
+    "script_inspect",
+    "script_run",
 ];
 
 /// ¿Puede un cliente de diseño llamar a este comando?
@@ -231,6 +238,21 @@ struct CutPreviewArgs {
 }
 
 #[derive(Deserialize)]
+struct ScriptInspectArgs {
+    /// El código del script (texto; nunca una ruta).
+    source: String,
+}
+
+#[derive(Deserialize)]
+struct ScriptRunArgs {
+    source: String,
+    document: Document,
+    #[serde(default)]
+    selection: Vec<String>,
+    values: Option<serde_json::Map<String, Value>>,
+}
+
+#[derive(Deserialize)]
 struct NoArgs {}
 
 // ---------------------------------------------------------------------------
@@ -329,6 +351,18 @@ pub async fn dispatch(cmd: &str, args: Value) -> Result<Value, CmdError> {
             })
             .await
         }
+        "script_inspect" => {
+            call(cmd, args, |a: ScriptInspectArgs| {
+                crate::script::remote::inspect(a.source)
+            })
+            .await
+        }
+        "script_run" => {
+            call(cmd, args, |a: ScriptRunArgs| {
+                crate::script::remote::run(a.source, a.document, a.selection, a.values)
+            })
+            .await
+        }
         // Inalcanzable mientras `ALLOWED` y este `match` estén de acuerdo; la prueba
         // `every_allowed_command_has_an_arm` lo vigila.
         _ => Err(CmdError::forbidden(cmd)),
@@ -403,6 +437,8 @@ pub(crate) mod tests {
                 "review_design",
                 "trace_image_bytes",
                 "design_cut_preview",
+                "script_inspect",
+                "script_run",
             ]
         );
     }

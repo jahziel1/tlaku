@@ -732,3 +732,4 @@ desktop.script.worker_bad_reply = The script process gave a reply that cannot be
 desktop.script.worker_spawn = The process that runs scripts could not be started: {detail}. Your design did not change.
 desktop.script.worker_cancelled = The script was cancelled. Your design did not change.
 desktop.script.worker_too_big = The design is too large to run a script on (over {mib} MiB). Your design did not change.
+desktop.script.remote_too_big = The script or the design is too large to run from the tablet (the maximum is {max} objects and {kib} KiB of code). Do it on the computer. Your design did not change.

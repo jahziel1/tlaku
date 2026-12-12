@@ -70,7 +70,7 @@ pub struct Prepared {
 }
 
 /// Peso de un diseño para el tope de tamaño: segmentos de curva por copias virtuales.
-fn weight(doc: &Document) -> usize {
+pub(crate) fn weight(doc: &Document) -> usize {
     doc.objects
         .iter()
         .map(|o| {

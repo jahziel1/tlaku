@@ -15,6 +15,12 @@ pub const WORKER_ARG: &str = "script-worker";
 /// Un cálculo de script a la vez en toda la app (igual que `design_cut_preview`).
 static BUSY: Semaphore = Semaphore::const_new(1);
 
+/// Solo pruebas: toma el turno de «un script a la vez» para comprobar que lo demás recibe «en curso».
+#[cfg(test)]
+pub(crate) fn hold_for_tests() -> Option<tokio::sync::SemaphorePermit<'static>> {
+    BUSY.try_acquire().ok()
+}
+
 /// Respuesta de `script_inspect`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -55,14 +61,16 @@ pub async fn script_inspect(source: String) -> Result<InspectReply, String> {
     let Ok(permit) = BUSY.try_acquire() else {
         return Ok(InspectReply::Error { error: busy() });
     };
+    // El idioma del hilo que llama (la tablet trae el suyo) no pasa solo al hilo bloqueante.
+    let locale = tlaku_i18n::locale();
     let work = tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
-        match std::env::current_exe() {
+        tlaku_i18n::with_locale(locale, || match std::env::current_exe() {
             Ok(exe) => inspect_with(&exe, &[WORKER_ARG], source),
             Err(e) => InspectReply::Error {
                 error: worker_view(&WorkerError::Spawn(e.to_string())),
             },
-        }
+        })
     });
     work.await.map_err(|e| e.to_string())
 }
@@ -82,10 +90,11 @@ pub async fn script_run(
     let Ok(permit) = BUSY.try_acquire() else {
         return Ok(RunReply::Error { error: busy() });
     };
+    let locale = tlaku_i18n::locale();
     let work = tauri::async_runtime::spawn_blocking(move || {
         // El permiso vive mientras corre el hilo, aunque quien lo pidió ya se haya rendido.
         let _permit = permit;
-        match std::env::current_exe() {
+        tlaku_i18n::with_locale(locale, || match std::env::current_exe() {
             Ok(exe) => compute_with(
                 &exe,
                 &[WORKER_ARG],
@@ -97,7 +106,7 @@ pub async fn script_run(
             Err(e) => RunReply::Error {
                 error: worker_view(&WorkerError::Spawn(e.to_string())),
             },
-        }
+        })
     });
     work.await.map_err(|e| e.to_string())
 }

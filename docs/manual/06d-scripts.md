@@ -114,6 +114,6 @@ No existen `eval`, `import`, `fetch`, temporizadores, `Date`, `Math.random` ni n
 - **«El script crea más de 1000 operaciones»:** divide el trabajo en varios scripts o junta formas con una sola operación (por ejemplo `path` con datos SVG).
 - **No aparece el formulario:** el script no declara `params`, o su código tiene un error (se avisa bajo los ejemplos). Si el código viene de un archivo, pulsa **Leer parámetros**.
 - **La vista previa no se abre:** hay un trabajo en curso desde esa pestaña, o ya hay otra propuesta abierta.
-- **Qué viene después:** «Mis scripts» en una carpeta propia, ejecutarlos como proceso aparte y usarlos desde la tablet están planeados y todavía no existen.
+- **Qué viene después:** «Mis scripts» en una carpeta propia está planeado y todavía no existe. Desde la tablet ya puedes abrir, guardar en el dispositivo y ejecutar scripts (**Más → Scripts**; solo se ajustan los parámetros, el código no se edita ahí: ver «Diseñar desde una tablet»).
 
 Para el detalle técnico y el diseño de la seguridad, ver `docs/diseno-scripts.md` en el repositorio.

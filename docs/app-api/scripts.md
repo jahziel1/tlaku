@@ -12,7 +12,13 @@ Scripts de diseño…). Código: `apps/desktop/src-tauri/src/script/` (comandos 
   como argumento; el resultado vuelve a la interfaz, que lo muestra como propuesta (ventana Antes / Propuesta).
 - **No toca la máquina, el disco ni la red**, ni la ventana: los comandos no reciben ni devuelven nada de eso.
   `tlaku-script` no depende de ningún crate de máquina (lo comprueba `crates/tlaku-script/tests/safety.rs`).
-- **No están en `design_remote::dispatch::ALLOWED`:** la tablet no los puede llamar todavía (llega en S3).
+- **Sí están en `design_remote::dispatch::ALLOWED`** (S3-B): la tablet los llama por su WebSocket con los mismos argumentos
+  (`source`, `document`, `selection`, `values`; nunca rutas) y las mismas respuestas. Pasan por `script/remote.rs`: tope de
+  tamaño **antes** de lanzar nada (código de más de 64 KiB, más de 5000 objetos o un diseño con demasiadas curvas, más de
+  5000 ids de selección o más de 64 valores del formulario responden `status: "error"` con `desktop.script.remote_too_big`),
+  el **mismo semáforo** de «un script a la vez» que la ventana de la PC (si la PC corre uno, la tablet recibe «Ya hay otro
+  script en curso», y al revés) y los errores en el idioma con que saludó la tablet (el idioma se pasa al hilo bloqueante y
+  al hijo). El resultado es solo una propuesta: la tablet la muestra y la aplica ella, con una entrada de historial.
 - Un cálculo a la vez: si hay otro en curso, el segundo responde `error` con «Ya hay otro script en curso».
 - Los errores del script **no son errores del comando**: vuelven como `{ status: "error", ... }` con texto ya
   traducido (`desktop.script.*` en `crates/tlaku-i18n/locales/{es,en}/desktop.txt`), línea y columna.

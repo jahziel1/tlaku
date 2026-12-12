@@ -520,8 +520,9 @@ Alcance original de S2:
 - ~~**Proceso hijo** para ejecutar el motor (la propia app con un primer argumento nuevo, como `mcp`): muerte forzada, memoria
   acotada por el sistema, cuelgue sin tumbar la app. Pruebas: un script que cuelga el motor se mata y la app sigue; el hijo
   muerto no deja archivos.~~ **Hecho en la etapa A** (abajo).
-- **Tablet:** `script_run` y `script_inspect` en `ALLOWED` (tres sitios), la hoja de scripts en la tablet (abre, guarda en el
-  dispositivo y ejecuta; no edita código). Pruebas de `dispatch`: está en la lista y el resto sigue prohibido; un cálculo a la vez.
+- ~~**Tablet:** `script_run` y `script_inspect` en `ALLOWED` (tres sitios), la hoja de scripts en la tablet (abre, guarda en el
+  dispositivo y ejecuta; no edita código). Pruebas de `dispatch`: está en la lista y el resto sigue prohibido; un cálculo a la vez.~~
+  **Hecho en la etapa B** (abajo).
 - «Mis scripts» (carpeta propia de la app, con importar y exportar), `tlaku.doc.outline`, `importSvg` desde memoria, tamaño de la
   cama como dato de lectura (`tlaku.doc.bed_mm`), manual completo con una galería de recetas.
 - Fuera de alcance incluso aquí: asincronía, módulos, persistencia entre corridas, red y archivos.
@@ -553,6 +554,44 @@ Alcance original de S2:
   compila para `x86_64-pc-windows-msvc` en un crate aparte; el del Linux no se compiló: no hay objetivo instalado); la ventana de consola de
   Windows (se pide `CREATE_NO_WINDOW`) y las tuberías de un ejecutable de subsistema «windows» como hijo; el comportamiento
   empaquetado (macOS .app, Flatpak, MSI). La prueba `the_system_memory_cap_stops_a_runaway_child` solo corre en Linux.
+
+**Resultado S3, etapa B: scripts en la tablet (hecho).** Decisiones y diferencias con lo pedido:
+
+- **Rust.** `script_inspect` y `script_run` entran a `ALLOWED` (los tres sitios: la lista, el brazo de `dispatch` y
+  `the_list_is_exactly_this`) y a `REMOTE_COMMANDS` de `api/remote.ts`. Los atiende `script/remote.rs`, que **primero**
+  revisa el tamaño (código ≤ 64 KiB, ≤ 5000 objetos con el mismo peso de curvas que `design_cut_preview`, ≤ 5000 ids de
+  selección, ≤ 64 valores) y devuelve `status: "error"` con `desktop.script.remote_too_big`; después llama a las mismas
+  funciones de la app, así que comparte el semáforo `BUSY` con la ventana de la PC (la segunda corrida recibe «Ya hay otro
+  script en curso»). No hay rutas ni disco: no se tocó el motor, que no lee imágenes ni archivos.
+- **Idioma (corrección de paso).** Los textos de `view`/`worker_view` se armaban dentro del `spawn_blocking`, donde el
+  idioma por conexión de la tablet (`with_locale` es por hilo) no existe: un «se detuvo a la fuerza» habría salido en el
+  idioma de la PC. `script_inspect` y `script_run` ahora capturan el idioma antes y lo reponen dentro del hilo (también
+  beneficia a la PC: no cambia nada si no hay un idioma por conexión).
+- **Pruebas de `dispatch`** (`design_remote/tests.rs`): una corrida con el turno tomado responde «en curso» en español y en
+  inglés según el saludo de la tablet (también `script_inspect`); una petición demasiado grande (código, objetos) se rechaza
+  sin lanzar el hijo; argumentos que no encajan o con `path` dan `bad_args`; otros nombres de scripts siguen `forbidden`.
+  `the_list_is_exactly_this`, `every_registered_command_outside_the_list_is_rejected` y la regla de nombres sospechosos
+  cubren el resto. **No hay prueba de la corrida feliz por el WebSocket**: ahí `current_exe` es el binario de pruebas y no
+  sabe ser el hijo; el camino real del hijo ya lo prueba `src-tauri/tests/script_worker.rs`.
+- **Interfaz** (`features/tablet/ScriptsSheet.tsx`, `tabletScripts.ts`): hoja «Scripts» en **Más** (icono `FileCode`).
+  Reutiliza el estado de `features/scripts` (`useScripts`), `ScriptParams` (el mismo formulario, con controles de 44 px por
+  CSS de `tablet.css`), `loadExample`/`inspectScript`, `diffDocuments`, `summarizeDiff` y `ProposalPreview`. Los ejemplos leen
+  su formulario al elegirse (vienen con la app); un archivo **o uno guardado** solo carga el texto y pide «Leer parámetros»
+  (un guardado pudo venir de un archivo ajeno: se trata igual). El código es un `textarea` de solo lectura.
+- **Guardado en el dispositivo:** `localStorage` (`tlaku.tablet.scripts.v1`), máx. 20 scripts de 64 KiB y 512 KiB en total;
+  guardar con el mismo nombre reemplaza; sin almacenamiento (modo privado) lo dice. «Borrar» pide una segunda pulsación.
+  Nada de esto viaja a la computadora.
+- **Vista previa y aplicar:** `script_run` por el canal de la tablet con el documento del almacén de la tablet, su
+  selección y los valores; la propuesta se muestra con Ahora/Propuesta dentro de la hoja (no con `ProposalHost`, que es de la
+  PC). **Aplicar** = `applyAgentDocument(doc, nombre, 'script')`, una sola entrada «Script: nombre»; si la revisión del
+  diseño cambió mientras se miraba (la PC mandó un cambio), no se toca nada y se avisa que caducó; **Descartar** vuelve al
+  formulario sin tocar nada. La sincronización con la PC es la de cualquier gesto.
+- **Pruebas** (`ScriptsSheet.test.tsx`, 13): lista y `axe`, abrir un ejemplo/archivo no ejecuta (contadores del motor
+  simulado), archivo demasiado grande, guardar/reabrir/reemplazar/borrar, vista previa con `values`, aplicar = una entrada
+  y deshacer, caducidad, error con su línea, inglés y apertura desde «Más»; topes y almacenamiento corrupto de `tabletScripts`.
+- **Sin verificar:** un iPad o Android reales (táctil, `<input type=file>` con `.tlakuscript`: iOS puede no ofrecer la
+  extensión desconocida, por eso el filtro también acepta `.js`/`.txt`/texto), el diseño visual de la hoja en pantalla
+  chica (solo CSS, sin captura) y la corrida real por el WebSocket de un diseño grande.
 
 ## 10. Riesgos y qué se queda fuera
 

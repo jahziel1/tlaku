@@ -27,7 +27,7 @@ Este contrato se partió por área (antes era un solo archivo de 55 KB). Busca e
 | [k40.md](k40.md) | Placa M2 Nano (`tlaku-lhymicro`) por USB. | 3 |
 | [automatizacion.md](automatizacion.md) | Servidor UDP local con comandos de texto. | 4 |
 | [control-remoto.md](control-remoto.md) | Servidor HTTP, seguridad, API, vista en vivo y aviso al terminar. | 9 |
-| [diseno-tablet.md](diseno-tablet.md) | Diseñar desde una tablet por la red local (T2a y T2b-1): servidor, emparejamiento, WebSocket con lista blanca de comandos de edición, sincronización del documento, calco por bytes y vista previa del corte (`get_device`, `design_cut_preview`). | 4 |
+| [diseno-tablet.md](diseno-tablet.md) | Diseñar desde una tablet por la red local (T2a y T2b-1): servidor, emparejamiento, WebSocket con lista blanca de comandos de edición, sincronización del documento, calco por bytes y vista previa del corte (`get_device`, `design_cut_preview`) y scripts (`script_inspect`, `script_run`, S3-B). | 4 |
 | [camara.md](camara.md) | Comandos de la cámara (ola 4). | 3 |
 | [scripts.md](scripts.md) | Scripts de diseño en JavaScript (sandbox QuickJS): `script_inspect` y `script_run`; los errores vuelven como datos con línea y columna; no tocan la máquina ni están en la lista de la tablet. | 2 |
 | [mcp-puente.md](mcp-puente.md) | Puente del MCP en vivo (un agente de IA ve y edita el diseño abierto): socket local, protocolo de líneas JSON, métodos, errores; instancia única y asociación de `.tlaku`. | 3 |
