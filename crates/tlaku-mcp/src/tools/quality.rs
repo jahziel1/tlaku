@@ -5,7 +5,7 @@ use crate::describe::{BBox, bbox_of, layer_name, r3, size_of};
 use crate::error::ToolError;
 use crate::fail;
 use crate::measure::{area_perimeter, min_distance};
-use crate::quality::{CheckParams, FixOp, Issue, MAX_ISSUES, Severity, check};
+use crate::quality::{CODES, CheckParams, FixOp, Issue, MAX_ISSUES, Severity, SheetLayout, check};
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
 use rmcp::ErrorData;
@@ -43,6 +43,16 @@ pub struct CheckInput {
     /// real shape. Default: the material thickness, or twice the kerf; with none of them the
     /// check does not run.
     pub min_width_mm: Option<f64>,
+    /// Issue codes you expect and want left out (for example `["shared_edge"]` for a puzzle whose
+    /// pieces touch on purpose). They are counted in `limitations`, not reported.
+    pub allow: Option<Vec<String>>,
+    /// List every issue separately. Default false: three or more issues with the same code are
+    /// merged into one entry with `count`, the first ids and, for shared edges, the total mm.
+    pub expand: Option<bool>,
+    /// `[width, height]` of the sheets laid out by tlaku_arrange, for a reopened document (while it
+    /// stays open the layout is remembered). Sheet k is expected at x = k * (width + 20); each
+    /// piece is checked against its sheet, not only the bed.
+    pub sheet_mm: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -57,7 +67,8 @@ pub struct CheckOutput {
     pub objects_checked: usize,
     /// Layers whose geometry was checked.
     pub layers_checked: Vec<String>,
-    /// Errors first, then warnings, then notes. At most 100.
+    /// Errors first, then warnings, then notes. At most 100. An entry with `count` merges that many
+    /// issues of one code.
     pub issues: Vec<Issue>,
     /// `true` if there were more issues than the 100 returned.
     pub issues_truncated: bool,
@@ -235,7 +246,7 @@ operation in fix_op. Checks: open contours in cut layers (and whether `close` ca
 lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than \
 the material allows (pass material_thickness_mm and kerf_mm), narrow necks and thin strips measured on the real shape \
 (narrow_neck; the limit is min_width_mm, by default the material thickness) with where they are, tiny segments, and \
-contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors \
+contours that cross themselves. Repeated issues of one code come merged (count, first ids); `allow` silences expected codes. `ok` is true when there are no errors. Run it before saving or exporting and fix errors \
 until it is clean; the step after building or tracing a part, before tlaku_render_view and tlaku_compare_with_reference. \
 See `limitations` in the reply for what it did not check.",
         input_schema = schema_of::<CheckInput>(),
@@ -268,6 +279,28 @@ See `limitations` in the reply for what it did not check.",
                 Some(ids) => Some(select(&d.doc, ids)?.into_iter().collect()),
                 None => None,
             };
+            let allow = input.allow.clone().unwrap_or_default();
+            if let Some(bad) = allow.iter().find(|a| !CODES.contains(&a.as_str())) {
+                fail!(
+                    "allow: unknown issue code '{bad}'. Known codes: {}.",
+                    CODES.join(", ")
+                );
+            }
+            let sheets = match input.sheet_mm {
+                Some(s) => {
+                    if !s
+                        .iter()
+                        .all(|v| v.is_finite() && *v > 0.0 && *v <= 100_000.0)
+                    {
+                        fail!("sheet_mm must be [width, height] in mm, both above 0 (got {s:?}).");
+                    }
+                    Some(SheetLayout {
+                        size_mm: s,
+                        count: d.sheets.filter(|l| l.size_mm == s).and_then(|l| l.count),
+                    })
+                }
+                None => d.sheets,
+            };
             let report = check(
                 &d.doc,
                 &CheckParams {
@@ -276,9 +309,20 @@ See `limitations` in the reply for what it did not check.",
                     material_thickness_mm: input.material_thickness_mm,
                     kerf_mm: input.kerf_mm,
                     min_width_mm: input.min_width_mm,
+                    sheets,
+                    allow: &allow,
+                    expand: input.expand.unwrap_or(false),
                 },
             );
-            let count = |s: Severity| report.issues.iter().filter(|i| i.severity == s).count();
+            // Un aviso agrupado cuenta por todos los que junta.
+            let count = |s: Severity| {
+                report
+                    .issues
+                    .iter()
+                    .filter(|i| i.severity == s)
+                    .map(|i| i.count.unwrap_or(1))
+                    .sum::<usize>()
+            };
             let (errors, warnings, infos) = (
                 count(Severity::Error),
                 count(Severity::Warning),

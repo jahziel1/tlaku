@@ -23,6 +23,9 @@ pub struct RenderInput {
     pub doc_id: String,
     /// Show only these object or group ids (the view fits them). Default: everything visible.
     pub ids: Option<Vec<String>>,
+    /// Show only these layers, by name or `#rrggbb` color; the view fits
+    /// them. Default: all layers.
+    pub layers: Option<Vec<String>>,
     /// Zoom into this region `[x_min, y_min, x_max, y_max]` in mm. Default: fit the content
     /// (or the selected ids) with a small margin.
     pub region_mm: Option<[f64; 4]>,
@@ -33,6 +36,10 @@ pub struct RenderInput {
     pub grid: Option<bool>,
     /// Draw the outline of the bed (from the origin to bed_mm). Default false.
     pub show_bed: Option<bool>,
+    /// Draw image layers as the laser would engrave them (the layer's dithering, interval and
+    /// adjustments) instead of smooth gray. Default true. If the PNG cannot resolve the real dot
+    /// grid a warning says so: zoom in with region_mm to see the real dots.
+    pub dither_preview: Option<bool>,
     /// Also save the PNG to this path inside an allowed folder. Default: a temporary folder.
     pub save_to: Option<String>,
     /// Replace save_to if it exists. Default false.
@@ -70,7 +77,7 @@ pub struct RenderOutput {
     pub doc_bbox_mm: Option<BBox>,
     /// Layers present in the view with the colors they are drawn in.
     pub layers: Vec<RenderedLayer>,
-    /// Raster images drawn (as pictures; image layers show brightness, contrast, gamma and invert, no dithering).
+    /// Raster images drawn (image layers with their dithering unless dither_preview is false).
     pub images_drawn: usize,
     pub warnings: Vec<String>,
 }
@@ -102,7 +109,7 @@ impl TlakuServer {
         name = "tlaku_render_view",
         description = "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of \
 the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and \
-an optional grid; raster images are drawn too. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, \
+an optional grid; raster images are drawn too, dithered as engraved (`layers` shows only some layers). Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, \
 grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
         input_schema = schema_of::<RenderInput>(),
         output_schema = schema_of::<RenderOutput>(),
@@ -157,12 +164,45 @@ impl TlakuServer {
                 }
                 None => None,
             };
-            let content_box = match &only {
-                Some(set) => set
+            let layer_filter: Option<Vec<tlaku_core::Rgb>> = match &input.layers {
+                Some(names) => {
+                    let mut colors = Vec::new();
+                    for n in names {
+                        let want = n.trim();
+                        let found = d.doc.layers.iter().find(|l| {
+                            l.name.eq_ignore_ascii_case(want)
+                                || l.color.to_string().eq_ignore_ascii_case(want)
+                        });
+                        match found {
+                            Some(l) => colors.push(l.color),
+                            None => fail!(
+                                "Unknown layer '{want}'. Layers: {}.",
+                                d.doc
+                                    .layers
+                                    .iter()
+                                    .map(|l| format!("{} ({})", l.name, l.color))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                        }
+                    }
+                    Some(colors)
+                }
+                None => None,
+            };
+            let content_box = if only.is_some() || layer_filter.is_some() {
+                d.doc
+                    .objects
                     .iter()
-                    .filter_map(|i| d.doc.objects[*i].bounds())
-                    .reduce(tlaku_doc::union),
-                None => d.doc.bounds(),
+                    .enumerate()
+                    .filter(|(i, o)| {
+                        only.as_ref().is_none_or(|set| set.contains(i))
+                            && layer_filter.as_ref().is_none_or(|ls| ls.contains(&o.layer))
+                    })
+                    .filter_map(|(_, o)| o.bounds())
+                    .reduce(tlaku_doc::union)
+            } else {
+                d.doc.bounds()
             };
             let view = match input.region_mm {
                 Some(r) => {
@@ -184,6 +224,8 @@ impl TlakuServer {
                 grid: input.grid.unwrap_or(true),
                 bed_mm: input.show_bed.unwrap_or(false).then_some(d.bed_mm),
                 load_image: Some(&|p: &str| self.read_picture(p)),
+                layers: layer_filter.as_deref(),
+                dither: input.dither_preview.unwrap_or(true),
             })?;
             // Dónde queda el PNG.
             let path = match save_to {

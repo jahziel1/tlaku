@@ -71,6 +71,9 @@ pub struct OpenDoc {
     /// Cómo se calcó cada capa (umbral, banda, plantilla, marco): lo usa
     /// `tlaku_compare_with_reference` para comparar con la misma regla. Solo en memoria.
     pub trace_memos: Vec<crate::compare::TraceMemo>,
+    /// Hojas que dejó el último `tlaku_arrange` con varias hojas (para que `check_design` revise
+    /// cada pieza contra su hoja); `None` si no hubo.
+    pub sheets: Option<crate::quality::SheetLayout>,
     undo: Vec<UndoEntry>,
     /// Último lote que se deshizo (para devolverlo si la app no lo acepta).
     last_undone: Option<UndoEntry>,
@@ -247,6 +250,7 @@ impl Workspace {
             saved_revision,
             linked: None,
             trace_memos: Vec::new(),
+            sheets: None,
             undo: Vec::new(),
             last_undone: None,
             log: Vec::new(),

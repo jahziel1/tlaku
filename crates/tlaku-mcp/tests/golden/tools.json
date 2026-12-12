@@ -1484,7 +1484,7 @@
           "type": "number"
         },
         "max_sheets": {
-          "description": "Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out\nto the right of the first with a 20 mm gap. Default 1.",
+          "description": "Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out\nto the right of the first with a 20 mm gap (check_design checks each piece against its sheet). Default 1.",
           "minimum": 0,
           "type": "integer"
         },
@@ -1744,12 +1744,23 @@
       "readOnlyHint": true,
       "title": "Check that the design can be cut"
     },
-    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), narrow necks and thin strips measured on the real shape (narrow_neck; the limit is min_width_mm, by default the material thickness) with where they are, tiny segments, and contours that cross themselves. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean; the step after building or tracing a part, before tlaku_render_view and tlaku_compare_with_reference. See `limitations` in the reply for what it did not check.",
+    "description": "Can this design be cut? Reads the document (changes nothing) and reports issues with a severity (error, warning, info), the objects involved, where to look and how to fix it, often as a ready-to-send apply_ops operation in fix_op. Checks: open contours in cut layers (and whether `close` can seal them), duplicated or overlapping lines that would be cut twice, loose islands (the center of an 'O'), objects outside the bed, features smaller than the material allows (pass material_thickness_mm and kerf_mm), narrow necks and thin strips measured on the real shape (narrow_neck; the limit is min_width_mm, by default the material thickness) with where they are, tiny segments, and contours that cross themselves. Repeated issues of one code come merged (count, first ids); `allow` silences expected codes. `ok` is true when there are no errors. Run it before saving or exporting and fix errors until it is clean; the step after building or tracing a part, before tlaku_render_view and tlaku_compare_with_reference. See `limitations` in the reply for what it did not check.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "allow": {
+          "description": "Issue codes you expect and want left out (for example `[\"shared_edge\"]` for a puzzle whose\npieces touch on purpose). They are counted in `limitations`, not reported.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "doc_id": {
           "type": "string"
+        },
+        "expand": {
+          "description": "List every issue separately. Default false: three or more issues with the same code are\nmerged into one entry with `count`, the first ids and, for shared edges, the total mm.",
+          "type": "boolean"
         },
         "ids": {
           "description": "Check only these object or group ids. Default: every visible object.",
@@ -1769,6 +1780,15 @@
         "min_width_mm": {
           "description": "Narrowest allowed part of a cut piece in mm (necks, thin strips, walls), measured on the\nreal shape. Default: the material thickness, or twice the kerf; with none of them the\ncheck does not run.",
           "type": "number"
+        },
+        "sheet_mm": {
+          "description": "`[width, height]` of the sheets laid out by tlaku_arrange, for a reopened document (while it\nstays open the layout is remembered). Sheet k is expected at x = k * (width + 20); each\npiece is checked against its sheet, not only the bed.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
         }
       },
       "required": [
@@ -1791,12 +1811,17 @@
           "type": "integer"
         },
         "issues": {
-          "description": "Errors first, then warnings, then notes. At most 100.",
+          "description": "Errors first, then warnings, then notes. At most 100. An entry with `count` merges that many\nissues of one code.",
           "items": {
             "properties": {
               "code": {
                 "description": "Stable code: `open_contour`, `duplicate`, `shared_edge`, `island`, `outside_bed`, `too_small`,\n`narrow_neck`, `tiny_segments`, `self_intersection`, `layer_not_output`, `empty`.",
                 "type": "string"
+              },
+              "count": {
+                "description": "Set when this entry stands for several issues of the same code: how many.",
+                "minimum": 0,
+                "type": "integer"
               },
               "fix": {
                 "description": "What to do about it, in words.",
@@ -1874,6 +1899,10 @@
                   "info"
                 ],
                 "type": "string"
+              },
+              "total_mm": {
+                "description": "Grouped `shared_edge` or `duplicate`: total length in mm that would be cut twice.",
+                "type": "number"
               }
             },
             "required": [
@@ -4862,10 +4891,14 @@
       "readOnlyHint": false,
       "title": "Render a view"
     },
-    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid; raster images are drawn too. Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
+    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid; raster images are drawn too, dithered as engraved (`layers` shows only some layers). Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "dither_preview": {
+          "description": "Draw image layers as the laser would engrave them (the layer's dithering, interval and\nadjustments) instead of smooth gray. Default true. If the PNG cannot resolve the real dot\ngrid a warning says so: zoom in with region_mm to see the real dots.",
+          "type": "boolean"
+        },
         "doc_id": {
           "type": "string"
         },
@@ -4875,6 +4908,13 @@
         },
         "ids": {
           "description": "Show only these object or group ids (the view fits them). Default: everything visible.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "layers": {
+          "description": "Show only these layers, by name or `#rrggbb` color; the view fits\nthem. Default: all layers.",
           "items": {
             "type": "string"
           },
@@ -4940,7 +4980,7 @@
           "type": "integer"
         },
         "images_drawn": {
-          "description": "Raster images drawn (as pictures; image layers show brightness, contrast, gamma and invert, no dithering).",
+          "description": "Raster images drawn (image layers with their dithering unless dither_preview is false).",
           "minimum": 0,
           "type": "integer"
         },
