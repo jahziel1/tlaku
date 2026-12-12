@@ -27,7 +27,8 @@ export function editSources(change: (sources: readonly DataSource[]) => DataSour
   const cur = variableTextOf(useStore.getState().doc);
   const sources = change(cur.sources);
   const main = sources[0]?.path ?? null;
-  editVariableText({ sources, csv_path: main, ...(main !== cur.csv_path ? { csv_row: 0 } : {}) }, field);
+  // Otro CSV principal = otras filas: la actual vuelve a la primera y las marcas de «hecha» ya no valen.
+  editVariableText({ sources, csv_path: main, ...(main !== cur.csv_path ? { csv_row: 0, done_rows: [] } : {}) }, field);
 }
 
 export const addDataSource = (path: string) => editSources((s) => addSource(s, path), 'sources');

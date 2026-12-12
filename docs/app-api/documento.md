@@ -79,6 +79,8 @@ interface VariableText {          // Document.variable_text (opcional)
   row_filter: string;             // filas que salen: "5-20", "3, 7, 9-12", "5-", "-20" (desde 1); "" = todas
   skip_empty: string;             // columna (nombre o número) cuyas filas vacías se saltan; "" = ninguna
   layer_vars: LayerVariable[];    // potencia y velocidad de capa desde el CSV, una entrada por color
+  done_rows: number[];            // filas del CSV principal ya grabadas (desde 0, ordenadas); viven en el proyecto, no en el CSV
+  skip_done: boolean;             // saltar las filas hechas al elegir qué filas salen
 }
 interface LayerVariable { color: string; power: string; speed: string }   // plantillas; "" = el valor fijo de la capa
 interface DataSource { name: string; path: string; on_short: "repeat" | "block" }
@@ -98,6 +100,7 @@ interface VariableCode { kind: string; data: string; ecc: string; size_mm: numbe
   con una selección, `{csv:X@N}` toma la fila N lugares después en la lista. `layer_vars` se resuelve al
   enviar, previsualizar o exportar: una celda vacía, que no es un número o fuera de los límites de los campos
   de la capa (potencia 0-100 %, velocidad 1-60 000 mm/min) bloquea el envío.
+- `done_rows` las marca la interfaz al terminar bien un trabajo (y a mano); con `skip_done` salen solo las no marcadas (si no queda ninguna, el envío se bloquea). Cambiar el CSV principal las borra. Documentos anteriores las leen vacías.
 - `source` de una imagen variable y `data` de un código son plantillas (`{csv:Logo}`,
   `{csv.productos:Sku}`) que la interfaz resuelve antes de calcular el trabajo (`resolveDocForOutput`):
   la imagen pasa a apuntar al archivo de su fila (ajustado a su caja) y el código se regenera con

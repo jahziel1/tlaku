@@ -104,7 +104,14 @@ Un rango que no se entiende, una fila que no existe en el CSV o una columna que 
 
 **Cuántas piezas salen.** El diálogo de inicio (el de siempre, con su lista de comprobación) trae un apartado **Datos variables** que dice cuántas piezas graba ese trabajo, de qué filas del CSV y cuántas filas elegidas quedan por grabar. Elegir filas nunca envía nada: grabar sigue pasando por el diálogo de inicio y su lista, y con el modo producción encendido, un proyecto con ajustes de capa desde el CSV siempre muestra la lista completa.
 
-**«Solo las no hechas».** Tlaku no marca filas como hechas; el avance por la lista (la fila actual pasa a la siguiente tras cada trabajo) cumple ese papel mientras no cambies la fila a mano. Para repetir solo algunas, escríbelas en **Filas**.
+**Filas hechas.** Al terminar **bien** un trabajo, las filas que grabó quedan marcadas como **hechas** (con «Una copia por fila» son varias). La marca vive en el proyecto, no en el CSV, y también se pone aunque apagues el avance automático. En la tabla las filas hechas llevan una marca. Con **Saltar las filas hechas** esas filas dejan de salir: la siguiente fila es la próxima sin marcar, y el diálogo de inicio cuenta solo las que quedan. Si ya están todas hechas, el diálogo lo dice y no sale ninguna (el envío se bloquea). **Marcar la fila actual como hecha**, **Quitar la marca de la fila actual** y **Quitar todas las marcas** las cambian a mano, y cada cambio se puede deshacer. Si cambias el CSV principal, las marcas se borran, porque ya son otras filas.
+
+## Buscar y reemplazar, y hornear
+
+El grupo **Cambios en bloque** del diálogo tiene dos herramientas. Ninguna envía nada.
+
+- **Buscar y reemplazar** cambia un trozo de las plantillas de **todos** los textos variables a la vez: por ejemplo `{csv:Nombre}` por `{csv:Cliente}`, o una variable por un texto fijo. Busca letra por letra (sin comodines), con la opción de distinguir mayúsculas. Alcanza el texto de los textos con variables, la ruta de las imágenes variables, el contenido de los códigos y las plantillas de potencia y velocidad de las capas; un texto sin variables no se toca. Antes de aplicar, la vista previa dice cuántas plantillas cambian y muestra unos ejemplos, y avisa si alguna plantilla nueva no se podría resolver con la fila actual (por ejemplo, una columna que no existe). **Reemplazar todo** es un solo paso de deshacer.
+- **Hornear la fila actual** convierte los textos variables en texto fijo con los valores de la fila actual (serie, fecha, datos del CSV). Hornea los objetos elegidos o, si no hay ninguno elegido, todos los del diseño. Un objeto que no se puede resolver (columna que no existe, se acabó el CSV) se deja como estaba y se avisa. También es un solo paso de deshacer.
 
 ## Ajustes de capa desde el CSV
 
@@ -137,8 +144,9 @@ Las fuentes se guardan en el `.tlaku` con **ruta relativa** a la carpeta del pro
 - Las variables funcionan en **textos**, en **imágenes** (la ruta del archivo) y en **QR y códigos de barras** (el contenido). No en el relleno de formas ni en los vectores.
 - En el lienzo, una imagen o un código variable muestra los de **la fila actual** (igual que el texto), siempre que el CSV esté leído y el archivo exista; si no, ves la muestra. Es solo lo que ves: el proyecto guarda la muestra, y al seleccionar o editar el objeto trabajas con ella. **Ver la plantilla en el lienzo** vuelve a mostrar la muestra. La vista previa del trabajo y lo que se envía usan los mismos datos de la fila. Revisa la fila en la vista previa antes de grabar.
 - Las fuentes secundarias se leen con el mismo número de fila que la principal; no hay una fila propia por fuente ni una unión por clave (como en una base de datos).
-- No hay buscar y reemplazar texto en bloque, ni marcar filas como «hechas» a mano, ni QR con numeración propia (para eso usa `{serie}` en el contenido).
-- No hay una potencia o velocidad distinta por cada copia de un mismo trabajo (una capa lleva un solo valor por trabajo), ni «hornear» el texto a valores fijos; para fijar un texto, conviértelo a trayectos.
+- No hay QR con numeración propia (para eso usa `{serie}` en el contenido).
+- No hay una potencia o velocidad distinta por cada copia de un mismo trabajo (una capa lleva un solo valor por trabajo; haría falta una capa por copia).
+- «Hornear» fija solo la fila actual; no hay uno que hornee todas las filas a la vez (para eso, «Una copia por fila» y luego hornear).
 - La sintaxis de Tlaku es propia: los archivos de LightBurn con texto variable no se traducen automáticamente.
 - El texto variable avanzando en trabajos reales no se ha probado todavía en una máquina real; se probó con el emulador y la máquina virtual.
 

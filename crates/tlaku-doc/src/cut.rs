@@ -300,6 +300,11 @@ pub struct VariableText {
     pub skip_empty: String,
     /// Potencia y velocidad de capa tomadas del CSV, una entrada por capa (por su color).
     pub layer_vars: Vec<LayerVariable>,
+    /// Filas del CSV principal ya grabadas (0 = la primera de datos), ordenadas y sin repetir. Se
+    /// marcan al terminar bien un trabajo; viven en el proyecto, nunca se escriben en el CSV.
+    pub done_rows: Vec<u32>,
+    /// Saltar las filas marcadas como hechas al elegir qué filas salen.
+    pub skip_done: bool,
 }
 
 impl Default for VariableText {
@@ -315,6 +320,8 @@ impl Default for VariableText {
             row_filter: String::new(),
             skip_empty: String::new(),
             layer_vars: Vec::new(),
+            done_rows: Vec::new(),
+            skip_done: false,
         }
     }
 }

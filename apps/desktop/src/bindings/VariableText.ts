@@ -50,4 +50,13 @@ skip_empty: string,
 /**
  * Potencia y velocidad de capa tomadas del CSV, una entrada por capa (por su color).
  */
-layer_vars: Array<LayerVariable>, };
+layer_vars: Array<LayerVariable>, 
+/**
+ * Filas del CSV principal ya grabadas (0 = la primera de datos), ordenadas y sin repetir. Se
+ * marcan al terminar bien un trabajo; viven en el proyecto, nunca se escriben en el CSV.
+ */
+done_rows: Array<number>, 
+/**
+ * Saltar las filas marcadas como hechas al elegir qué filas salen.
+ */
+skip_done: boolean, };
