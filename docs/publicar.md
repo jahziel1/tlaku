@@ -600,18 +600,18 @@ ser posible cuando el proyecto tenga notoriedad.
 
 ### Flathub (Linux)
 
-**Carpeta lista para el PR:** `packaging/flathub/io.github.jahziel1.tlaku/` (los cuatro archivos van
-en la **raíz** de la rama del PR, no en una subcarpeta):
+**Carpeta lista para el PR:** `packaging/flathub/io.github.jahziel1.tlaku/` (los archivos van en la
+**raíz** de la rama del PR, no en una subcarpeta). **La genera `node scripts/release-version.mjs after
+vX.Y.Z`** con cada versión publicada; no se edita a mano:
 
 | Archivo | Diferencia con `packaging/flatpak/` |
 |---|---|
-| `io.github.jahziel1.tlaku.yml` | Las fuentes `.deb` locales se cambiaron por URL + sha256 de la Release v0.1.0: `Tlaku_0.1.0_amd64.deb` = `444b1d7facbf6b998d0dad534e2a8db9fe68ae300eae60c1aaf73e581af9efbe` (x86_64) y `Tlaku_0.1.0_arm64.deb` = `6feb2e63e6b7c8af964359c61bb68da91dd3ecaeb9028f4235b12dcfd9f5f36d` (aarch64). Hashes calculados con los assets reales y iguales a los que publica GitHub. |
-| `io.github.jahziel1.tlaku.metainfo.xml` | Idéntico al de `packaging/flatpak/`: `<release version="0.1.0" date="2026-10-15">`, capturas por la etiqueta `v0.1.0`. Se acortó el `<summary>` a 34 caracteres (la guía de calidad de Flathub pide ≤35; antes tenía 70). |
-| `io.github.jahziel1.tlaku.desktop`, `.svg` | Idénticos. |
+| `io.github.jahziel1.tlaku.yml` | Cabecera propia y las fuentes `.deb` locales cambiadas por URL + sha256 de la Release (`Tlaku_X.Y.Z_amd64.deb` para x86_64 y `Tlaku_X.Y.Z_arm64.deb` para aarch64; el sha256 es el `digest` que publica GitHub). |
+| `.metainfo.xml`, `.desktop`, `.mime.xml`, `.svg` | Copias idénticas. |
 | `flathub.json` | **No hace falta**: Flathub compila x86_64 y aarch64 por omisión, y solo se necesita para limitar arquitecturas o desactivar compilaciones. |
 
-Mantén las copias sincronizadas: `diff -r packaging/flatpak packaging/flathub/io.github.jahziel1.tlaku`
-solo debe mostrar el manifiesto `.yml` (y que en `flatpak` no estén los `.deb`).
+`diff -r packaging/flatpak packaging/flathub/io.github.jahziel1.tlaku` solo debe mostrar el manifiesto
+`.yml`.
 
 **Validación hecha (macOS):** `appstreamcli validate --pedantic --no-net` sin avisos (con red solo
 avisa que `ko-fi.com` devuelve 403 a los robots; el linter de Flathub usa `--no-net`);

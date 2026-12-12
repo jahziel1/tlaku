@@ -9,10 +9,11 @@
 // Cargo.lock (con `cargo update --workspace --offline`).
 // `after` lee los archivos de la Release publicada (API pública de GitHub, sin token) y pone al día
 // los botones de descarga de README.md y README.es.md, el cask de Homebrew (versión y SHA256 del
-// .dmg) y los manifiestos de winget (packaging/winget/.../X.Y.Z, con scripts/winget-manifests.mjs).
+// .dmg), los manifiestos de winget (packaging/winget/.../X.Y.Z, con scripts/winget-manifests.mjs) y la
+// carpeta del PR a Flathub (copia de packaging/flatpak con los .deb por URL + SHA256 de la Release).
 // No sube nada: el tap y el PR de winget los envía el autor (docs/publicar.md#dar-de-alta-en-tiendas).
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -77,6 +78,43 @@ export function cask(texto, version, sha256) {
   return t;
 }
 
+const FLATPAK = 'packaging/flatpak';
+const FLATHUB = 'packaging/flathub/io.github.jahziel1.tlaku';
+const APP_ID = 'io.github.jahziel1.tlaku';
+const CABECERA_FLATHUB = (version) => `# Manifiesto para el PR a Flathub (estrategia A: reempaqueta los .deb de la Release v${version}).
+# Lo genera \`node scripts/release-version.mjs after v${version}\` desde packaging/flatpak/${APP_ID}.yml,
+# con las fuentes locales cambiadas por URL + sha256. No lo edites a mano: cambia el de packaging/flatpak.
+# Pasos del envío y riesgos (Flathub pide compilar desde fuentes): docs/publicar.md#flathub-linux.
+#
+# Probar en Linux (con flatpak-builder):
+#   flatpak-builder --user --install-deps-from=flathub --force-clean \\
+#     --repo=repo build-dir ${APP_ID}.yml
+`;
+
+/** Manifiesto de Flathub a partir del de packaging/flatpak: cabecera propia y .deb por URL + SHA256. */
+export function manifiestoFlathub(texto, version, shaAmd64, shaArm64) {
+  const cuerpo = texto.replace(/^(#[^\n]*\n)+/, '');
+  let t = sustituir(
+    cuerpo,
+    /^( +)path: debs\/tlaku_x86_64\.deb$/m,
+    `$1url: https://github.com/${REPO}/releases/download/v${version}/Tlaku_${version}_amd64.deb\n$1sha256: ${shaAmd64}`,
+    'manifiesto flatpak (x86_64)',
+  );
+  t = sustituir(
+    t,
+    /^( +)path: debs\/tlaku_aarch64\.deb$/m,
+    `$1url: https://github.com/${REPO}/releases/download/v${version}/Tlaku_${version}_arm64.deb\n$1sha256: ${shaArm64}`,
+    'manifiesto flatpak (aarch64)',
+  );
+  return CABECERA_FLATHUB(version) + t;
+}
+
+const shaDe = (asset, nombre) => {
+  const sha = (asset?.digest ?? '').replace(/^sha256:/, '');
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error(`GitHub no dio el SHA256 de ${nombre}`);
+  return sha;
+};
+
 async function after(tag) {
   if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '')) throw new Error('uso: after vX.Y.Z');
   const version = tag.slice(1);
@@ -88,25 +126,31 @@ async function after(tag) {
   const rel = await r.json();
   if (rel.draft) throw new Error(`${tag} sigue en borrador`);
   const assets = new Map(rel.assets.map((a) => [a.name, a]));
-  const necesarios = ['x64-setup.exe', 'universal.dmg', 'amd64.deb', 'amd64.AppImage'].map(
+  const necesarios = ['x64-setup.exe', 'universal.dmg', 'amd64.deb', 'arm64.deb', 'amd64.AppImage'].map(
     (s) => `Tlaku_${version}_${s}`,
   );
   const faltan = necesarios.filter((n) => !assets.has(n));
   if (faltan.length) throw new Error(`faltan en la Release: ${faltan.join(', ')}`);
-  const dmg = assets.get(`Tlaku_${version}_universal.dmg`);
-  const sha = (dmg.digest ?? '').replace(/^sha256:/, '');
-  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('GitHub no dio el SHA256 del .dmg');
+  const deb = (arq) => `Tlaku_${version}_${arq}.deb`;
+  const sha = shaDe(assets.get(`Tlaku_${version}_universal.dmg`), 'el .dmg');
+  const shaAmd64 = shaDe(assets.get(deb('amd64')), deb('amd64'));
+  const shaArm64 = shaDe(assets.get(deb('arm64')), deb('arm64'));
 
   for (const f of ['README.md', 'README.es.md']) escribir(f, botonesReadme(leer(f), version, f));
   const rutaCask = 'packaging/homebrew/Casks/tlaku.rb';
   escribir(rutaCask, cask(leer(rutaCask), version, sha));
+  for (const ext of ['desktop', 'metainfo.xml', 'mime.xml', 'svg']) {
+    copyFileSync(join(RAIZ, FLATPAK, `${APP_ID}.${ext}`), join(RAIZ, FLATHUB, `${APP_ID}.${ext}`));
+  }
+  const yml = `${APP_ID}.yml`;
+  escribir(`${FLATHUB}/${yml}`, manifiestoFlathub(leer(`${FLATPAK}/${yml}`), version, shaAmd64, shaArm64));
   const fecha = rel.published_at.slice(0, 10);
   execFileSync(
     'node',
     [join(RAIZ, 'scripts/winget-manifests.mjs'), 'generate', tag, join(RAIZ, 'packaging/winget'), '--date', fecha],
     { stdio: 'inherit' },
   );
-  console.log(`\nListo para ${tag}: README.md, README.es.md, ${rutaCask} y packaging/winget/.../${version}.
+  console.log(`\nListo para ${tag}: README.md, README.es.md, ${rutaCask}, packaging/winget/.../${version} y ${FLATHUB}.
 Siguiente: commit, copiar el cask al tap jahziel1/homebrew-tlaku y abrir el PR "Update" de winget.`);
 }
 
