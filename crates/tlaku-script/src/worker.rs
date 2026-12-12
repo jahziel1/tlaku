@@ -208,8 +208,10 @@ pub fn handle(request: Request) -> Response {
 }
 
 /// Defensas extra del hijo: tope de memoria del sistema (donde se puede) y un temporizador que lo
-/// termina solo si el padre desapareció y él sigue colgado.
-fn harden() {
+/// termina solo si el padre desapareció y él sigue colgado. La llama [`serve`]; es pública solo para
+/// que el binario de pruebas reserve memoria **después** del tope, como lo haría un script desbocado.
+#[doc(hidden)]
+pub fn harden() {
     limit_memory(CHILD_MEMORY_BYTES);
     let _ = std::thread::Builder::new()
         .name("script-worker-watchdog".into())

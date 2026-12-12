@@ -43,7 +43,10 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
         Some("alloc") => {
-            // Con el tope de 1 GiB del sistema esto aborta (Linux); sin él, pasa y sigue.
+            // Primero las defensas (como en `serve`) y después 2 GiB: con el tope de 1 GiB del sistema
+            // esto aborta (Linux); sin él, pasa y sigue. Antes se reservaba **antes** del tope y en Linux
+            // no abortaba nunca.
+            tlaku_script::worker::harden();
             let big = vec![0u8; 2 * 1024 * 1024 * 1024];
             std::hint::black_box(&big);
         }
