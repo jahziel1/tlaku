@@ -13,6 +13,7 @@ import { NumberField } from '@/ui/NumberField';
 import { convertTextToPaths, editText, guideCandidates } from './convert';
 import { FontPicker } from './FontPicker';
 import { effectiveFont, isLineFamily, pickDefaultFont, useFonts } from './fonts';
+import { KerningSection } from './KerningSection';
 import { OpenTypeSection } from './OpenTypeSection';
 import { useOutlineSync } from './outlineSync';
 import { choosePanelSide, PANEL_WIDTH, screenBox } from './placement';
@@ -226,6 +227,7 @@ export function TextEditor({ obj }: { obj: TextDesignObject }) {
         <p className="hint text-panel__hint">{onPath !== null ? t('text.field.bendIgnored') : t('text.field.bendHint')}</p>
 
         <OpenTypeSection kind={text} family={effectiveFont(fonts, text.font_family.trim() || fallbackFont).family} lineFont={lineFont} onChange={set} />
+        <KerningSection kind={text} onChange={set} />
 
         <fieldset className="text-panel__path">
           <label className="text-panel__check">

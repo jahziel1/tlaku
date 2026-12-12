@@ -10,6 +10,7 @@
 //! tamaño del em (no la altura de la mayúscula). Los contornos conservan el sentido que traen
 //! las fuentes, así que tanto la regla par-impar como la non-zero rellenan bien los huecos.
 
+mod bidi;
 mod effects;
 mod face;
 mod layout;
@@ -25,4 +26,6 @@ pub use layout::{LINE_FONT_CAP_RATIO, TextOutline, outline};
 pub use library::{FaceChoice, FontFamily, FontLibrary};
 pub use linefont::{LineFont, LineFontSource, LineGlyph, builtin_line_fonts};
 pub use opentype::{AxisInfo, FeatureInfo, FontCapabilities, InstanceInfo, font_capabilities};
-pub use spec::{Align, FontAxis, FontFeature, OnPathSpec, TextSpec, VAlign};
+pub use spec::{
+    Align, FontAxis, FontFeature, KernGap, KernPair, OnPathSpec, TextDir, TextSpec, VAlign,
+};

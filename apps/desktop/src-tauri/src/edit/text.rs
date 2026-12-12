@@ -9,11 +9,11 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tlaku_core::bezpath::BezPath;
-use tlaku_doc::{TextAlign, TextObject, TextVAlign};
+use tlaku_doc::{TextAlign, TextDirection, TextObject, TextVAlign};
 use tlaku_i18n::tr;
 use tlaku_text::{
-    Align, FontAxis, FontCapabilities, FontFamily, FontFeature, FontLibrary, OnPathSpec, TextSpec,
-    VAlign,
+    Align, FontAxis, FontCapabilities, FontFamily, FontFeature, FontLibrary, KernGap, KernPair,
+    OnPathSpec, TextDir, TextSpec, VAlign,
 };
 
 /// Misma forma que `TextOutlineResult` de `src/api/types.ts`.
@@ -73,6 +73,29 @@ pub fn to_spec(text: &TextObject) -> TextSpec {
             Some(TextVAlign::Bottom) => VAlign::Bottom,
         },
         word_spacing_mm: text.word_spacing_mm.unwrap_or(0.0),
+        direction: match text.direction {
+            None | Some(TextDirection::Auto) => TextDir::Auto,
+            Some(TextDirection::Ltr) => TextDir::Ltr,
+            Some(TextDirection::Rtl) => TextDir::Rtl,
+        },
+        kern_pairs: text
+            .kerning
+            .iter()
+            .flat_map(|k| &k.pairs)
+            .map(|k| KernPair {
+                pair: k.pair.clone(),
+                value: k.value,
+            })
+            .collect(),
+        kern_gaps: text
+            .kerning
+            .iter()
+            .flat_map(|k| &k.gaps)
+            .map(|k| KernGap {
+                index: k.index,
+                value: k.value,
+            })
+            .collect(),
     }
 }
 
@@ -252,6 +275,8 @@ mod tests {
             uppercase: None,
             valign: None,
             word_spacing_mm: None,
+            direction: None,
+            kerning: None,
             outline: vec![],
         }
     }
@@ -505,6 +530,56 @@ mod tests {
     }
 
     #[test]
+    fn conversion_copies_direction_and_kerning() {
+        use tlaku_doc::{TextKernGap, TextKernPair, TextKerning};
+        let mut t = text("x");
+        let plain = to_spec(&t);
+        assert_eq!(plain.direction, TextDir::Auto);
+        assert!(plain.kern_pairs.is_empty() && plain.kern_gaps.is_empty());
+        t.direction = Some(TextDirection::Rtl);
+        t.kerning = Some(TextKerning {
+            pairs: vec![TextKernPair {
+                pair: "AV".into(),
+                value: -80.0,
+            }],
+            gaps: vec![TextKernGap {
+                index: 3,
+                value: 25.0,
+            }],
+        });
+        let s = to_spec(&t);
+        assert_eq!(s.direction, TextDir::Rtl);
+        assert_eq!(
+            (s.kern_pairs[0].pair.as_str(), s.kern_pairs[0].value),
+            ("AV", -80.0)
+        );
+        assert_eq!((s.kern_gaps[0].index, s.kern_gaps[0].value), (3, 25.0));
+    }
+
+    #[test]
+    fn direction_and_kerning_change_the_outline_through_the_command_path() {
+        use tlaku_doc::{TextKernGap, TextKerning};
+        let lib = test_font_lib();
+        let mut t = text("ab");
+        t.font_family = "Tlaku Test".into();
+        let plain = run_outline(&lib, &t, None).unwrap();
+        t.kerning = Some(TextKerning {
+            pairs: vec![],
+            gaps: vec![TextKernGap {
+                index: 1,
+                value: 300.0,
+            }],
+        });
+        let kerned = run_outline(&lib, &t, None).unwrap();
+        assert_ne!(
+            kerned.paths, plain.paths,
+            "el hueco manual mueve la segunda letra"
+        );
+        // Mismo texto y ajuste dan el mismo contorno (vista previa y salida usan este camino).
+        assert_eq!(run_outline(&lib, &t, None).unwrap().paths, kerned.paths);
+    }
+
+    #[test]
     fn opentype_options_change_the_outline_through_the_command_path() {
         use tlaku_doc::{TextAxis, TextFeature};
         let lib = test_font_lib();
@@ -553,6 +628,7 @@ mod tests {
         let t: TextObject = serde_json::from_value(json).unwrap();
         assert!(t.features.is_none() && t.variations.is_none() && t.valign.is_none());
         assert!(t.uppercase.is_none() && t.word_spacing_mm.is_none());
+        assert!(t.direction.is_none() && t.kerning.is_none());
         let back = serde_json::to_value(&t).unwrap();
         for key in [
             "features",
@@ -560,6 +636,8 @@ mod tests {
             "uppercase",
             "valign",
             "word_spacing_mm",
+            "direction",
+            "kerning",
         ] {
             assert!(back.get(key).is_none(), "{key} no debería escribirse vacío");
         }

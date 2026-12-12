@@ -420,6 +420,8 @@ fn text_object_roundtrips_and_uses_its_outline() {
             uppercase: None,
             valign: None,
             word_spacing_mm: None,
+            direction: None,
+            kerning: None,
             outline: vec![rect_path(4.0, 6.0)],
         }),
         locked: false,

@@ -31,6 +31,7 @@ To edit an existing text, double-click it with **Select**, or select it: the **T
 | **Vertical alignment** | Where the text anchor sits: **Baseline** (as always), **Top**, **Middle** or **Bottom** of the block. On a path it decides which side of the line the text falls on. |
 | **Uppercase** | Sets the text in capitals without changing what you typed. |
 | **Font features and axes** | Ligatures, alternates, small caps, numerals, fractions, kerning and variable-font axes (see "Advanced text"). |
+| **Direction and kerning** | Text direction (left to right, right to left or automatic) and manual adjustment of the space between letters (see "Right to left" and "Manual kerning"). |
 | **Insert variable** | Puts a variable in braces (serial number, CSV data, date or time) where the cursor is. See [Variable text](04b-texto-variable.md). |
 
 > **Heads up:** Tlaku never fakes a bold or an italic. If the family does not have that variant, it uses the closest one that exists and says so in the **Outline warnings**. If the font you chose is not installed (for example, when opening a project on another computer), it uses another one and warns you: "The font '...' is not installed; '...' is used instead." Check the warning before sending anything.
@@ -92,11 +93,33 @@ Open **Font features and axes** in the Text panel. Tlaku reads the chosen font a
 - Only what **differs from the font** is stored: kerning and standard ligatures are on by default, and a feature left as the font has it leaves no trace. **Clear changes** goes back to what the font does.
 - If you turn on a feature the font does not have (for example, opening a project on another computer with a different font), the panel warns and the shape does not change.
 - Letter **Spacing** turns ligatures off (a ligature merges letters, so there would be nothing to space); if you tick one anyway, your choice is respected.
+- **Stylistic sets** the designer named in the font (for example "Tall A") are shown with that name: "Set 1: Tall A".
 - A feature shown with "None of the tested letters change" is declared by the font but none of the sample letters use it; it may affect other letters.
 
 **Variable fonts.** If the font is variable you get a **slider per axis** (**Weight**, **Width**, **Slant**, **Optical size** and the font's own axes) and, when it has **named styles**, a selector. The outline is computed at the chosen position, so what you see is what is engraved; **Reset axes** goes back to the font's values.
 
 > **Careful:** features and axes depend on the installed font. Opening the project on another computer without that font uses a different one and the panel warns. **Single-line fonts** have no features or axes. The **Bold** and **Italic** buttons pick a face from the family; with a variable font use the **Weight** slider for thickness.
+
+## Right to left: Arabic and Hebrew
+
+Arabic and Hebrew text is written right to left with no setup: Tlaku applies the Unicode bidirectional order line by line (each line of the text is a paragraph) and shapes every run in its own direction. That includes:
+
+- **Correct visual order**: the first letter you type ends up on the right. Numbers and Latin words inside Hebrew or Arabic text keep their left-to-right order.
+- **Arabic letter joining** (initial, medial, final and isolated forms) and **mirrored brackets** (in a right-to-left run `(` is drawn as `)`).
+- **Alignment** (**Align left**, **Center**, **Align right**) is physical: it does not flip with the direction.
+
+Under **Direction and kerning** you can change the **Text direction**: **Automatic** (the default; the first strong letter of each line decides), **Left to right** or **Right to left**. Forcing it matters mostly for lines with only numbers or punctuation, or to choose which side a Latin run lands on inside Hebrew text.
+
+> **Careful:** you need a font that has those letters. With one that lacks them the panel reports the letters without a glyph and draws nothing in their place. Letter **Spacing** pulls the joined letters of Arabic (a cursive script) apart: the panel warns and it is best left at 0. The preview and the output use the same outline, so what you see is what is engraved.
+
+## Manual kerning
+
+Inside **Direction and kerning**, **Manual kerning** shows one field per gap between two consecutive letters (spaces and line breaks do not count). Type how many **thousandths of an em (‰)** to add to that gap: positive spreads them, negative pulls them closer. Because it is measured in em, the adjustment survives a size change.
+
+- **Per letter** (default): the adjustment belongs to that single gap. It is counted by the letter position in the text; if you edit the text before that point, check it again.
+- **Apply to every matching pair**: tick the box before typing and the adjustment applies to every occurrence of the same pair (for example every "AV"), also in texts with variables. A per-letter adjustment wins over the pair rule at that gap.
+- **Remove all manual kerning** clears every adjustment.
+- It adds to the font's own kerning (the one you turn off with the `kern` feature) and works the same with curved text, text on a path, right-to-left text and single-line fonts.
 
 ## Single-line fonts
 

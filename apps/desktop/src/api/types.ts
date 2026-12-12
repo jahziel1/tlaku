@@ -25,7 +25,11 @@ import type { BezPath } from '@/bindings/BezPath';
 import type { PathSeg } from '@/bindings/PathSeg';
 import type { TextAlign } from '@/bindings/TextAlign';
 import type { TextAxis } from '@/bindings/TextAxis';
+import type { TextDirection } from '@/bindings/TextDirection';
 import type { TextFeature } from '@/bindings/TextFeature';
+import type { TextKernGap } from '@/bindings/TextKernGap';
+import type { TextKernPair } from '@/bindings/TextKernPair';
+import type { TextKerning } from '@/bindings/TextKerning';
 import type { TextObject } from '@/bindings/TextObject';
 import type { TextOnPath } from '@/bindings/TextOnPath';
 import type { TextVAlign } from '@/bindings/TextVAlign';
@@ -196,7 +200,11 @@ export type {
   TestParam,
   TextAlign,
   TextAxis,
+  TextDirection,
   TextFeature,
+  TextKernGap,
+  TextKernPair,
+  TextKerning,
   TextObject,
   TextOnPath,
   TextVAlign,
@@ -626,6 +634,8 @@ export interface TextOutlineResult {
 export interface FontFeatureInfo {
   /** Etiqueta de cuatro caracteres (`liga`, `ss01`, `smcp`...). */
   tag: string;
+  /** Nombre que la fuente da a la función (los conjuntos estilísticos `ssNN` lo traen). */
+  name?: string | null;
   /** Encendida sin pedirlo (ligaduras estándar, kerning...). */
   default_on: boolean;
   /** Letras de la vista previa: las que la función cambia en esta fuente. */

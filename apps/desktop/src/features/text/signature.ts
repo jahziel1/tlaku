@@ -34,6 +34,9 @@ export function paramsKey(t: TextObject): string {
     t.uppercase ?? false,
     t.valign ?? 'baseline',
     t.word_spacing_mm ?? 0,
+    t.direction ?? 'auto',
+    (t.kerning?.pairs ?? []).map((p) => [p.pair, p.value]),
+    (t.kerning?.gaps ?? []).map((g) => [g.index, g.value]),
   ]);
 }
 

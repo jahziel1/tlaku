@@ -48,6 +48,53 @@ pub struct TextAxis {
     pub value: f32,
 }
 
+/// Dirección base de cada línea de un texto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TextDirection {
+    /// La decide el primer carácter con dirección fuerte.
+    Auto,
+    /// De izquierda a derecha.
+    Ltr,
+    /// De derecha a izquierda (árabe, hebreo).
+    Rtl,
+}
+
+/// Kerning manual de un par de caracteres: se aplica a cada aparición del par.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub struct TextKernPair {
+    /// Los dos caracteres en orden lógico (como se escriben), p. ej. `"AV"`.
+    pub pair: String,
+    /// Milésimas de em que se suman al espacio entre ambos (negativo los acerca).
+    pub value: f64,
+}
+
+/// Kerning manual de un hueco concreto (letra por letra).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub struct TextKernGap {
+    /// Posición del carácter que va **después** del hueco, contada en caracteres desde 0 sobre
+    /// el texto entero (cada salto de línea cuenta uno).
+    pub index: u32,
+    /// Milésimas de em; manda sobre la regla por par en ese hueco.
+    pub value: f64,
+}
+
+/// Ajustes manuales de kerning de un texto.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub struct TextKerning {
+    #[serde(default)]
+    pub pairs: Vec<TextKernPair>,
+    #[serde(default)]
+    pub gaps: Vec<TextKernGap>,
+}
+
 /// Texto que sigue la forma de otro objeto del documento.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -110,6 +157,14 @@ pub struct TextObject {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub word_spacing_mm: Option<f64>,
+    /// Dirección base de las líneas; ausente equivale a `auto` (la deduce del texto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub direction: Option<TextDirection>,
+    /// Kerning manual por par de caracteres o por hueco; ausente o vacío: sin ajustes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kerning: Option<TextKerning>,
     /// Contorno ya generado; vacío si todavía no se generó.
     pub outline: Vec<BezPath>,
 }

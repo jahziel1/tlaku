@@ -82,6 +82,8 @@ describe('funciones OpenType del objeto', () => {
   it('da nombre legible en es y en, distinto entre sí', () => {
     expect(featureLabel('smcp')).toBe('Versalitas');
     expect(featureLabel('ss03')).toBe('Conjunto estilístico 3');
+    expect(featureLabel('ss03', 'A alta')).toBe('Conjunto 3: A alta');
+    expect(featureLabel('smcp', 'Otro')).toBe('Versalitas');
     expect(featureLabel('zzzz')).toBe('zzzz');
     setLanguage('en');
     expect(featureLabel('smcp')).toBe('Small caps');

@@ -128,6 +128,7 @@ export const text: { [K in keyof typeof Source]?: string } = {
   'text.ot.feature.subs': 'Subscript',
   'text.ot.feature.ordn': 'Ordinals',
   'text.ot.feature.ss': 'Stylistic set {n}',
+  'text.ot.feature.ssNamed': 'Set {n}: {name}',
   'text.ot.feature.cv': 'Character variant {n}',
   'text.var.section': 'Variable font',
   'text.var.hint': 'Each axis is one dimension of the letter design. The outline is computed at the chosen position.',
@@ -140,4 +141,19 @@ export const text: { [K in keyof typeof Source]?: string } = {
   'text.ot.axis.slnt': 'Slant',
   'text.ot.axis.opsz': 'Optical size',
   'text.ot.axis.ital': 'Italic',
+
+  // ---- text direction and manual kerning ----
+  'text.kern.section': 'Direction and kerning',
+  'text.dir.label': 'Text direction',
+  'text.dir.auto': 'Automatic',
+  'text.dir.ltr': 'Left to right',
+  'text.dir.rtl': 'Right to left',
+  'text.dir.hint': 'Arabic and Hebrew are written right to left; "Automatic" picks it from the first strong letter of each line. Numbers and Latin words inside that text keep their order. A font without those letters reports missing glyphs.',
+  'text.kern.title': 'Manual kerning',
+  'text.kern.byPair': 'Apply to every matching pair',
+  'text.kern.byPairTitle': 'One adjustment applies to every occurrence of the same pair of letters (for example, every "AV")',
+  'text.kern.empty': 'Type at least two letters in a row to adjust the space between them.',
+  'text.kern.truncated': 'Only the first gaps of the text are shown.',
+  'text.kern.reset': 'Remove all manual kerning',
+  'text.kern.hint': 'Thousandths of an em (‰) added to the space between two letters; negative pulls them closer. Measured in em, so it survives a size change. Without "every matching pair", the adjustment belongs to that single gap (counted by letter position: if you edit the text before it, check it again).',
 };

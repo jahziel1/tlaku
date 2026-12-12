@@ -126,6 +126,7 @@ export const text = {
   'text.ot.feature.subs': 'Subíndices',
   'text.ot.feature.ordn': 'Ordinales',
   'text.ot.feature.ss': 'Conjunto estilístico {n}',
+  'text.ot.feature.ssNamed': 'Conjunto {n}: {name}',
   'text.ot.feature.cv': 'Variante de carácter {n}',
   'text.var.section': 'Fuente variable',
   'text.var.hint': 'Cada eje es una dimensión del diseño de la letra. El contorno se calcula con la posición elegida.',
@@ -138,4 +139,19 @@ export const text = {
   'text.ot.axis.slnt': 'Inclinación',
   'text.ot.axis.opsz': 'Tamaño óptico',
   'text.ot.axis.ital': 'Cursiva',
+
+  // ---- dirección del texto y kerning manual ----
+  'text.kern.section': 'Dirección y kerning',
+  'text.dir.label': 'Dirección del texto',
+  'text.dir.auto': 'Automática',
+  'text.dir.ltr': 'De izquierda a derecha',
+  'text.dir.rtl': 'De derecha a izquierda',
+  'text.dir.hint': 'El árabe y el hebreo se escriben de derecha a izquierda; «Automática» lo deduce de la primera letra de cada línea. Los números y las palabras en latín dentro de ese texto conservan su orden. Con una fuente que no tenga esas letras salen avisos de letras sin glifo.',
+  'text.kern.title': 'Kerning manual',
+  'text.kern.byPair': 'Aplicar a todas las parejas iguales',
+  'text.kern.byPairTitle': 'Un ajuste vale para cada aparición del mismo par de letras (por ejemplo, todas las «AV»)',
+  'text.kern.empty': 'Escribe al menos dos letras seguidas para ajustar el espacio entre ellas.',
+  'text.kern.truncated': 'Solo se muestran los primeros huecos del texto.',
+  'text.kern.reset': 'Quitar todo el kerning manual',
+  'text.kern.hint': 'Milésimas de em (‰) que se suman al espacio entre dos letras; negativo las acerca. Se mide en em, así que se conserva al cambiar el tamaño. Sin «todas las parejas», el ajuste es solo de ese hueco (se cuenta por la posición de la letra: si editas el texto antes, revísalo).',
 } as const;
