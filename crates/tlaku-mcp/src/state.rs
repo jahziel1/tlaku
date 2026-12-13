@@ -88,6 +88,20 @@ pub enum LastChange {
 }
 
 impl OpenDoc {
+    /// El documento tal como se escribe en disco: con la cama y las hojas de esta sesión en
+    /// `layout`, para que al reabrirlo no se pierdan.
+    pub fn doc_for_save(&self) -> Document {
+        let mut doc = self.doc.clone();
+        doc.layout = Some(tlaku_doc::DocLayout {
+            bed_mm: self.bed_mm,
+            sheets: self.sheets.map(|l| tlaku_doc::SheetsRecord {
+                size_mm: l.size_mm,
+                count: l.count.map(|c| u32::try_from(c).unwrap_or(u32::MAX)),
+            }),
+        });
+        doc
+    }
+
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
     }

@@ -527,7 +527,7 @@ impl TlakuServer {
                         })?
                 }
             };
-            project::save(&target, &d.doc)?;
+            project::save(&target, &d.doc_for_save())?;
             d.path = Some(target.clone());
             d.saved_revision = Some(d.revision);
             Ok((target, true))

@@ -161,6 +161,7 @@ pub fn rotary_test(
         notes: String::new(),
         guides: Vec::new(),
         generators: Vec::new(),
+        layout: None,
         variable_text: Default::default(),
     })
 }

@@ -151,6 +151,65 @@ fn check_extension(path: &str) -> ToolResult<()> {
     Ok(())
 }
 
+/// Cuántos bytes del inicio de un SVG se miran para hallar su etiqueta raíz.
+const SVG_HEAD_BYTES: usize = 64 * 1024;
+
+/// Valor de un atributo de la etiqueta `<svg ...>` (sin espacios de nombres ni comentarios: basta
+/// para decidir si hay unidades físicas).
+fn root_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut from = 0;
+    while let Some(i) = tag[from..].find(name) {
+        let at = from + i;
+        from = at + name.len();
+        let before_ok = tag[..at].ends_with(|c: char| c.is_ascii_whitespace());
+        let rest = tag[from..].trim_start();
+        if before_ok && let Some(rest) = rest.strip_prefix('=') {
+            let rest = rest.trim_start();
+            let quote = rest.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+            let inner = &rest[1..];
+            return inner.find(quote).map(|e| &inner[..e]);
+        }
+    }
+    None
+}
+
+/// Nota para un SVG cuyo `width`/`height` no trae unidades físicas (px, sin unidad, porcentaje o
+/// sin tamaño): su tamaño real sale de suponer 96 px por pulgada. `None` con mm, cm, in, pt o pc,
+/// o si el archivo no es un SVG.
+fn svg_units_note(file: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    use std::str::FromStr;
+    if !file
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+    {
+        return None;
+    }
+    let mut head = Vec::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(SVG_HEAD_BYTES as u64)
+        .read_to_end(&mut head)
+        .ok()?;
+    let text = String::from_utf8_lossy(&head);
+    let start = text.find("<svg")?;
+    let tag = &text[start..];
+    let tag = &tag[..tag.find('>').unwrap_or(tag.len())];
+    let physical = ["width", "height"].iter().any(|name| {
+        root_attr(tag, name)
+            .and_then(|v| svgtypes::Length::from_str(v.trim()).ok())
+            .is_some_and(|l| {
+                use svgtypes::LengthUnit::{Cm, In, Mm, Pc, Pt};
+                matches!(l.unit, Mm | Cm | In | Pt | Pc)
+            })
+    });
+    (!physical).then(|| {
+        "Note: this SVG has no physical units (width/height are px or missing), so its real size \
+         was taken at 96 px per inch. width_mm/height_mm set the size explicitly."
+            .to_string()
+    })
+}
+
 impl TlakuServer {
     async fn import_design_impl(&self, input: &ImportDesignInput) -> ToolResult<CallToolResult> {
         let at = check_at(input.at)?;
@@ -421,6 +480,9 @@ impl TlakuServer {
             }
             if let Some(m) = &out.material {
                 text.push_str(&format!("\n{}", m.sentence()));
+            }
+            if let Some(note) = svg_units_note(&file) {
+                text.push_str(&format!("\n{note}"));
             }
             for w in &out.warnings {
                 text.push_str(&format!("\nWarning: {w}"));

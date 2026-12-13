@@ -626,6 +626,7 @@ pub fn material_test(params: &tlaku_doc::MaterialTestParams) -> Result<Document,
         notes: String::new(),
         guides: Vec::new(),
         generators: Vec::new(),
+        layout: None,
         variable_text: Default::default(),
     })
 }
