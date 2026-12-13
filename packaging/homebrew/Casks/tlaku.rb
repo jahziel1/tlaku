@@ -2,8 +2,8 @@
 # Instalar:  brew install --cask jahziel1/tlaku/tlaku
 # Guía de envío y por qué NO va al cask oficial: docs/publicar.md#homebrew-macos
 cask "tlaku" do
-  version "0.1.11"
-  sha256 "9c7082bbadedc8a7828193dce16a20f429084bee6277b4015b6fbe10cb5ecddf"
+  version "0.1.12"
+  sha256 "f9882711ce3e88cc6cd88330a362294428f21479e94b394683cf3fec2c4d7b39"
 
   url "https://github.com/jahziel1/tlaku/releases/download/v#{version}/Tlaku_#{version}_universal.dmg"
   name "Tlaku"
