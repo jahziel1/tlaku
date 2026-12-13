@@ -37,7 +37,29 @@ pub struct RenderRequest<'a> {
     /// Dibujar las capas de imagen con el tramado real de la capa (modo, intervalo, ajustes) en
     /// vez de en grises suaves.
     pub dither: bool,
+    /// Pintar cada objeto con un color propio (paleta fija, relleno claro y contorno) en vez del
+    /// color de su capa. Las imágenes no cambian.
+    pub by_object: bool,
 }
+
+/// Paleta fija de `color_by: object` (tonos bien separados; el objeto `i` usa `i % len`).
+pub const OBJECT_PALETTE: [Rgb; 12] = [
+    Rgb(230, 25, 75),
+    Rgb(60, 120, 216),
+    Rgb(60, 180, 75),
+    Rgb(245, 130, 48),
+    Rgb(145, 30, 180),
+    Rgb(0, 160, 170),
+    Rgb(200, 160, 0),
+    Rgb(240, 50, 230),
+    Rgb(128, 90, 40),
+    Rgb(100, 140, 0),
+    Rgb(0, 0, 128),
+    Rgb(128, 128, 128),
+];
+
+/// Cuántos objetos se listan con su color en `Rendered::object_colors`.
+pub const MAX_OBJECT_COLORS: usize = 60;
 
 pub struct Rendered {
     pub png: Vec<u8>,
@@ -52,6 +74,10 @@ pub struct Rendered {
     pub layers: Vec<(String, String)>,
     /// Imágenes dibujadas.
     pub images_drawn: usize,
+    /// Con `by_object`: `(id, #rrggbb)` de cada objeto dibujado (los primeros `MAX_OBJECT_COLORS`).
+    pub object_colors: Vec<(String, String)>,
+    /// Con `by_object`: objetos dibujados que no caben en `object_colors`.
+    pub object_colors_more: usize,
     /// Avisos (p. ej. una imagen que no se pudo leer y salió solo como recuadro).
     pub warnings: Vec<String>,
 }
@@ -190,6 +216,8 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
     let mut layers: Vec<(String, String)> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
     let mut images_drawn = 0usize;
+    let mut object_colors: Vec<(String, String)> = Vec::new();
+    let mut object_colors_more = 0usize;
     // Las imágenes van debajo de todo lo demás.
     if let Some(load) = req.load_image {
         for (i, o) in req.doc.objects.iter().enumerate() {
@@ -246,23 +274,27 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
             _ => o.polylines_with(tolerance),
         };
         let is_image = matches!(o.kind, ObjectKind::Image(_));
+        let by_object = req.by_object && !is_image;
         let color = if is_image {
             Rgb(128, 128, 128)
+        } else if by_object {
+            OBJECT_PALETTE[i % OBJECT_PALETTE.len()]
         } else {
             o.layer
         };
-        let fill = req
-            .doc
-            .layer(o.layer)
-            .is_some_and(|l| l.mode == LayerMode::Fill)
-            && !is_image;
+        let fill = by_object
+            || (req
+                .doc
+                .layer(o.layer)
+                .is_some_and(|l| l.mode == LayerMode::Fill)
+                && !is_image);
         if fill {
             let mut pb = PathBuilder::new();
             add_polylines(&mut pb, &polys, true);
             if let Some(path) = pb.finish() {
                 pixmap.fill_path(
                     &path,
-                    &paint(layer_color(color, 70)),
+                    &paint(layer_color(color, if by_object { 90 } else { 70 })),
                     FillRule::EvenOdd,
                     t,
                     None,
@@ -284,6 +316,13 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
         if !layers.contains(&entry) {
             layers.push(entry);
         }
+        if by_object {
+            if object_colors.len() < MAX_OBJECT_COLORS {
+                object_colors.push((o.id.clone(), color.to_string()));
+            } else {
+                object_colors_more += 1;
+            }
+        }
     }
 
     let png = pixmap
@@ -298,6 +337,8 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
         grid_mm,
         layers,
         images_drawn,
+        object_colors,
+        object_colors_more,
         warnings,
     })
 }

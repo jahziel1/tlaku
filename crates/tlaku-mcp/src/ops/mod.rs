@@ -45,7 +45,7 @@ pub mod stencil;
 mod svg;
 mod text;
 
-pub use svg::{PieceStats, filter_by_names, piece_stats};
+pub use svg::{PieceStats, filter_by_names, fit_box, piece_stats};
 pub use text::{MeasureText, measure_text};
 
 use crate::error::{ToolError, ToolResult};

@@ -17,6 +17,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+/// Con qué se pinta cada objeto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorBy {
+    /// El color de su capa (por omisión).
+    Layer,
+    /// Un color propio por objeto, de una paleta fija.
+    Object,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenderInput {
@@ -40,6 +50,11 @@ pub struct RenderInput {
     /// adjustments) instead of smooth gray. Default true. If the PNG cannot resolve the real dot
     /// grid a warning says so: zoom in with region_mm to see the real dots.
     pub dither_preview: Option<bool>,
+    /// `layer` (default): every object in the color of its layer. `object`: every object with its
+    /// own color from a fixed palette (light fill and outline), to tell the pieces of a puzzle or
+    /// a nesting apart; the reply lists the color of each object in object_colors. Images are
+    /// unchanged.
+    pub color_by: Option<ColorBy>,
     /// Also save the PNG to this path inside an allowed folder. Default: a temporary folder.
     pub save_to: Option<String>,
     /// Replace save_to if it exists. Default false.
@@ -50,6 +65,13 @@ pub struct RenderInput {
 pub struct RenderedLayer {
     pub name: String,
     /// `#rrggbb`, the color the layer is drawn with.
+    pub color: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ObjectColor {
+    pub id: String,
+    /// `#rrggbb`.
     pub color: String,
 }
 
@@ -77,6 +99,12 @@ pub struct RenderOutput {
     pub doc_bbox_mm: Option<BBox>,
     /// Layers present in the view with the colors they are drawn in.
     pub layers: Vec<RenderedLayer>,
+    /// With color_by `object`: the color each object is drawn in, `{id, color}` (first 60).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object_colors: Option<Vec<ObjectColor>>,
+    /// With color_by `object`: drawn objects beyond the 60 listed in object_colors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object_colors_more: Option<usize>,
     /// Raster images drawn (image layers with their dithering unless dither_preview is false).
     pub images_drawn: usize,
     pub warnings: Vec<String>,
@@ -110,7 +138,7 @@ impl TlakuServer {
         description = "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of \
 the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and \
 an optional grid; raster images are drawn too, dithered as engraved (`layers` shows only some layers). Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, \
-grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
+grid spacing, number of visible objects and the document box. color_by `object` paints every object with its own color (light fill and outline) and lists the colors, to tell pieces apart in a puzzle or a layout. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
         input_schema = schema_of::<RenderInput>(),
         output_schema = schema_of::<RenderOutput>(),
         annotations(
@@ -201,6 +229,7 @@ impl TlakuServer {
                     None => [0.0, 0.0, d.bed_mm[0], d.bed_mm[1]],
                 },
             };
+            let by_object = input.color_by == Some(ColorBy::Object);
             let rendered = render(&RenderRequest {
                 doc: &d.doc,
                 only: only.as_ref(),
@@ -211,6 +240,7 @@ impl TlakuServer {
                 load_image: Some(&|p: &str| self.read_picture(p)),
                 layers: layer_filter.as_deref(),
                 dither: input.dither_preview.unwrap_or(true),
+                by_object,
             })?;
             // Dónde queda el PNG.
             let path = match save_to {
@@ -250,6 +280,18 @@ impl TlakuServer {
                         color: color.clone(),
                     })
                     .collect(),
+                object_colors: by_object.then(|| {
+                    rendered
+                        .object_colors
+                        .iter()
+                        .map(|(id, color)| ObjectColor {
+                            id: id.clone(),
+                            color: color.clone(),
+                        })
+                        .collect()
+                }),
+                object_colors_more: (by_object && rendered.object_colors_more > 0)
+                    .then_some(rendered.object_colors_more),
                 images_drawn: rendered.images_drawn,
                 warnings: rendered.warnings.clone(),
             };
@@ -282,6 +324,20 @@ document box {}; grid {}; layers in view: {}. PNG saved at {}.",
                 out.png_path
             );
             let mut text = text;
+            if let Some(list) = &out.object_colors {
+                text.push_str("\nColors by object: ");
+                text.push_str(
+                    &list
+                        .iter()
+                        .map(|o| format!("{} {}", o.id, o.color))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                if let Some(n) = out.object_colors_more {
+                    text.push_str(&format!(" (+{n} more)"));
+                }
+                text.push('.');
+            }
             for w in &out.warnings {
                 text.push_str(&format!("\nWarning: {w}"));
             }

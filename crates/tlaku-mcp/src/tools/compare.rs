@@ -534,14 +534,28 @@ impl TlakuServer {
             let suggestion = (memo.is_none()
                 && (input.threshold.is_none() || input.invert.is_none()))
             .then(|| analyze(full));
+            // Una máscara de un solo valor (toda negra o toda blanca) es válida: la sugerencia de
+            // `inspect` la toma por un fondo oscuro y la invertiría; aquí negro = forma.
+            let small = downscale(full, REFERENCE_MAX_PX);
+            let gray = from_dynamic(&small, Luma::Rec601);
+            let uniform_ref = gray
+                .data
+                .first()
+                .is_some_and(|f| gray.data.iter().all(|l| (l - f).abs() < 1.5 / 255.0));
             let threshold = input
                 .threshold
                 .or(memo.map(|m| m.threshold))
-                .unwrap_or_else(|| suggestion.as_ref().map_or(0.5, |a| a.threshold));
+                .unwrap_or_else(|| {
+                    if uniform_ref {
+                        0.5
+                    } else {
+                        suggestion.as_ref().map_or(0.5, |a| a.threshold)
+                    }
+                });
             let invert = input
                 .invert
                 .or(memo.map(|m| m.invert))
-                .unwrap_or_else(|| suggestion.as_ref().is_some_and(|a| a.invert));
+                .unwrap_or_else(|| !uniform_ref && suggestion.as_ref().is_some_and(|a| a.invert));
             let band = memo
                 .filter(|_| input.threshold.is_none() && input.invert.is_none())
                 .and_then(|m| m.band);
@@ -556,8 +570,6 @@ impl TlakuServer {
                 ),
                 (None, None) => "suggested by tlaku_inspect_image (no trace of this design is known; pass threshold if it was traced with another)".to_string(),
             };
-            let small = downscale(full, REFERENCE_MAX_PX);
-            let gray = from_dynamic(&small, Luma::Rec601);
             let (rw, rh) = (gray.width, gray.height);
             let limit = threshold as f32;
             let mut ink: Vec<bool> = match band {
@@ -581,7 +593,17 @@ impl TlakuServer {
                     }
                 }
             }
-            let Some(([minx, miny, endx, endy], specks_ignored)) = ink_box(&ink, rw, rh) else {
+            let mut empty_reference = false;
+            let ink_found = match ink_box(&ink, rw, rh) {
+                None if uniform_ref => {
+                    // Máscara vacía (de un solo valor y sin forma): vale, el IoU es 0; la caja para
+                    // alinear es la imagen entera.
+                    empty_reference = true;
+                    Some(([0, 0, rw, rh], 0))
+                }
+                other => other,
+            };
+            let Some(([minx, miny, endx, endy], specks_ignored)) = ink_found else {
                 fail!(
                     "The reference has no shape at threshold {threshold}{}: nothing is darker than that. Try another threshold or invert, \
                      or look at the image with tlaku_inspect_image.",
@@ -659,6 +681,12 @@ impl TlakuServer {
 
             // --- Alineación: (u, v) de la imagen a mm del documento ---------------------------
             let mut warnings: Vec<String> = decoded.warning().into_iter().collect();
+            if empty_reference {
+                warnings.push(format!(
+                    "The reference is a single-value image with no shape at threshold {threshold}{}: it is an empty mask, so the IoU is 0 and everything in the design counts as extra. The whole image was used to place it.",
+                    if invert { " with invert" } else { "" }
+                ));
+            }
             if specks_ignored > 0 {
                 warnings.push(format!(
                     "{specks_ignored} speck(s) of the reference were left out when finding the box of its shape."

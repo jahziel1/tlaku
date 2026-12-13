@@ -7,7 +7,9 @@
 //! Un objeto cuyo SVG de origen no lo rellenaba (`fill:none`: un contorno o una frontera) no tapa
 //! nada al pintarse, así que ni se recorta ni recorta a los demás: se queda como está. El relleno
 //! de origen lo guarda la importación en `Document.source_fills`; sin dato, el objeto se trata como
-//! relleno.
+//! relleno. Con `unfilled: "cover"` esos objetos se tratan como piezas normales (por ejemplo una
+//! ciudad cuyo relleno de origen era `none` pero que en el diseño es una pieza más). Por omisión
+//! (`ignore`) se dice, por id, cuál de esos contornos queda encima de un objeto con relleno.
 
 use super::clean::set_world_paths;
 use super::morph::some_ids;
@@ -32,7 +34,24 @@ pub struct FlattenOp {
     pub ids: IdList,
     /// Objects left with less area than this (mm2) are deleted. Default 0.05.
     pub min_area_mm2: Option<f64>,
+    /// What to do with closed objects whose SVG had fill none. `ignore` (default): they cover nothing
+    /// and are left as they are (the reply names the ones that sit over a filled object). `cover`:
+    /// treat them as normal pieces that paint over the earlier ones (use it when such an object is a
+    /// real piece, e.g. a region drawn only as an outline).
+    pub unfilled: Option<UnfilledArg>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UnfilledArg {
+    /// Objects with fill none paint over nothing: left as they are (default).
+    Ignore,
+    /// Objects with fill none are normal pieces: they cover the ones before them.
+    Cover,
+}
+
+/// Cuántos ids se listan en las notas de piezas vacías.
+const LISTED_EMPTIED: usize = 40;
 
 /// Área neta (los exteriores suman, los agujeros restan) de contornos con la convención de
 /// `tlaku-geom`.
@@ -60,14 +79,32 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
     let mut fx = Effects::default();
     let mut skipped: Vec<String> = Vec::new();
     let mut outlines: Vec<String> = Vec::new();
+    let cover = p.unfilled == Some(UnfilledArg::Cover);
+    // Regiones originales (cerradas, soldadas) de los contornos sin relleno y de los demás, para
+    // decir cuáles contornos quedan encima de un objeto con relleno.
+    let mut loose: Vec<(String, Vec<Polyline>)> = Vec::new();
+    let mut filled: Vec<(String, Vec<Polyline>)> = Vec::new();
     // De arriba hacia abajo: `above` es la unión de todo lo que se pinta encima del objeto actual.
     let mut above: Vec<Polyline> = Vec::new();
     let mut emptied: Vec<usize> = Vec::new();
+    // Área que le quedó a cada objeto vaciado (mm2) y la que tenía.
+    let mut left_areas: Vec<(f64, f64)> = Vec::new();
     for &i in idx.iter().rev() {
         let o = &b.doc.objects[i];
-        // Sin relleno en el SVG de origen: no tapa nada, no se toca.
-        if b.doc.source_fills.get(&o.id).is_some_and(|f| f == "none") {
+        // Sin relleno en el SVG de origen: no tapa nada, no se toca (salvo con `unfilled: cover`).
+        let unfilled = b.doc.source_fills.get(&o.id).is_some_and(|f| f == "none");
+        if unfilled && !cover {
             outlines.push(o.id.clone());
+            if !matches!(o.kind, ObjectKind::Image(_)) {
+                let closed: Vec<Polyline> = o
+                    .polylines_with(FLATTEN_MM)
+                    .into_iter()
+                    .filter(|p| p.closed)
+                    .collect();
+                if !closed.is_empty() {
+                    loose.push((o.id.clone(), tlaku_geom::weld(&closed)));
+                }
+            }
             continue;
         }
         let all = if matches!(o.kind, ObjectKind::Image(_)) {
@@ -82,6 +119,9 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
             skipped.push(o.id.clone());
             continue;
         }
+        if !cover {
+            filled.push((o.id.clone(), region.clone()));
+        }
         let rest = if above.is_empty() {
             None
         } else {
@@ -94,6 +134,7 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
         let id = o.id.clone();
         if net_area(&rest) < min_area {
             emptied.push(i);
+            left_areas.push((net_area(&rest), net_area(&region)));
             continue;
         }
         let paths: Vec<BezPath> = rest.iter().chain(&open).map(BezPath::from).collect();
@@ -105,15 +146,21 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
             .iter()
             .map(|&i| b.doc.objects[i].id.clone())
             .collect();
+        // Lista completa (con tope) con lo que quedó de cada una, para encontrar la pieza perdida.
+        let detail: Vec<String> = ids
+            .iter()
+            .zip(&left_areas)
+            .map(|(id, (left, orig))| format!("{id} ({left:.2} of {orig:.1} mm2 left)"))
+            .collect();
         for id in &ids {
             b.release_id(id);
             b.doc.source_fills.remove(id);
         }
         b.remove_indices(&emptied);
         fx.notes.push(format!(
-            "{} object(s) were entirely covered (or left under {min_area} mm2) and were deleted: {}.",
+            "{} object(s) were entirely covered (or left under {min_area} mm2) and were deleted: {}. If you expected one of them to survive, undo with tlaku_undo and check the painting order (the LAST id is on top) or lower min_area_mm2.",
             ids.len(),
-            some_ids(&ids, 8)
+            some_ids(&detail, LISTED_EMPTIED)
         ));
         fx.deleted = ids;
         if emptied.len() * 2 > idx.len() {
@@ -131,6 +178,39 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
             outlines.len(),
             some_ids(&outlines, 8)
         ));
+    }
+    if !loose.is_empty() && !filled.is_empty() {
+        // Contornos sin relleno que quedan sobre (o dentro de) un objeto con relleno.
+        let mut over: Vec<String> = Vec::new();
+        for (id, lr) in &loose {
+            let hits: Vec<&str> = filled
+                .iter()
+                .filter(|(_, fr)| {
+                    let inter = tlaku_geom::boolean(lr, fr, BoolOp::Intersection);
+                    net_area(&inter) > min_area.max(0.05)
+                })
+                .map(|(fid, _)| fid.as_str())
+                .collect();
+            if !hits.is_empty() {
+                let shown: Vec<String> = hits.iter().take(3).map(|s| (*s).to_string()).collect();
+                over.push(format!(
+                    "{id} (over {}{})",
+                    shown.join(", "),
+                    if hits.len() > 3 {
+                        format!(" +{} more", hits.len() - 3)
+                    } else {
+                        String::new()
+                    }
+                ));
+            }
+        }
+        if !over.is_empty() {
+            fx.notes.push(format!(
+                "{} closed object(s) with fill none sit over objects that do have fill and were NOT used to cut them, so they remain as loose outlines: {}. If they are real pieces (the SVG just drew them without fill), undo with tlaku_undo and repeat with unfilled \"cover\".",
+                over.len(),
+                some_ids(&over, 8)
+            ));
+        }
     }
     if !skipped.is_empty() {
         fx.notes.push(format!(

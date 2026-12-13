@@ -421,6 +421,13 @@
                     "minItems": 2,
                     "type": "array"
                   },
+                  "fit_to": {
+                    "description": "Size and place by the box of these elements only (same names as only; `abc*` is a prefix):\nwidth_mm/height_mm and `at` refer to that box, and everything else imported is scaled by\nthe same factor (a sea or frame element does not distort the scale). Implies\none_object_per_element.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "height_mm": {
                     "description": "Scale proportionally so the box is this tall (mm).",
                     "type": "number"
@@ -474,7 +481,7 @@
                     "type": "string"
                   },
                   "width_mm": {
-                    "description": "Scale proportionally so the box is this wide (mm), e.g. an SVG in px. Not with height_mm.",
+                    "description": "Scale proportionally so the box is this wide (mm), e.g. an SVG in px. Not with height_mm.\nThe box is that of everything imported (a background or sea element included): to size by\nthe real content use fit_to, or leave the background out with skip.",
                     "type": "number"
                   }
                 },
@@ -803,6 +810,21 @@
                   "op": {
                     "const": "flatten",
                     "type": "string"
+                  },
+                  "unfilled": {
+                    "description": "What to do with closed objects whose SVG had fill none. `ignore` (default): they cover nothing\nand are left as they are (the reply names the ones that sit over a filled object). `cover`:\ntreat them as normal pieces that paint over the earlier ones (use it when such an object is a\nreal piece, e.g. a region drawn only as an outline).",
+                    "oneOf": [
+                      {
+                        "const": "ignore",
+                        "description": "Objects with fill none paint over nothing: left as they are (default).",
+                        "type": "string"
+                      },
+                      {
+                        "const": "cover",
+                        "description": "Objects with fill none are normal pieces: they cover the ones before them.",
+                        "type": "string"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -1530,7 +1552,7 @@
       "readOnlyHint": false,
       "title": "Arrange pieces on a sheet"
     },
-    "description": "Nest pieces on a sheet so they fit with little waste, using the same engine as the app's Arrange tool. Each object, or each whole group, is one piece; it may be rotated (allow_rotation: none, quarter, grain, step, free) and is kept spacing_mm apart from the others. Closed shapes only. Pieces that do not fit stay where they were and are listed in unplaced_ids: raise max_sheets, enlarge sheet_mm or shrink them. copies places N copies of every piece (new objects). Other objects of the document are not avoided, so pass ids or arrange everything. The reply gives how many fit, sheets used, utilization in percent and the new box in mm. ONE undo step (tlaku_undo); pass base_revision to detect concurrent changes and dry_run to preview. Units mm, origin bottom-left, Y up.",
+    "description": "Nest pieces on a sheet so they fit with little waste, using the same engine as the app's Arrange tool. Each object, or each whole group, is one piece; it may be rotated (allow_rotation: none, quarter, grain, step, free) and is kept spacing_mm apart from the others. Closed shapes only. Pieces that do not fit stay where they were and are listed in unplaced_ids: raise max_sheets, enlarge sheet_mm or shrink them. copies places N copies of every piece (new objects). Other objects of the document are not avoided, so pass ids or arrange everything. The reply gives how many fit, sheets used, utilization in percent and the new box in mm. For STACKED LAYERS (one layer per sheet, kept in register) pass per_sheet \"layer\" (one sheet per document layer) or \"group\" (one sheet per top-level group or object); the default \"nest\" mixes layers on the same sheet. ONE undo step (tlaku_undo); pass base_revision to detect concurrent changes and dry_run to preview. Units mm, origin bottom-left, Y up.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1603,7 +1625,7 @@
           "type": "integer"
         },
         "per_sheet": {
-          "description": "`group`: one sheet per top-level group (or loose object) for stacked layers. The whole set moves\nas ONE block, so every group keeps the same position and rotation on its sheet (registration).\nSheets used = groups; copies, spacing and time_limit_s do not apply. Default `nest`.",
+          "description": "One layer per sheet, for stacked layers (a landscape cut in layers, laminated or registered\nsheets). `group`: one sheet per top-level group (or loose object); `layer`: one sheet per\ndocument layer (colour layer). The whole set moves as ONE block, so every layer keeps the\nsame position and rotation on its sheet (registration). Sheets used = groups or layers;\ncopies, spacing and time_limit_s do not apply. Default `nest` (free nesting: layers can end\nup together on one sheet).",
           "oneOf": [
             {
               "const": "nest",
@@ -1612,7 +1634,12 @@
             },
             {
               "const": "group",
-              "description": "Each top-level group (or loose object) on its own sheet.",
+              "description": "One sheet per top-level group (or loose object): one layer per sheet for stacked layers.",
+              "type": "string"
+            },
+            {
+              "const": "layer",
+              "description": "One sheet per document layer (colour layer): every piece of a layer goes on the same sheet,\none sheet per layer, all moved as one block (stacked layers kept in register). A group that\nspans several layers goes with the layer of its first object.",
               "type": "string"
             }
           ]
@@ -3320,7 +3347,7 @@
       "readOnlyHint": false,
       "title": "Import a vector design"
     },
-    "description": "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one layer per color of the file; with layer, all of them to that layer. SVG: only/skip import just some named elements. The reply counts loose pieces and holes. Returns the ids, group, layers and box in mm. For a bitmap use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
+    "description": "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file; the box includes a sea or background element: leave it out with skip, or size by the real content with fit_to). Without layer, objects go to one layer per color of the file; with layer, all of them to that layer. SVG: only/skip import just some named elements. The reply counts loose pieces and holes. Returns the ids, group, layers and box in mm. For a bitmap use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3340,6 +3367,13 @@
         },
         "doc_id": {
           "type": "string"
+        },
+        "fit_to": {
+          "description": "SVG only: size and place by the box of these elements only (same names as only; `abc*` is a\nprefix). width_mm/height_mm and `at` refer to that box and everything else imported is\nscaled by the same factor, so a sea or frame element does not distort the scale. Implies\none_object_per_element.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "full_ids": {
           "description": "List every created id and name (default: the first 20 ids, 100 names).",
@@ -3394,7 +3428,7 @@
           "type": "array"
         },
         "width_mm": {
-          "description": "Scale everything proportionally so its box is this wide (mm). Give this or height_mm, or\nneither to keep the real size of the file.",
+          "description": "Scale everything proportionally so its box is this wide (mm). Give this or height_mm, or\nneither to keep the real size of the file. The box is that of everything imported (a sea or\nbackground element included): to size by the real content use fit_to (SVG) or leave the\nbackground out with skip.",
           "type": "number"
         }
       },
@@ -5027,10 +5061,25 @@
       "readOnlyHint": false,
       "title": "Render a view"
     },
-    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid; raster images are drawn too, dithered as engraved (`layers` shows only some layers). Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
+    "description": "Look at the design: returns a small PNG image (default at most 1024 px on the long side) of the whole document, a region in mm, or some object ids, with each layer in its own color (fill layers tinted) and an optional grid; raster images are drawn too, dithered as engraved (`layers` shows only some layers). Also saves the PNG to disk (path in the reply) and reports metrics: the area shown, pixels per mm, grid spacing, number of visible objects and the document box. color_by `object` paints every object with its own color (light fill and outline) and lists the colors, to tell pieces apart in a puzzle or a layout. Use it after edits to check the result; to measure how close it is to a reference image use tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "color_by": {
+          "description": "`layer` (default): every object in the color of its layer. `object`: every object with its\nown color from a fixed palette (light fill and outline), to tell the pieces of a puzzle or\na nesting apart; the reply lists the color of each object in object_colors. Images are\nunchanged.",
+          "oneOf": [
+            {
+              "const": "layer",
+              "description": "El color de su capa (por omisión).",
+              "type": "string"
+            },
+            {
+              "const": "object",
+              "description": "Un color propio por objeto, de una paleta fija.",
+              "type": "string"
+            }
+          ]
+        },
         "dither_preview": {
           "description": "Draw image layers as the laser would engrave them (the layer's dithering, interval and\nadjustments) instead of smooth gray. Default true. If the PNG cannot resolve the real dot\ngrid a warning says so: zoom in with region_mm to see the real dots.",
           "type": "boolean"
@@ -5139,6 +5188,31 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "object_colors": {
+          "description": "With color_by `object`: the color each object is drawn in, `{id, color}` (first 60).",
+          "items": {
+            "properties": {
+              "color": {
+                "description": "`#rrggbb`.",
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "color"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "object_colors_more": {
+          "description": "With color_by `object`: drawn objects beyond the 60 listed in object_colors.",
+          "minimum": 0,
+          "type": "integer"
         },
         "objects_total": {
           "minimum": 0,
@@ -5263,7 +5337,7 @@
       "readOnlyHint": false,
       "title": "Segment an image by color"
     },
-    "description": "Split an image into color regions (k-means in Lab, deterministic) for layered art such as a landscape by depth, where tone levels of tlaku_trace_image are not enough. Changes no document. Step 1: give clusters (3 to 12), optionally y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: call with the path and write_masks [{name, clusters:[ids]}], back to front (omitted settings reuse the last segmentation of that image; different ones segment again), and cumulative true for stacked layers (mask n = groups of masks n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get the image_frame_mm to pass so every layer keeps the same scale and position.",
+    "description": "Split an image into color regions (k-means in Lab, deterministic) for layered art such as a landscape by depth, where tone levels of tlaku_trace_image are not enough. Changes no document. Step 1: give clusters (3 to 12), optionally y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: call with the path and write_masks [{name, clusters:[ids]}], back to front (omitted settings reuse the last segmentation of that image; different ones segment again), and cumulative true for stacked layers (mask n = its own groups plus those of every later mask, i.e. everything in front of it; add exclude_clusters to an entry to leave groups out of that mask; the reply lists each mask's final groups). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get the image_frame_mm to pass so every layer keeps the same scale and position.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -5282,7 +5356,7 @@
           "type": "integer"
         },
         "cumulative": {
-          "description": "Mask n = groups of masks n to the last (stacked layers).",
+          "description": "Stacked layers: mask n = the groups of masks n to the last, that is its own plus those of\nevery mask IN FRONT of it (later in write_masks), so each layer has no holes where the ones\nabove it sit. Default false: each mask holds only its own groups. To keep some groups out\nof a cumulative mask give exclude_clusters in that entry; the reply lists the final groups of\nevery mask (clusters).",
           "type": "boolean"
         },
         "min_region_px": {
@@ -5324,6 +5398,14 @@
             "properties": {
               "clusters": {
                 "description": "Group ids that are the shape of this mask.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "exclude_clusters": {
+                "description": "Group ids to leave OUT of this mask even when cumulative would bring them in from the masks\nin front (for example the foreground, which a back layer should not carry). They are only\nremoved from this mask, never from the others. Default: none.",
                 "items": {
                   "minimum": 0,
                   "type": "integer"
@@ -5905,7 +5987,7 @@
       "readOnlyHint": false,
       "title": "Trace an image into vector shapes"
     },
-    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and region_px (rectangle), region_polygon_px (polygon) or region_ellipse_px (ellipse, in image pixels) to trace only part of the image. To line up several traces of one image (regions, thresholds, levels) give the same image_frame_mm {x, y, width} instead of width_mm/at: every shape lands where it is in the image, at one mm per pixel. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
+    "description": "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the exact pixel proportions of the traced area, so a 1920 x 1446 px photo at width_mm 200 is 150.625 mm tall, not 150: use region_px with the proportion you need; margins of the image do not count, and if the shape does not fill the image the reply gives the size of the whole area and says to use image_frame_mm to fix it) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and region_px (rectangle), region_polygon_px (polygon) or region_ellipse_px (ellipse, in image pixels) to trace only part of the image. To line up several traces of one image (regions, thresholds, levels) give the same image_frame_mm {x, y, width} instead of width_mm/at: every shape lands where it is in the image, at one mm per pixel. For several tones use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, stack bands|cumulative, skip_lightest, stencil for ready-to-cut stencil sheets), all with the same size and position. Run tlaku_inspect_image first for the threshold and invert to use. Best for organic shapes and logos; rebuild geometric parts (circles, rectangles, text) with add_shape / add_text instead, which come out cleaner. Returns the ids, number of shapes, contours and nodes, the box in mm, and a small preview with the trace in red over the original. Check the result with tlaku_check_design and compare it with the source via tlaku_compare_with_reference.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

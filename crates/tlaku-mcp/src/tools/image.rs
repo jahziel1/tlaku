@@ -603,8 +603,8 @@ impl TlakuServer {
         name = "tlaku_trace_image",
         description = "Trace a bitmap into vector shapes for cutting or engraving and add them to the document as ONE \
 undoable step. Source: an image file in an allowed folder (path: png, jpg, jpeg, bmp) or an image object already in the \
-document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the proportions; margins \
-of the image do not count) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are \
+document (object_id). Give the real size of the SHAPE with width_mm OR height_mm (the other follows the exact pixel proportions of the traced area, so a 1920 x 1446 px photo at width_mm 200 is 150.625 mm tall, not 150: use region_px with the proportion you need; margins \
+of the image do not count, and if the shape does not fill the image the reply gives the size of the whole area and says to use image_frame_mm to fix it) and where to place its bottom-left corner (at). Images over 8192 px per side or 16 megapixels are \
 reduced first (the reply says so). If you already have a vector file (SVG, DXF), use tlaku_import_design instead. Settings: threshold, invert, blur_px, speckle_px, corner_threshold_deg, smoothing, mode (spline, polygon, or centerline: the axis of each stroke as ONE open line, for thin-stroke drawings such as sketches, signatures, hand lettering, line art and hatching, where the default modes outline both sides of every stroke and give a double line; tlaku_inspect_image recommends it in suggested_trace.mode; spur_px prunes stubs), and \
 region_px (rectangle), region_polygon_px (polygon) or region_ellipse_px (ellipse, in image pixels) to trace only part of the image. To line up several traces of one image (regions, thresholds, levels) give the same image_frame_mm {x, y, width} instead of width_mm/at: every shape lands where it is in the image, at one mm per pixel. For several tones \
 use levels (e.g. [0.33, 0.66]) instead of threshold: one band per tone, darkest first, each in its own layer (layers, \
@@ -1404,7 +1404,7 @@ impl TlakuServer {
 
 fn trace_text(out: &TraceOutput, source: &str) -> String {
     let mut text = format!(
-        "Traced {source} into {} shape(s) ({} contours, {} nodes) in layer '{}', rev {}. Ids: {}{}. Box [{}, {}, {}, {}] mm = {} x {} mm for the shape ({} mm per pixel; the whole image area is {} x {} mm).",
+        "Traced {source} into {} shape(s) ({} contours, {} nodes) in layer '{}', rev {}. Ids: {}{}. Box [{}, {}, {}, {}] mm = {} x {} mm for the shape ({} mm per pixel; the whole image area is {} x {} mm: width_mm/height_mm size the shape, so to make that whole area an exact size use image_frame_mm).",
         out.shapes,
         out.contours,
         out.nodes,
