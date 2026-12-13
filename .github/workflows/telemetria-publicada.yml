@@ -1,0 +1,140 @@
+# Comprueba que la AppImage publicada sí intenta mandar telemetría, sin que nada llegue al servidor
+# real. La abre dos veces sin pantalla (Xvfb), con un HOME vacío y detrás de un proxy que anota los
+# `CONNECT`: deja pasar el pedido de `telemetria.json` (GitHub Pages) y rechaza el del servidor de
+# telemetría, así el lote se queda en la cola de la app.
+#
+# Qué se espera (ver `src-tauri/src/telemetry/mod.rs`):
+#   1.ª vez: pide la configuración y no manda nada (la cola está vacía); al cerrar, guarda la cola.
+#   2.ª vez: pide la configuración e intenta mandar la cola al servidor (el proxy lo rechaza).
+name: Telemetría de la versión publicada
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Etiqueta de la versión (vacío = la última publicada)
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/telemetria-publicada.yml
+      - scripts/ci/proxy-registro.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telemetria-publicada-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+
+      - name: Bajar la AppImage publicada
+        run: |
+          if [ -z "$TAG" ]; then TAG=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName); fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*_amd64.AppImage'
+          chmod +x ./*.AppImage
+          ./*.AppImage --appimage-extract > /dev/null
+          ls -la
+
+      - name: Instalar Xvfb y el gestor de ventanas
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb openbox wmctrl
+
+      - name: Abrir la app dos veces detrás del proxy
+        run: |
+          set -u
+          PROXY_LOG="$RUNNER_TEMP/proxy.log"; : > "$PROXY_LOG"
+          python3 scripts/ci/proxy-registro.py 8899 "$PROXY_LOG" jahziel1.github.io &
+          Xvfb :99 -screen 0 1600x1000x24 > /dev/null 2>&1 &
+          sleep 2
+          DISPLAY=:99 openbox > /dev/null 2>&1 &
+          sleep 1
+
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"
+          unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
+          export DISPLAY=:99 HTTPS_PROXY=http://127.0.0.1:8899 HTTP_PROXY=http://127.0.0.1:8899 NO_PROXY=
+          export https_proxy="$HTTPS_PROXY" http_proxy="$HTTP_PROXY" no_proxy=
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+          DATA="$HOME/.local/share/io.github.jahziel1.tlaku"
+          QUEUE="$DATA/telemetry-queue.jsonl"
+
+          # Abre la app, espera, la cierra como lo haría el usuario (botón de cerrar, vía el
+          # gestor de ventanas) y devuelve si salió sola.
+          run_app() {
+            local n=$1 wait_s=$2
+            echo "--- corrida $n ---" >> "$PROXY_LOG"
+            "$RUNNER_TEMP/app/squashfs-root/AppRun" > "$RUNNER_TEMP/app$n.log" 2>&1 &
+            local pid=$!
+            sleep "$wait_s"
+            wmctrl -l | tee "$RUNNER_TEMP/ventanas$n.txt"
+            wmctrl -c "Tlaku" || true
+            for _ in $(seq 1 30); do
+              kill -0 "$pid" 2>/dev/null || { echo "corrida $n: la app se cerró sola"; return 0; }
+              sleep 1
+            done
+            echo "corrida $n: no se cerró en 30 s; se mata (la cola no se guarda)"
+            kill "$pid" 2>/dev/null || true
+            sleep 2; kill -9 "$pid" 2>/dev/null || true
+            return 1
+          }
+
+          closed1=si; run_app 1 45 || closed1=no
+          q1=0; [ -f "$QUEUE" ] && q1=$(wc -l < "$QUEUE")
+          cp "$QUEUE" "$RUNNER_TEMP/cola1.jsonl" 2>/dev/null || true
+          closed2=si; run_app 2 75 || closed2=no
+          q2=0; [ -f "$QUEUE" ] && q2=$(wc -l < "$QUEUE")
+
+          echo "== proxy =="; cat "$PROXY_LOG"
+          echo "== datos =="; ls -la "$DATA" 2>/dev/null || echo "(sin carpeta de datos)"
+
+          section() { awk -v s="--- corrida $1 ---" '$0==s{on=1;next} /^--- corrida/{on=0} on' "$PROXY_LOG"; }
+          cfg1=$(section 1 | grep -c 'jahziel1.github.io' || true)
+          cfg2=$(section 2 | grep -c 'jahziel1.github.io' || true)
+          send1=$(section 1 | grep -c 'tlaku-telemetria' || true)
+          send2=$(section 2 | grep -c 'tlaku-telemetria' || true)
+
+          {
+            echo "## Telemetría de $TAG (AppImage x86_64)"
+            echo
+            echo "| | 1.ª vez | 2.ª vez |"
+            echo "|---|---|---|"
+            echo "| Pidió \`telemetria.json\` | $cfg1 | $cfg2 |"
+            echo "| Intentó mandar al servidor | $send1 | $send2 |"
+            echo "| Se cerró sola | $closed1 | $closed2 |"
+            echo "| Lotes en la cola al terminar | $q1 | $q2 |"
+            echo
+            echo "<details><summary>Registro del proxy</summary>"
+            echo; echo '```'; cat "$PROXY_LOG"; echo '```'; echo "</details>"
+            if [ -s "$RUNNER_TEMP/cola1.jsonl" ]; then
+              echo; echo "<details><summary>Cola tras la 1.ª vez (lo que se habría mandado)</summary>"
+              echo; echo '```json'; head -c 4000 "$RUNNER_TEMP/cola1.jsonl"; echo; echo '```'; echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          fail=0
+          [ "$cfg1" -ge 1 ] || { echo "::error::La 1.ª vez no pidió telemetria.json"; fail=1; }
+          [ "$q1" -ge 1 ] || { echo "::error::Al cerrar la 1.ª vez no quedó nada en la cola"; fail=1; }
+          [ "$send2" -ge 1 ] || { echo "::error::La 2.ª vez no intentó mandar la cola al servidor"; fail=1; }
+          exit $fail
+
+      - name: Registros de la app
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/app1.log "$RUNNER_TEMP"/app2.log; do
+            echo "== $f =="; tail -n 60 "$f" 2>/dev/null || true
+          done
