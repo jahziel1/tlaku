@@ -279,7 +279,10 @@ pub type Busy = Arc<dyn Fn() -> bool + Send + Sync>;
 /// Tiempos del envío (en las pruebas se acortan).
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// Cada cuánto se manda lo acumulado.
+    /// Primer envío de lo acumulado en esta sesión, contado desde el arranque. Así cuenta también
+    /// quien abre la app una sola vez (sin él, su sesión solo saldría en un arranque siguiente).
+    pub first: Duration,
+    /// Cada cuánto se manda lo acumulado después del primer envío.
     pub interval: Duration,
     /// Cada cuánto se vuelve a mirar si terminó el trabajo en curso.
     pub idle_poll: Duration,
@@ -288,6 +291,7 @@ pub struct Timing {
 impl Default for Timing {
     fn default() -> Self {
         Self {
+            first: Duration::from_secs(15 * 60),
             interval: Duration::from_secs(4 * 3600),
             idle_poll: Duration::from_secs(30),
         }
@@ -336,12 +340,16 @@ pub async fn tick(
     }
 }
 
-/// Tarea de segundo plano: arranque y luego un turno cada `timing.interval`.
+/// Tarea de segundo plano: arranque, un turno a `timing.first` de abrir y luego uno cada
+/// `timing.interval`.
 pub async fn run(t: &'static Telemetry, config_url: String, busy: Busy, timing: Timing) {
+    let started = tokio::time::Instant::now();
     let Some((client, endpoint)) = startup(t, &config_url, &busy, &timing).await else {
         debug_log("sin servidor este arranque: no se manda nada");
         return;
     };
+    tokio::time::sleep_until(started + timing.first).await;
+    tick(t, &client, &endpoint, &busy, &timing).await;
     loop {
         tokio::time::sleep(timing.interval).await;
         tick(t, &client, &endpoint, &busy, &timing).await;

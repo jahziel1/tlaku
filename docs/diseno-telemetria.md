@@ -104,7 +104,8 @@ El servidor no guarda la IP de quien manda.
 
 - Los eventos se acumulan en memoria y se **agregan** (un `feature` por id con su conteo).
 - Se manda un lote al arrancar (lo que quedó pendiente en la cola, incluido el lote en curso que se guardó al
-  cerrar) y cada 4 horas de uso. **Al cerrar la app no se espera a la red:** el lote en curso se escribe en la cola
+  cerrar), a los 15 minutos de abrir y luego cada 4 horas de uso. El envío a los 15 minutos (2026-12-13) existe porque
+  sin él quien abre la app una sola vez nunca aparecía: su sesión solo salía en un arranque siguiente. **Al cerrar la app no se espera a la red:** el lote en curso se escribe en la cola
   de disco (rápido) y sale en el siguiente arranque, así que cerrar nunca se retrasa. Es un solo `POST https://tlaku-telemetria.xolotlworks.com/v1/batch` (la dirección sale de `site/telemetria.json`,
   sección 4) con JSON, de 64 KiB como máximo y 200 eventos.
 - **User-Agent obligatorio en la práctica:** el servidor vive en el dominio propio `xolotlworks.com` (también responde en
