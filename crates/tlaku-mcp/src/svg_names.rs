@@ -214,6 +214,20 @@ pub fn drop_shared_name(named: &mut BTreeMap<String, String>, total: usize) -> O
     ))
 }
 
+/// Aviso cuando, con un objeto por elemento, algunos objetos no traen nombre propio del SVG: solo
+/// tienen un id numerado y no se sabe cuál es cuál sin verlos.
+pub fn unnamed_note(total: usize, named: usize) -> Option<String> {
+    if total < 2 || named >= total {
+        return None;
+    }
+    Some(format!(
+        "{} of {total} objects have no name of their own in the SVG, only a numbered id. To see which \
+         is which, call tlaku_render_view with label_objects: true (and color_by: object): every \
+         object gets a number and the reply maps number -> id; then name them with the rename op.",
+        total - named
+    ))
+}
+
 /// Nota de texto `names (id=name): a=Jalisco; b=Colima ...` (recortada a [`MAX_NAMES_LISTED`]).
 pub fn names_note(pairs: &[(String, String)]) -> Option<String> {
     if pairs.is_empty() {

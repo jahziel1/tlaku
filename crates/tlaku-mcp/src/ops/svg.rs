@@ -373,7 +373,18 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     }
     let mut notes = result.warnings;
     if per_element {
+        // Un nombre que llevan casi todos es el de su grupo (la capa del SVG), no el de cada uno.
+        let mut map: std::collections::BTreeMap<String, String> =
+            named_ids.iter().cloned().collect();
+        if let Some(note) = crate::svg_names::drop_shared_name(&mut map, created.len()) {
+            named_ids.retain(|(id, _)| map.contains_key(id));
+            notes.push(note);
+        }
         notes.extend(crate::svg_names::names_note(&named_ids));
+        notes.extend(crate::svg_names::unnamed_note(
+            created.len(),
+            named_ids.len(),
+        ));
     }
     notes.extend(crate::svg_names::fills_note(&fills));
     crate::svg_names::record_fills(&mut b.doc, &fills);

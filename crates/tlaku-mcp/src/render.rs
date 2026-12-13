@@ -40,6 +40,9 @@ pub struct RenderRequest<'a> {
     /// Pintar cada objeto con un color propio (paleta fija, relleno claro y contorno) en vez del
     /// color de su capa. Las imágenes no cambian.
     pub by_object: bool,
+    /// Poner un número en un punto interior de cada objeto dibujado (1, 2, 3... en el orden del
+    /// documento); `Rendered::labels` dice qué id lleva cada número.
+    pub labels: bool,
 }
 
 /// Paleta fija de `color_by: object` (tonos bien separados; el objeto `i` usa `i % len`).
@@ -60,6 +63,8 @@ pub const OBJECT_PALETTE: [Rgb; 12] = [
 
 /// Cuántos objetos se listan con su color en `Rendered::object_colors`.
 pub const MAX_OBJECT_COLORS: usize = 60;
+/// Cuántos objetos se numeran con `labels`.
+pub const MAX_LABELS: usize = 300;
 
 pub struct Rendered {
     pub png: Vec<u8>,
@@ -78,6 +83,10 @@ pub struct Rendered {
     pub object_colors: Vec<(String, String)>,
     /// Con `by_object`: objetos dibujados que no caben en `object_colors`.
     pub object_colors_more: usize,
+    /// Con `labels`: el id de cada número dibujado (el número `n` es `labels[n - 1]`).
+    pub labels: Vec<String>,
+    /// Con `labels`: objetos dibujados sin número (pasan de `MAX_LABELS`).
+    pub labels_more: usize,
     /// Avisos (p. ej. una imagen que no se pudo leer y salió solo como recuadro).
     pub warnings: Vec<String>,
 }
@@ -218,6 +227,9 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
     let mut images_drawn = 0usize;
     let mut object_colors: Vec<(String, String)> = Vec::new();
     let mut object_colors_more = 0usize;
+    // Etiquetas por dibujar al final, encima de todo: (id, punto en mm).
+    let mut labels: Vec<(String, [f64; 2])> = Vec::new();
+    let mut labels_more = 0usize;
     // Las imágenes van debajo de todo lo demás.
     if let Some(load) = req.load_image {
         for (i, o) in req.doc.objects.iter().enumerate() {
@@ -316,6 +328,13 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
         if !layers.contains(&entry) {
             layers.push(entry);
         }
+        if req.labels {
+            if labels.len() < MAX_LABELS {
+                labels.push((o.id.clone(), label_point(&polys, &bounds)));
+            } else {
+                labels_more += 1;
+            }
+        }
         if by_object {
             if object_colors.len() < MAX_OBJECT_COLORS {
                 object_colors.push((o.id.clone(), color.to_string()));
@@ -323,6 +342,22 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
                 object_colors_more += 1;
             }
         }
+    }
+
+    // Números: cuadros en píxeles (sin la transformación del documento).
+    let s = (max_px / 500.0).round().clamp(2.0, 4.0) as i64;
+    for (n, (_, at)) in labels.iter().enumerate() {
+        let cx = ((at[0] - x0) * scale).round() as i64;
+        let cy = ((y1 - at[1]) * scale).round() as i64;
+        crate::digits::draw(cx, cy, &(n + 1).to_string(), s, |x, y, side, c| {
+            if let Some(r) =
+                tiny_skia::Rect::from_xywh(x as f32, y as f32, side as f32, side as f32)
+            {
+                let mut p = paint(Color::from_rgba8(c[0], c[1], c[2], 255));
+                p.anti_alias = false;
+                pixmap.fill_rect(r, &p, Transform::identity(), None);
+            }
+        });
     }
 
     let png = pixmap
@@ -339,8 +374,66 @@ pub fn render(req: &RenderRequest) -> Result<Rendered, String> {
         images_drawn,
         object_colors,
         object_colors_more,
+        labels: labels.into_iter().map(|(id, _)| id).collect(),
+        labels_more,
         warnings,
     })
+}
+
+/// Un punto bien adentro del objeto para su número: de una rejilla sobre su caja, el punto
+/// interior (regla par-impar de los contornos cerrados) más lejos del borde. Sin contornos
+/// cerrados, o si ningún punto cae adentro, el centro de la caja.
+fn label_point(polys: &[Polyline], b: &tlaku_core::Bounds) -> [f64; 2] {
+    const N: usize = 16;
+    let center = [(b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0];
+    let closed: Vec<&Polyline> = polys
+        .iter()
+        .filter(|p| p.closed && p.points.len() >= 3)
+        .collect();
+    if closed.is_empty() {
+        return center;
+    }
+    let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
+    let mut best: Option<(f64, [f64; 2])> = None;
+    for i in 0..N {
+        for j in 0..N {
+            let p = tlaku_core::Point::new(
+                b.min.x + w * (i as f64 + 0.5) / N as f64,
+                b.min.y + h * (j as f64 + 0.5) / N as f64,
+            );
+            let inside = closed
+                .iter()
+                .filter(|c| tlaku_geom::point_in_polygon(p, &c.points))
+                .count()
+                % 2
+                == 1;
+            if !inside {
+                continue;
+            }
+            let d = closed
+                .iter()
+                .flat_map(|c| {
+                    let n = c.points.len();
+                    (0..n).map(move |k| seg_dist(p, c.points[k], c.points[(k + 1) % n]))
+                })
+                .fold(f64::MAX, f64::min);
+            if best.is_none_or(|(bd, _)| d > bd) {
+                best = Some((d, [p.x, p.y]));
+            }
+        }
+    }
+    best.map_or(center, |(_, p)| p)
+}
+
+fn seg_dist(p: tlaku_core::Point, a: tlaku_core::Point, b: tlaku_core::Point) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((p.x - a.x - t * dx).powi(2) + (p.y - a.y - t * dy).powi(2)).sqrt()
 }
 
 /// Dibuja una imagen raster en su sitio. Se reduce al tamaño con que se verá (no se decodifica
