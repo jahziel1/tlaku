@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.13" date="2026-12-13">
+      <description>
+        <p>The first anonymous usage report is now sent 15 minutes after opening the app, then every 4 hours, so a short first try is also counted (Help &gt; What data Tlaku sends shows exactly what goes out). The AI assistant can put each layer on its own sheet, flatten shapes without fill, fit an imported SVG by its real content, number pieces without names in the view so it can rename them, and smooth puzzle pieces without opening gaps between neighbours.</p>
+        <p xml:lang="es">El primer reporte anónimo de uso ahora se envía a los 15 minutos de abrir la app y después cada 4 horas, así también cuenta quien la prueba poco tiempo (Ayuda &gt; Qué datos manda Tlaku muestra exactamente qué sale). El asistente con IA puede poner cada capa en su propia hoja, aplanar figuras sin relleno, ajustar un SVG importado por su contenido real, numerar en la vista las piezas sin nombre para renombrarlas y suavizar piezas de rompecabezas sin abrir huecos entre vecinas.</p>
+      </description>
+    </release>
     <release version="0.1.12" date="2026-12-13">
       <description>
         <p>The AI assistant can rename pieces and group loose pieces so they move together, and remembers how it split a photo so it does not have to repeat the settings. The design check no longer reports a puzzle piece surrounded by its neighbors as a duplicate, and accepts pieces placed on an extra sheet of the row. Arranging no longer leaves out pieces with sharp tips, both in the app and in the assistant.</p>
