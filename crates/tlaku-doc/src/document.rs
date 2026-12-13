@@ -4,6 +4,7 @@ use crate::layer::LayerSettings;
 use crate::text::TextObject;
 use crate::variables::{VariableCode, VariableImage};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tlaku_core::bezpath::BezPath;
 use tlaku_core::{Bounds, Point, Polyline, Rgb};
 use tlaku_i18n::tr;
@@ -236,6 +237,14 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub layout: Option<DocLayout>,
+    /// Relleno que tenía en el SVG de origen cada objeto importado (id del objeto -> `"none"` o
+    /// `"#rrggbb"`): la importación al documento pierde el relleno (la capa sale del trazo), y
+    /// sin él no se sabe qué objeto es un contorno sin relleno que no tapa nada. Solo lo escribe
+    /// el servidor MCP; la app lo conserva sin usarlo. Un id que no está aquí tiene relleno
+    /// desconocido.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>", optional)]
+    pub source_fills: BTreeMap<String, String>,
 }
 
 /// Cama de la máquina y hojas de material con que se acomodó el diseño.
@@ -300,6 +309,7 @@ impl Default for Document {
             variable_text: Default::default(),
             generators: Vec::new(),
             layout: None,
+            source_fills: BTreeMap::new(),
         }
     }
 }

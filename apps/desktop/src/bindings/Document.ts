@@ -25,4 +25,12 @@ generators?: Array<GeneratorRecord>,
  * al reabrir no se pierdan). La app y el trabajo de corte lo ignoran: `None` en los archivos
  * que no lo traen. Es un campo opcional, así que no sube `version`.
  */
-layout?: DocLayout | null, };
+layout?: DocLayout | null, 
+/**
+ * Relleno que tenía en el SVG de origen cada objeto importado (id del objeto -> `"none"` o
+ * `"#rrggbb"`): la importación al documento pierde el relleno (la capa sale del trazo), y
+ * sin él no se sabe qué objeto es un contorno sin relleno que no tapa nada. Solo lo escribe
+ * el servidor MCP; la app lo conserva sin usarlo. Un id que no está aquí tiene relleno
+ * desconocido.
+ */
+source_fills?: { [key in string]: string }, };

@@ -17,6 +17,7 @@ use crate::ops::{
 };
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
+use crate::svg_names::ElInfo;
 use rmcp::ErrorData;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -94,6 +95,10 @@ pub struct ImportDesignOutput {
     /// SVG with one_object_per_element: object id -> name of the SVG element (label, title or id).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub names: Option<std::collections::BTreeMap<String, String>>,
+    /// SVG only: source fill (`none` or `#rrggbb`) -> object ids; `none` = outline only, paints
+    /// nothing. Shown when the file declares fills.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_fill: Option<std::collections::BTreeMap<String, String>>,
     /// Loose pieces, holes and open lines of what was imported (a lace-like file shows thousands
     /// of tiny pieces).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,7 +239,7 @@ impl TlakuServer {
             let (imported, mut names) = crate::project::import_untrusted_named(&file, per_element)?;
             let mut warnings = imported.warnings;
             let mut objects = imported.objects;
-            names.resize(objects.len(), None);
+            names.resize(objects.len(), ElInfo::default());
             let removed = filter_by_names(
                 &mut objects,
                 &mut names,
@@ -328,6 +333,7 @@ impl TlakuServer {
             let mut vector_in_image_layer = false;
             let mut layer_colors = Vec::new();
             let mut named_ids = std::collections::BTreeMap::new();
+            let mut fills: Vec<crate::svg_names::IdFill> = Vec::new();
             for (oi, o) in objects.iter_mut().enumerate() {
                 if let Some(g) = o.group.take() {
                     let i = file_groups.iter().position(|x| *x == g).unwrap_or_else(|| {
@@ -371,9 +377,11 @@ impl TlakuServer {
                 }
                 let id = batch.fresh_id(&base);
                 o.id = id.clone();
-                if per_element && let Some(n) = names[oi].take() {
+                let info = std::mem::take(&mut names[oi]);
+                if per_element && let Some(n) = info.name {
                     named_ids.insert(id.clone(), n);
                 }
+                fills.push((id.clone(), info.fill));
                 created.push(id);
             }
             if raster_in_vector_layer {
@@ -393,6 +401,7 @@ impl TlakuServer {
             for o in objects {
                 batch.push(o);
             }
+            crate::svg_names::record_fills(&mut batch.doc, &fills);
             let new_doc = batch.doc;
             let bbox = created
                 .iter()
@@ -436,6 +445,12 @@ impl TlakuServer {
                 bbox_mm: bbox,
                 size_mm: [r3(bbox[2] - bbox[0]), r3(bbox[3] - bbox[1])],
                 names: (!named_ids.is_empty()).then_some(named_ids),
+                source_fill: (!fills.iter().all(|f| f.1.is_none())).then(|| {
+                    crate::svg_names::group_by_fill(&fills)
+                        .into_iter()
+                        .map(|(f, ids)| (f, crate::svg_names::compress_ids(&ids, 40)))
+                        .collect()
+                }),
                 material,
                 file_size_mm: [r3(src_w), r3(src_h)],
                 scale: r3(k),
@@ -477,6 +492,9 @@ impl TlakuServer {
                 if let Some(note) = crate::svg_names::names_note(&pairs) {
                     text.push_str(&format!("\n{note}"));
                 }
+            }
+            if let Some(note) = crate::svg_names::fills_note(&fills) {
+                text.push_str(&format!("\n{note}"));
             }
             if let Some(m) = &out.material {
                 text.push_str(&format!("\n{}", m.sentence()));

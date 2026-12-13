@@ -74,6 +74,7 @@ fn sample() -> Document {
         guides: Vec::new(),
         generators: Vec::new(),
         layout: None,
+        source_fills: Default::default(),
         variable_text: Default::default(),
     }
 }
@@ -645,4 +646,20 @@ fn layout_roundtrips_and_old_files_open_without_it() {
     let only_bed = r#"{"bed_mm":[200.0,100.0]}"#;
     let l: crate::DocLayout = serde_json::from_str(only_bed).unwrap();
     assert!(l.sheets.is_none());
+}
+
+#[test]
+fn source_fills_roundtrip_and_old_files_open_without_them() {
+    let mut doc = sample();
+    assert!(
+        !doc.to_json().unwrap().contains("source_fills"),
+        "sin relleno de origen no se escribe"
+    );
+    doc.source_fills.insert("mx_4".into(), "none".into());
+    doc.source_fills.insert("mx_3".into(), "#efeeee".into());
+    let back = Document::from_json(&doc.to_json().unwrap()).unwrap();
+    assert_eq!(back, doc);
+    let old = Document::from_json(&sample().to_json().unwrap()).unwrap();
+    assert!(old.source_fills.is_empty());
+    assert_eq!(old.version, DOC_VERSION);
 }

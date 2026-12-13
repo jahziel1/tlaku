@@ -63,6 +63,7 @@ pub fn build_marks_document(bed: [f64; 2], count: u32) -> Result<Document, Strin
         guides: Vec::new(),
         generators: Vec::new(),
         layout: None,
+        source_fills: Default::default(),
         variable_text: Default::default(),
     })
 }

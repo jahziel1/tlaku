@@ -162,6 +162,7 @@ pub fn rotary_test(
         guides: Vec::new(),
         generators: Vec::new(),
         layout: None,
+        source_fills: Default::default(),
         variable_text: Default::default(),
     })
 }

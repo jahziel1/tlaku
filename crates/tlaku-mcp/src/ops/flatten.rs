@@ -3,6 +3,11 @@
 //! otra pinta encima. Aquí una sola operación: cada objeto queda como «él menos la unión de los
 //! que van después», en su sitio (mismo id, capa y grupo), sin fundir nada. Los que quedan vacíos
 //! o con área menor que `min_area_mm2` se quitan y se dice cuáles.
+//!
+//! Un objeto cuyo SVG de origen no lo rellenaba (`fill:none`: un contorno o una frontera) no tapa
+//! nada al pintarse, así que ni se recorta ni recorta a los demás: se queda como está. El relleno
+//! de origen lo guarda la importación en `Document.source_fills`; sin dato, el objeto se trata como
+//! relleno.
 
 use super::clean::set_world_paths;
 use super::morph::some_ids;
@@ -22,7 +27,8 @@ const DEFAULT_MIN_AREA_MM2: f64 = 0.05;
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct FlattenOp {
     /// Object or group ids in painting order: the last one is on top. Each one keeps only what no
-    /// later one covers. Nothing merges; ids, layers and groups stay.
+    /// later one covers. Nothing merges; ids, layers and groups stay. Objects imported from an
+    /// SVG with fill none (outlines) cover nothing and are left as they are.
     pub ids: IdList,
     /// Objects left with less area than this (mm2) are deleted. Default 0.05.
     pub min_area_mm2: Option<f64>,
@@ -53,11 +59,17 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
     }
     let mut fx = Effects::default();
     let mut skipped: Vec<String> = Vec::new();
+    let mut outlines: Vec<String> = Vec::new();
     // De arriba hacia abajo: `above` es la unión de todo lo que se pinta encima del objeto actual.
     let mut above: Vec<Polyline> = Vec::new();
     let mut emptied: Vec<usize> = Vec::new();
     for &i in idx.iter().rev() {
         let o = &b.doc.objects[i];
+        // Sin relleno en el SVG de origen: no tapa nada, no se toca.
+        if b.doc.source_fills.get(&o.id).is_some_and(|f| f == "none") {
+            outlines.push(o.id.clone());
+            continue;
+        }
         let all = if matches!(o.kind, ObjectKind::Image(_)) {
             Vec::new()
         } else {
@@ -95,6 +107,7 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
             .collect();
         for id in &ids {
             b.release_id(id);
+            b.doc.source_fills.remove(id);
         }
         b.remove_indices(&emptied);
         fx.notes.push(format!(
@@ -103,6 +116,21 @@ pub fn flatten(b: &mut Batch, p: &FlattenOp) -> ToolResult<Effects> {
             some_ids(&ids, 8)
         ));
         fx.deleted = ids;
+        if emptied.len() * 2 > idx.len() {
+            fx.notes.push(format!(
+                "WARNING: flatten emptied {} of {} objects (more than half). If that is not what you wanted, the painting order is probably reversed (the LAST id is on top) or some of these objects are outlines that cover nothing: undo with tlaku_undo and check the order.",
+                emptied.len(),
+                idx.len()
+            ));
+        }
+    }
+    if !outlines.is_empty() {
+        outlines.reverse();
+        fx.notes.push(format!(
+            "{} object(s) came from the SVG with fill none (outline only): they paint over nothing, so they were left as they are and do not cut the others: {}.",
+            outlines.len(),
+            some_ids(&outlines, 8)
+        ));
     }
     if !skipped.is_empty() {
         fx.notes.push(format!(

@@ -794,7 +794,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Object or group ids in painting order: the last one is on top. Each one keeps only what no\nlater one covers. Nothing merges; ids, layers and groups stay."
+                    "description": "Object or group ids in painting order: the last one is on top. Each one keeps only what no\nlater one covers. Nothing merges; ids, layers and groups stay. Objects imported from an\nSVG with fill none (outlines) cover nothing and are left as they are."
                   },
                   "min_area_mm2": {
                     "description": "Objects left with less area than this (mm2) are deleted. Default 0.05.",
@@ -3428,6 +3428,13 @@
           "maxItems": 2,
           "minItems": 2,
           "type": "array"
+        },
+        "source_fill": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "SVG only: source fill (`none` or `#rrggbb`) -> object ids; `none` = outline only, paints\nnothing. Shown when the file declares fills.",
+          "type": "object"
         },
         "warnings": {
           "items": {
