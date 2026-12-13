@@ -55,6 +55,11 @@ pub struct RenderInput {
     /// a nesting apart; the reply lists the color of each object in object_colors. Images are
     /// unchanged.
     pub color_by: Option<ColorBy>,
+    /// Write a number on every drawn object (1, 2, 3... in document order, at a point well inside
+    /// it) and list which id each number is in `labels`, to tell apart pieces whose ids say
+    /// nothing (an SVG without names gives `svg_1`, `svg_2`...) before renaming them. Up to 300
+    /// objects. Combine with color_by `object` for a puzzle. Default false.
+    pub label_objects: Option<bool>,
     /// Also save the PNG to this path inside an allowed folder. Default: a temporary folder.
     pub save_to: Option<String>,
     /// Replace save_to if it exists. Default false.
@@ -73,6 +78,13 @@ pub struct ObjectColor {
     pub id: String,
     /// `#rrggbb`.
     pub color: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ObjectLabel {
+    /// The number written on the object in the image.
+    pub n: usize,
+    pub id: String,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -105,6 +117,12 @@ pub struct RenderOutput {
     /// With color_by `object`: drawn objects beyond the 60 listed in object_colors.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object_colors_more: Option<usize>,
+    /// With label_objects: `{n, id}` for every number drawn on the image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Vec<ObjectLabel>>,
+    /// With label_objects: drawn objects left without a number (beyond 300).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub labels_more: Option<usize>,
     /// Raster images drawn (image layers with their dithering unless dither_preview is false).
     pub images_drawn: usize,
     pub warnings: Vec<String>,
@@ -230,6 +248,7 @@ impl TlakuServer {
                 },
             };
             let by_object = input.color_by == Some(ColorBy::Object);
+            let labeled = input.label_objects.unwrap_or(false);
             let rendered = render(&RenderRequest {
                 doc: &d.doc,
                 only: only.as_ref(),
@@ -241,6 +260,7 @@ impl TlakuServer {
                 layers: layer_filter.as_deref(),
                 dither: input.dither_preview.unwrap_or(true),
                 by_object,
+                labels: labeled,
             })?;
             // Dónde queda el PNG.
             let path = match save_to {
@@ -292,6 +312,15 @@ impl TlakuServer {
                 }),
                 object_colors_more: (by_object && rendered.object_colors_more > 0)
                     .then_some(rendered.object_colors_more),
+                labels: labeled.then(|| {
+                    rendered
+                        .labels
+                        .iter()
+                        .enumerate()
+                        .map(|(i, id)| ObjectLabel { n: i + 1, id: id.clone() })
+                        .collect()
+                }),
+                labels_more: (labeled && rendered.labels_more > 0).then_some(rendered.labels_more),
                 images_drawn: rendered.images_drawn,
                 warnings: rendered.warnings.clone(),
             };
@@ -335,6 +364,20 @@ document box {}; grid {}; layers in view: {}. PNG saved at {}.",
                 );
                 if let Some(n) = out.object_colors_more {
                     text.push_str(&format!(" (+{n} more)"));
+                }
+                text.push('.');
+            }
+            if let Some(list) = &out.labels {
+                text.push_str("\nNumbers on the image: ");
+                text.push_str(
+                    &list
+                        .iter()
+                        .map(|l| format!("{}={}", l.n, l.id))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+                if let Some(n) = out.labels_more {
+                    text.push_str(&format!(" (+{n} objects without a number)"));
                 }
                 text.push('.');
             }

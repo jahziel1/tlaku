@@ -6,6 +6,10 @@
 //! afuera) quita lo más angosto que el doble del radio y redondea las esquinas convexas; el cierre
 //! (hacia afuera y luego hacia adentro) tapa rendijas más angostas que el doble del radio. Cada
 //! objeto conserva su id, su capa y su grupo; los contornos abiertos no se tocan.
+//!
+//! Con `keep_shared_edges` (por omisión), las piezas de la lista que compartían borde (un
+//! rompecabezas, los estados de un mapa) lo conservan: cerca del vecino cada pieza recupera su
+//! forma original y lo que invadiría al vecino se recorta, así que no se abren huecos ni traslapes.
 
 use super::clean::set_world_paths;
 use super::modify::JoinArg;
@@ -44,6 +48,11 @@ pub struct MorphOp {
     pub radius_mm: f64,
     /// Corner style. Default round.
     pub join: Option<JoinArg>,
+    /// Pieces in `ids` that shared an edge (a puzzle, the states of a map) keep it: near a
+    /// neighbour each piece keeps its original outline and never grows into the neighbour, so no
+    /// gaps or overlaps open between them; only outer edges and the inside of each piece change.
+    /// Default true; false treats every piece fully alone.
+    pub keep_shared_edges: Option<bool>,
 }
 
 pub(super) fn join_of(j: Option<JoinArg>) -> Join {
@@ -82,6 +91,8 @@ pub fn morph(b: &mut Batch, p: &MorphOp) -> ToolResult<Effects> {
     let (mut vanished, mut not_vector, mut no_closed) = (Vec::new(), Vec::new(), Vec::new());
     // Región antes y después de cada objeto cambiado, para avisar si vecinos que se tocaban se separan.
     let mut regions: Vec<(String, Vec<Polyline>, Vec<Polyline>)> = Vec::new();
+    // Índice en el documento y contornos abiertos de cada región.
+    let mut slots: Vec<(usize, Vec<Polyline>)> = Vec::new();
     for i in idx {
         let o = &b.doc.objects[i];
         if !matches!(o.kind, ObjectKind::Vector(_)) {
@@ -107,12 +118,23 @@ pub fn morph(b: &mut Batch, p: &MorphOp) -> ToolResult<Effects> {
             vanished.push(o.id.clone());
             continue;
         }
-        let id = o.id.clone();
-        regions.push((id.clone(), closed, out.clone()));
-        let paths: Vec<BezPath> = out.iter().chain(&open).map(BezPath::from).collect();
-        set_world_paths(&mut b.doc.objects[i], paths);
-        fx.changed.push(id);
+        regions.push((o.id.clone(), closed, out));
+        slots.push((i, open));
     }
+    let keep = p.keep_shared_edges.unwrap_or(true);
+    if keep {
+        keep_shared_edges(&mut regions, r);
+    }
+    for ((id, _, out), (i, open)) in regions.iter().zip(&slots) {
+        if out.is_empty() {
+            vanished.push(id.clone());
+            continue;
+        }
+        let paths: Vec<BezPath> = out.iter().chain(open).map(BezPath::from).collect();
+        set_world_paths(&mut b.doc.objects[*i], paths);
+        fx.changed.push(id.clone());
+    }
+    regions.retain(|(_, _, out)| !out.is_empty());
     if !vanished.is_empty() {
         fx.notes.push(format!(
             "{} object(s) would vanish with radius_mm {r} (everything is narrower than {} mm) and were left unchanged: {}. Use a smaller radius or delete them.",
@@ -135,7 +157,7 @@ pub fn morph(b: &mut Batch, p: &MorphOp) -> ToolResult<Effects> {
             some_ids(&no_closed, 6)
         ));
     }
-    if let Some(n) = neighbor_note(&regions) {
+    if let Some(n) = neighbor_note(&regions, keep) {
         fx.notes.push(n);
     }
     if fx.changed.is_empty() {
@@ -182,7 +204,7 @@ fn deep_overlap(a: &[Polyline], b: &[Polyline]) -> f64 {
 
 /// Aviso si algunos objetos que compartían borde (rompecabezas) ahora tienen hueco o traslape.
 /// No cambia el resultado: solo informa.
-fn neighbor_note(regions: &[(String, Vec<Polyline>, Vec<Polyline>)]) -> Option<String> {
+fn neighbor_note(regions: &[(String, Vec<Polyline>, Vec<Polyline>)], keep: bool) -> Option<String> {
     if regions.len() < 2 || regions.len() > MAX_PAIR_CHECK {
         return None;
     }
@@ -245,7 +267,93 @@ fn neighbor_note(regions: &[(String, Vec<Polyline>, Vec<Polyline>)]) -> Option<S
         ));
     }
     Some(format!(
-        "Neighbours moved apart: {}. morph works on each object alone, so pieces that shared an edge (a puzzle) do not follow each other; use a smaller radius_mm or process only the pieces that need it.",
-        parts.join("; ")
+        "Neighbours moved apart: {}. {}",
+        parts.join("; "),
+        if keep {
+            "Edges are only kept between pieces listed together in ids; a part narrower than \
+             2 x radius_mm that joined two pieces is removed by open. Use a smaller radius_mm \
+             or process only the pieces that need it."
+        } else {
+            "With keep_shared_edges false every piece goes alone; omit it (default true) to keep \
+             the shared edges."
+        }
     ))
+}
+
+/// Pares de regiones que se tocan como piezas de un rompecabezas: comparten borde y ninguna está
+/// encima de la otra (un fondo que lo cubre todo no cuenta como vecino).
+fn tiling_pairs(regions: &[(String, Vec<Polyline>, Vec<Polyline>)]) -> Vec<(usize, usize)> {
+    let margin = NEIGHBOR_TOL_MM + 0.5;
+    let boxes: Vec<Option<Box4>> = regions.iter().map(|(_, a, _)| bbox(a)).collect();
+    let mut pairs = Vec::new();
+    for a in 0..regions.len() {
+        for b in (a + 1)..regions.len() {
+            let (Some(x), Some(y)) = (boxes[a], boxes[b]) else {
+                continue;
+            };
+            if x[0] > y[2] + margin
+                || y[0] > x[2] + margin
+                || x[1] > y[3] + margin
+                || y[1] > x[3] + margin
+            {
+                continue;
+            }
+            let (oa, ob) = (&regions[a].1, &regions[b].1);
+            if contact(oa, ob) >= NEIGHBOR_TOL_MM && deep_overlap(oa, ob) <= NEIGHBOR_TOL_MM {
+                pairs.push((a, b));
+            }
+        }
+    }
+    pairs
+}
+
+/// Devuelve a cada pieza su forma original cerca de sus vecinas (a menos de 2 x radio del borde
+/// común y pegada a lo que dejó la operación) y le quita lo que invadiría a una vecina, original o
+/// ya resuelta. Así el borde compartido queda idéntico en las dos piezas.
+fn keep_shared_edges(regions: &mut [(String, Vec<Polyline>, Vec<Polyline>)], r: f64) {
+    if regions.len() < 2 || regions.len() > MAX_PAIR_CHECK {
+        return;
+    }
+    let pairs = tiling_pairs(regions);
+    if pairs.is_empty() {
+        return;
+    }
+    let band = 2.0 * r + NEIGHBOR_TOL_MM;
+    let miter = Join::Miter { limit: 4.0 };
+    for i in 0..regions.len() {
+        let neighbours: Vec<usize> = pairs
+            .iter()
+            .filter_map(|&(a, b)| match (a == i, b == i) {
+                (true, _) => Some(b),
+                (_, true) => Some(a),
+                _ => None,
+            })
+            .collect();
+        if neighbours.is_empty() {
+            continue;
+        }
+        // Originales de las vecinas y, de las ya resueltas, también su forma nueva.
+        let mut others: Vec<Polyline> = Vec::new();
+        for &j in &neighbours {
+            others = tlaku_geom::boolean(&others, &regions[j].1, BoolOp::Union);
+            if j < i {
+                others = tlaku_geom::boolean(&others, &regions[j].2, BoolOp::Union);
+            }
+        }
+        let (original, out) = (&regions[i].1, &regions[i].2);
+        let near_edge = tlaku_geom::boolean(
+            original,
+            &tlaku_geom::offset(&others, band, miter, FLATTEN_MM),
+            BoolOp::Intersection,
+        );
+        // Solo lo que queda junto a lo que dejó la operación: una lengüeta que la apertura quitó
+        // no vuelve como islote suelto.
+        let attached = tlaku_geom::boolean(
+            &near_edge,
+            &tlaku_geom::offset(out, band, Join::Round, FLATTEN_MM),
+            BoolOp::Intersection,
+        );
+        let grown = tlaku_geom::boolean(out, &attached, BoolOp::Union);
+        regions[i].2 = tlaku_geom::boolean(&grown, &others, BoolOp::Difference);
+    }
 }

@@ -755,6 +755,10 @@
                     ],
                     "type": "string"
                   },
+                  "keep_shared_edges": {
+                    "description": "Pieces in `ids` that shared an edge (a puzzle, the states of a map) keep it: near a\nneighbour each piece keeps its original outline and never grows into the neighbour, so no\ngaps or overlaps open between them; only outer edges and the inside of each piece change.\nDefault true; false treats every piece fully alone.",
+                    "type": "boolean"
+                  },
                   "kind": {
                     "oneOf": [
                       {
@@ -5098,6 +5102,10 @@
           },
           "type": "array"
         },
+        "label_objects": {
+          "description": "Write a number on every drawn object (1, 2, 3... in document order, at a point well inside\nit) and list which id each number is in `labels`, to tell apart pieces whose ids say\nnothing (an SVG without names gives `svg_1`, `svg_2`...) before renaming them. Up to 300\nobjects. Combine with color_by `object` for a puzzle. Default false.",
+          "type": "boolean"
+        },
         "layers": {
           "description": "Show only these layers, by name or `#rrggbb` color; the view fits\nthem. Default: all layers.",
           "items": {
@@ -5166,6 +5174,32 @@
         },
         "images_drawn": {
           "description": "Raster images drawn (image layers with their dithering unless dither_preview is false).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "labels": {
+          "description": "With label_objects: `{n, id}` for every number drawn on the image.",
+          "items": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "n": {
+                "description": "The number written on the object in the image.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "n",
+              "id"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "labels_more": {
+          "description": "With label_objects: drawn objects left without a number (beyond 300).",
           "minimum": 0,
           "type": "integer"
         },

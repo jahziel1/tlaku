@@ -37,6 +37,7 @@ mod bridge;
 mod compare;
 mod config;
 mod describe;
+mod digits;
 mod error;
 mod http;
 mod inspect;

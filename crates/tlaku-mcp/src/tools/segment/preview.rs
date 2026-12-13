@@ -9,61 +9,11 @@ use image::{Rgb, RgbImage};
 const MAX_SIDE: usize = 1000;
 const MIN_SIDE: usize = 400;
 
-const GLYPHS: [[u8; 7]; 10] = [
-    [
-        0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
-    ],
-    [
-        0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
-    ],
-    [
-        0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111,
-    ],
-    [
-        0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
-    ],
-    [
-        0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
-    ],
-    [
-        0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
-    ],
-    [
-        0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
-    ],
-    [
-        0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
-    ],
-    [
-        0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
-    ],
-    [
-        0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
-    ],
-];
-
 /// Dibuja `text` (solo dígitos) centrado en `(cx, cy)`: blanco con contorno negro.
 fn draw_number(img: &mut RgbImage, cx: i64, cy: i64, text: &str, s: i64) {
-    let n = text.len() as i64;
-    let width = n * 6 * s - s;
-    let (x0, y0) = (cx - width / 2, cy - 7 * s / 2);
-    let o = (s / 2).max(1);
-    for (pass, color) in [(0, Rgb([0, 0, 0])), (1, Rgb([255, 255, 255]))] {
-        for (i, ch) in text.bytes().enumerate() {
-            let glyph = &GLYPHS[usize::from(ch - b'0')];
-            let gx = x0 + i as i64 * 6 * s;
-            for (row, bits) in glyph.iter().enumerate() {
-                for col in 0..5 {
-                    if bits >> (4 - col) & 1 == 0 {
-                        continue;
-                    }
-                    let (px, py) = (gx + col * s, y0 + row as i64 * s);
-                    let grow = if pass == 0 { o } else { 0 };
-                    fill(img, px - grow, py - grow, s + 2 * grow, color);
-                }
-            }
-        }
-    }
+    crate::digits::draw(cx, cy, text, s, |x, y, side, c| {
+        fill(img, x, y, side, Rgb(c))
+    });
 }
 
 fn fill(img: &mut RgbImage, x: i64, y: i64, side: i64, color: Rgb<u8>) {

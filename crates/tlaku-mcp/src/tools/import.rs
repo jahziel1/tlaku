@@ -439,6 +439,9 @@ impl TlakuServer {
             {
                 warnings.push(note);
             }
+            if per_element {
+                warnings.extend(crate::svg_names::unnamed_note(created.len(), named_ids.len()));
+            }
             let full = input.full_ids.unwrap_or(false);
             let created_range = id_range(&created).filter(|_| !full);
             let (created, created_more) = compact_ids(created, full);
