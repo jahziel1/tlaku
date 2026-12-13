@@ -4,6 +4,7 @@ use crate::layer::LayerSettings;
 use crate::text::TextObject;
 use crate::variables::{VariableCode, VariableImage};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tlaku_core::bezpath::BezPath;
 use tlaku_core::{Bounds, Point, Polyline, Rgb};
 use tlaku_i18n::tr;
@@ -230,6 +231,47 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<GeneratorRecord>>", optional)]
     pub generators: Vec<GeneratorRecord>,
+    /// Cama y hojas con que se trabajó el diseño (lo escribe el servidor MCP al guardar, para que
+    /// al reabrir no se pierdan). La app y el trabajo de corte lo ignoran: `None` en los archivos
+    /// que no lo traen. Es un campo opcional, así que no sube `version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub layout: Option<DocLayout>,
+    /// Relleno que tenía en el SVG de origen cada objeto importado (id del objeto -> `"none"` o
+    /// `"#rrggbb"`): la importación al documento pierde el relleno (la capa sale del trazo), y
+    /// sin él no se sabe qué objeto es un contorno sin relleno que no tapa nada. Solo lo escribe
+    /// el servidor MCP; la app lo conserva sin usarlo. Un id que no está aquí tiene relleno
+    /// desconocido.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>", optional)]
+    pub source_fills: BTreeMap<String, String>,
+}
+
+/// Cama de la máquina y hojas de material con que se acomodó el diseño.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub struct DocLayout {
+    /// `[ancho, alto]` de la cama en mm.
+    pub bed_mm: [f64; 2],
+    /// Hojas que dejó un acomodo en varias hojas; `None` si el diseño cabe en la cama.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub sheets: Option<SheetsRecord>,
+}
+
+/// Hojas iguales puestas en fila hacia la derecha, alineadas por abajo: la hoja `k` va de
+/// `x = k * (ancho + separación)` a `x + ancho`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub struct SheetsRecord {
+    /// `[ancho, alto]` de cada hoja en mm.
+    pub size_mm: [f64; 2],
+    /// Cuántas hojas hay; `None` = las que haga falta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub count: Option<u32>,
 }
 
 /// Registro de un grupo generado: qué generador lo hizo y con qué parámetros.
@@ -266,6 +308,8 @@ impl Default for Document {
             guides: Vec::new(),
             variable_text: Default::default(),
             generators: Vec::new(),
+            layout: None,
+            source_fills: BTreeMap::new(),
         }
     }
 }

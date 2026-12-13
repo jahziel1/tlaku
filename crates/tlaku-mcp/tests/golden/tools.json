@@ -794,7 +794,7 @@
                         "type": "array"
                       }
                     ],
-                    "description": "Object or group ids in painting order: the last one is on top. Each one keeps only what no\nlater one covers. Nothing merges; ids, layers and groups stay."
+                    "description": "Object or group ids in painting order: the last one is on top. Each one keeps only what no\nlater one covers. Nothing merges; ids, layers and groups stay. Objects imported from an\nSVG with fill none (outlines) cover nothing and are left as they are."
                   },
                   "min_area_mm2": {
                     "description": "Objects left with less area than this (mm2) are deleted. Default 0.05.",
@@ -1453,7 +1453,7 @@
       "additionalProperties": false,
       "properties": {
         "allow_rotation": {
-          "description": "Rotations the pieces may use: none, quarter (default), grain, step or free.",
+          "description": "Rotations the pieces may use: none, quarter (default), grain, step or free. Quarter may turn\nany piece; use none to keep every piece's orientation (stacked layers).",
           "oneOf": [
             {
               "const": "none",
@@ -1519,6 +1519,21 @@
           "description": "Sheets that may be used when the pieces do not fit in one (1 to 50). Extra sheets are laid out\nto the right of the first with a 20 mm gap (check_design checks each piece against its sheet). Default 1.",
           "minimum": 0,
           "type": "integer"
+        },
+        "per_sheet": {
+          "description": "`group`: one sheet per top-level group (or loose object) for stacked layers. The whole set moves\nas ONE block, so every group keeps the same position and rotation on its sheet (registration).\nSheets used = groups; copies, spacing and time_limit_s do not apply. Default `nest`.",
+          "oneOf": [
+            {
+              "const": "nest",
+              "description": "Nest freely (default).",
+              "type": "string"
+            },
+            {
+              "const": "group",
+              "description": "Each top-level group (or loose object) on its own sheet.",
+              "type": "string"
+            }
+          ]
         },
         "rotation_step_deg": {
           "description": "Angle step in degrees (1 to 180) for allow_rotation `step`. Default 15.",
@@ -3413,6 +3428,13 @@
           "maxItems": 2,
           "minItems": 2,
           "type": "array"
+        },
+        "source_fill": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "SVG only: source fill (`none` or `#rrggbb`) -> object ids; `none` = outline only, paints\nnothing. Shown when the file declares fills.",
+          "type": "object"
         },
         "warnings": {
           "items": {

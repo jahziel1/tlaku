@@ -73,6 +73,8 @@ fn sample() -> Document {
         notes: String::new(),
         guides: Vec::new(),
         generators: Vec::new(),
+        layout: None,
+        source_fills: Default::default(),
         variable_text: Default::default(),
     }
 }
@@ -617,4 +619,47 @@ fn generator_records_roundtrip_and_old_files_have_none() {
     assert_eq!(back, doc);
     let old = sample().to_json().unwrap();
     assert!(Document::from_json(&old).unwrap().generators.is_empty());
+}
+
+#[test]
+fn layout_roundtrips_and_old_files_open_without_it() {
+    let mut doc = sample();
+    assert!(
+        !doc.to_json().unwrap().contains("layout"),
+        "sin cama guardada no se escribe"
+    );
+    doc.layout = Some(crate::DocLayout {
+        bed_mm: [400.0, 300.0],
+        sheets: Some(crate::SheetsRecord {
+            size_mm: [400.0, 300.0],
+            count: Some(2),
+        }),
+    });
+    let back = Document::from_json(&doc.to_json().unwrap()).unwrap();
+    assert_eq!(back, doc);
+    // Un archivo viejo (sin el campo) se abre igual y la versión sigue siendo la 2.
+    let old = sample().to_json().unwrap();
+    let old = Document::from_json(&old).unwrap();
+    assert!(old.layout.is_none());
+    assert_eq!(old.version, DOC_VERSION);
+    // Solo la cama: las hojas son opcionales.
+    let only_bed = r#"{"bed_mm":[200.0,100.0]}"#;
+    let l: crate::DocLayout = serde_json::from_str(only_bed).unwrap();
+    assert!(l.sheets.is_none());
+}
+
+#[test]
+fn source_fills_roundtrip_and_old_files_open_without_them() {
+    let mut doc = sample();
+    assert!(
+        !doc.to_json().unwrap().contains("source_fills"),
+        "sin relleno de origen no se escribe"
+    );
+    doc.source_fills.insert("mx_4".into(), "none".into());
+    doc.source_fills.insert("mx_3".into(), "#efeeee".into());
+    let back = Document::from_json(&doc.to_json().unwrap()).unwrap();
+    assert_eq!(back, doc);
+    let old = Document::from_json(&sample().to_json().unwrap()).unwrap();
+    assert!(old.source_fills.is_empty());
+    assert_eq!(old.version, DOC_VERSION);
 }

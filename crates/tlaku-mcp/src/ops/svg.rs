@@ -10,6 +10,7 @@ use super::{Batch, Effects, check_id, positive};
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
 use crate::layers::{LayerRef, resolve_layer};
+use crate::svg_names::ElInfo;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -62,7 +63,7 @@ fn name_matches(patterns: &[String], name: &str) -> bool {
 /// una muestra de los nombres que sí hay, si no queda ninguno. Devuelve cuántos quitó.
 pub fn filter_by_names(
     objects: &mut Vec<DesignObject>,
-    names: &mut Vec<Option<String>>,
+    names: &mut Vec<ElInfo>,
     only: Option<&[String]>,
     skip: Option<&[String]>,
 ) -> ToolResult<usize> {
@@ -71,19 +72,20 @@ pub fn filter_by_names(
     if only.is_none() && skip.is_none() {
         return Ok(0);
     }
-    names.resize(objects.len(), None);
+    names.resize(objects.len(), ElInfo::default());
     let keep: Vec<bool> = names
         .iter()
         .map(|n| {
-            let hit_only = only.is_none_or(|o| n.as_deref().is_some_and(|n| name_matches(o, n)));
-            let hit_skip = skip.is_some_and(|s| n.as_deref().is_some_and(|n| name_matches(s, n)));
+            let n = n.name.as_deref();
+            let hit_only = only.is_none_or(|o| n.is_some_and(|n| name_matches(o, n)));
+            let hit_skip = skip.is_some_and(|s| n.is_some_and(|n| name_matches(s, n)));
             hit_only && !hit_skip
         })
         .collect();
     let kept = keep.iter().filter(|k| **k).count();
     if kept == 0 {
         let mut sample: Vec<&str> = Vec::new();
-        for n in names.iter().flatten() {
+        for n in names.iter().filter_map(|n| n.name.as_ref()) {
             if !sample.contains(&n.as_str()) {
                 sample.push(n);
             }
@@ -213,7 +215,7 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
 
     let mut objects = result.objects;
     let mut names = names;
-    names.resize(objects.len(), None);
+    names.resize(objects.len(), ElInfo::default());
     let removed = filter_by_names(
         &mut objects,
         &mut names,
@@ -300,6 +302,7 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     let many = objects.len() > 1;
     let mut created = Vec::new();
     let mut named_ids: Vec<(String, String)> = Vec::new();
+    let mut fills: Vec<crate::svg_names::IdFill> = Vec::new();
     // Con varios objetos, el grupo se llama como el id base y los objetos base_1, base_2...
     for (i, mut o) in objects.into_iter().enumerate() {
         let id = if many {
@@ -311,9 +314,11 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
         if many {
             o.group = Some(base.to_string());
         }
-        if let Some(n) = names[i].take() {
+        let info = std::mem::take(&mut names[i]);
+        if let Some(n) = info.name {
             named_ids.push((id.clone(), n));
         }
+        fills.push((id.clone(), info.fill));
         created.push(id);
         b.push(o);
     }
@@ -321,6 +326,8 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     if per_element {
         notes.extend(crate::svg_names::names_note(&named_ids));
     }
+    notes.extend(crate::svg_names::fills_note(&fills));
+    crate::svg_names::record_fills(&mut b.doc, &fills);
     if removed > 0 {
         notes.push(format!("only/skip left out {removed} element(s)."));
     }

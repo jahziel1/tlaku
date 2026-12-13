@@ -340,8 +340,8 @@ async fn outside_bed_understands_the_sheets_of_arrange() {
         "{out:?}"
     );
 
-    // Un documento reabierto ya no recuerda las hojas: sin `sheet_mm` hay falsos errores y con
-    // él, no.
+    // Las hojas se guardan en el archivo: al reabrirlo, `check_design` las usa sin `sheet_mm`
+    // (ver también `round5_bed.rs`).
     let file = dir.join("hojas.tlaku");
     c.ok(
         "tlaku_apply_ops",
@@ -366,7 +366,7 @@ async fn outside_bed_understands_the_sheets_of_arrange() {
         .unwrap()
         .to_string();
     let rep = c.ok("tlaku_check_design", json!({"doc_id": again})).await;
-    assert!(!issues(&rep, "outside_bed").is_empty(), "{rep}");
+    assert!(issues(&rep, "outside_bed").is_empty(), "{rep}");
     let rep = c
         .ok(
             "tlaku_check_design",

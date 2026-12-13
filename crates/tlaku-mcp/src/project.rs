@@ -26,7 +26,7 @@ pub fn import_untrusted(path: &Path) -> Result<tlaku_doc::ImportResult, String> 
 pub fn import_untrusted_named(
     path: &Path,
     per_element: bool,
-) -> Result<(tlaku_doc::ImportResult, Vec<Option<String>>), String> {
+) -> Result<(tlaku_doc::ImportResult, Vec<crate::svg_names::ElInfo>), String> {
     let mut result = import_untrusted(path)?;
     let named =
         crate::svg_names::name_objects(path, std::mem::take(&mut result.objects), per_element);
@@ -41,7 +41,7 @@ pub fn import_untrusted_named(
 pub fn import_svg_text_named(
     data: &[u8],
     per_element: bool,
-) -> Result<(tlaku_doc::ImportResult, Vec<Option<String>>), String> {
+) -> Result<(tlaku_doc::ImportResult, Vec<crate::svg_names::ElInfo>), String> {
     let mut result = tlaku_pipeline::import_svg_bytes_untrusted(
         data,
         &tlaku_pipeline::ImportOptions::default(),

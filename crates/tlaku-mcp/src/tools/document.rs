@@ -7,6 +7,7 @@ use crate::error::{ToolError, ToolResult};
 use crate::fail;
 use crate::layers::default_layers;
 use crate::project;
+use crate::quality::SheetLayout;
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
 use crate::state::DEFAULT_BED_MM;
@@ -299,7 +300,7 @@ too, or, with propose: true, kept local until you send them with tlaku_propose_i
             Err(e) => return finish(Err(e)),
         };
         finish((|| {
-            let bed = check_bed(input.bed_mm)?;
+            check_bed(input.bed_mm)?;
             let mut warnings = Vec::new();
             let mut linked = None;
             let (doc, path, source) = match (&input.path, &app_doc) {
@@ -343,12 +344,27 @@ too, or, with propose: true, kept local until you send them with tlaku_propose_i
                     }
                 }
             };
+            // La cama: el argumento gana; si no viene, la que trae el archivo; si no, la de fábrica.
+            let saved = doc.layout.clone();
+            let bed = match (input.bed_mm, &saved) {
+                (Some(_), _) => check_bed(input.bed_mm)?,
+                (None, Some(l)) if check_bed(Some(l.bed_mm)).is_ok() => l.bed_mm,
+                (None, _) => DEFAULT_BED_MM,
+            };
             let mut ws = self
                 .shared
                 .workspace
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let open = ws.insert(doc, path, bed)?;
+            // Las hojas que se guardaron con el archivo vuelven para que `tlaku_check_design`
+            // revise cada pieza contra su hoja sin que se le pase `sheet_mm`.
+            open.sheets = saved.and_then(|l| l.sheets).and_then(|s| {
+                check_bed(Some(s.size_mm)).ok().map(|size_mm| SheetLayout {
+                    size_mm,
+                    count: s.count.map(|c| c as usize),
+                })
+            });
             open.linked = linked;
             let revision = open.revision;
             if let Some(l) = open.linked.as_mut() {
@@ -367,13 +383,19 @@ too, or, with propose: true, kept local until you send them with tlaku_propose_i
                 warnings,
             };
             let summary = format!(
-                "Opened {} ({source}) rev {}: {} object(s), bbox {}, bed {} x {} mm. Layers: {}.{}{}",
+                "Opened {} ({source}) rev {}: {} object(s), bbox {}, bed {} x {} mm.{} Layers: {}.{}{}",
                 out.doc_id,
                 out.revision,
                 out.object_count,
                 bbox_text(out.bbox_mm),
                 out.bed_mm[0],
                 out.bed_mm[1],
+                open.sheets.map_or(String::new(), |l| format!(
+                    " Saved sheets restored: {} x {} mm each{}.",
+                    l.size_mm[0],
+                    l.size_mm[1],
+                    l.count.map_or(String::new(), |c| format!(", {c} of them"))
+                )),
                 layers_text(&out.layers),
                 out.linked.as_ref().map_or(String::new(), |l| format!(
                     " Live: linked to app tab {} '{}' (app revision {}): {}",
@@ -486,7 +508,7 @@ existing file unless overwrite is true. The folder must already exist.",
                 &["tlaku"],
                 input.overwrite.unwrap_or(false),
             )?;
-            let bytes = project::save(&target, &d.doc)?;
+            let bytes = project::save(&target, &d.doc_for_save())?;
             d.path = Some(target.clone());
             d.saved_revision = Some(d.revision);
             let out = SaveAsOutput {

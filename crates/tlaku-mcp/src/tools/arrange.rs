@@ -58,6 +58,16 @@ pub enum RotationArg {
     Free,
 }
 
+/// Reparto por hoja.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PerSheetArg {
+    /// Nest freely (default).
+    Nest,
+    /// Each top-level group (or loose object) on its own sheet.
+    Group,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArrangeInput {
@@ -72,8 +82,13 @@ pub struct ArrangeInput {
     pub spacing_mm: Option<f64>,
     /// Minimum gap between pieces and the sheet edge in mm. Default 0.
     pub margin_mm: Option<f64>,
-    /// Rotations the pieces may use: none, quarter (default), grain, step or free.
+    /// Rotations the pieces may use: none, quarter (default), grain, step or free. Quarter may turn
+    /// any piece; use none to keep every piece's orientation (stacked layers).
     pub allow_rotation: Option<RotationArg>,
+    /// `group`: one sheet per top-level group (or loose object) for stacked layers. The whole set moves
+    /// as ONE block, so every group keeps the same position and rotation on its sheet (registration).
+    /// Sheets used = groups; copies, spacing and time_limit_s do not apply. Default `nest`.
+    pub per_sheet: Option<PerSheetArg>,
     /// Angle step in degrees (1 to 180) for allow_rotation `step`. Default 15.
     pub rotation_step_deg: Option<f64>,
     /// Copies of EACH piece to place (1 to 2000 in total, original included). Default 1.
@@ -318,6 +333,11 @@ struct Plan {
     copies: u32,
     max_sheets: u32,
     time: Duration,
+    per_group: bool,
+    /// `max_sheets` lo pidió el agente (no es el valor por omisión).
+    max_sheets_given: bool,
+    /// Giros que puede probar el bloque entero con `per_sheet: group` (grados).
+    block_angles: &'static [f64],
 }
 
 fn plan_of(input: &ArrangeInput, bed: [f64; 2]) -> ToolResult<Plan> {
@@ -357,6 +377,17 @@ fn plan_of(input: &ArrangeInput, bed: [f64; 2]) -> ToolResult<Plan> {
         RotationArg::Step => (Rotations::Step(step), false),
         RotationArg::Free => (Rotations::Free, false),
     };
+    let per_group = input.per_sheet == Some(PerSheetArg::Group);
+    if per_group && copies != 1 {
+        fail!(
+            "copies does not apply with per_sheet group (each group already gets its own sheet)."
+        );
+    }
+    let block_angles: &'static [f64] = match mode {
+        RotationArg::None => &[0.0],
+        RotationArg::Grain => &[0.0, 180.0],
+        _ => &[0.0, 90.0, 180.0, 270.0],
+    };
     Ok(Plan {
         sheet,
         spacing,
@@ -366,6 +397,9 @@ fn plan_of(input: &ArrangeInput, bed: [f64; 2]) -> ToolResult<Plan> {
         copies,
         max_sheets,
         time: Duration::from_secs_f64(time_s),
+        per_group,
+        max_sheets_given: input.max_sheets.is_some(),
+        block_angles,
     })
 }
 
@@ -450,6 +484,104 @@ fn solve(plan: &Plan, doc: &Document, pieces: &[Piece]) -> ToolResult<Solution> 
         unplaced: outcome.unplaced,
         sheets,
         utilization: outcome.utilization,
+    })
+}
+
+/// `per_sheet: group`: una hoja por pieza, con todo el conjunto movido como UN bloque. La caja de
+/// todas las piezas juntas se lleva a la esquina (margen, margen) de cada hoja con el mismo giro, así
+/// cada pieza queda en la misma posición relativa de su hoja y las hojas cortadas coinciden al apilarse.
+fn solve_per_group(plan: &Plan, doc: &Document, pieces: &[Piece]) -> ToolResult<Solution> {
+    let n = pieces.len();
+    if plan.max_sheets_given && n > plan.max_sheets as usize {
+        fail!(
+            "per_sheet group needs {n} sheets (one per group or object) but max_sheets is {}. Raise max_sheets or arrange fewer groups with ids.",
+            plan.max_sheets
+        );
+    }
+    if n > MAX_SHEETS as usize {
+        fail!(
+            "per_sheet group needs {n} sheets, the most is {MAX_SHEETS}. Arrange fewer groups with ids."
+        );
+    }
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for p in pieces {
+        for &j in &p.members {
+            let o = &doc.objects[j];
+            let Some(b) = o.bounds() else {
+                fail!(
+                    "Object '{}' has no outline to place (empty). Leave it out of ids.",
+                    o.id
+                );
+            };
+            lo = [lo[0].min(b.min.x), lo[1].min(b.min.y)];
+            hi = [hi[0].max(b.max.x), hi[1].max(b.max.y)];
+        }
+    }
+    let [w, h] = plan.sheet;
+    let (free_w, free_h) = (w - 2.0 * plan.margin, h - 2.0 * plan.margin);
+    let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+    let corners = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
+    let mut chosen: Option<(Transform, [f64; 2])> = None;
+    for &deg in plan.block_angles {
+        let rot = affine::compose(
+            &affine::rotate(deg.to_radians()),
+            &affine::translate(-center[0], -center[1]),
+        );
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        for c in corners {
+            let q = affine::apply(&rot, c);
+            min = [min[0].min(q[0]), min[1].min(q[1])];
+            max = [max[0].max(q[0]), max[1].max(q[1])];
+        }
+        if max[0] - min[0] <= free_w + 1e-6 && max[1] - min[1] <= free_h + 1e-6 {
+            let t = affine::compose(
+                &affine::translate(plan.margin - min[0], plan.margin - min[1]),
+                &rot,
+            );
+            chosen = Some((t, [max[0] - min[0], max[1] - min[1]]));
+            break;
+        }
+    }
+    let Some((base, size)) = chosen else {
+        fail!(
+            "The {n} groups together measure {} x {} mm (they move as one block so they stay registered) and do not fit a {w} x {h} mm sheet with a {} mm margin{}. Enlarge sheet_mm, lower margin_mm, or move the groups over each other first if they are meant to stack.",
+            r3(hi[0] - lo[0]),
+            r3(hi[1] - lo[1]),
+            plan.margin,
+            if plan.block_angles.len() > 1 {
+                " (also tried rotated)"
+            } else {
+                ""
+            }
+        );
+    };
+    let mut spots = Vec::with_capacity(n);
+    let mut sheets = Vec::with_capacity(n);
+    for k in 0..n {
+        let dx = k as f64 * (w + SHEET_GAP_MM);
+        let mut t = base;
+        t[4] += dx;
+        spots.push(Spot {
+            piece: k,
+            copy: 0,
+            transform: t,
+        });
+        sheets.push(SheetOut {
+            index: k,
+            bbox_mm: [r3(dx), 0.0, r3(dx + w), r3(h)],
+            placed: 1,
+            // Del recuadro del bloque, no del área real de la pieza.
+            utilization_pct: r3(size[0] * size[1] / (w * h) * 100.0),
+        });
+    }
+    let utilization = sheets.iter().map(|s| s.utilization_pct).sum::<f64>() / n as f64;
+    Ok(Solution {
+        spots,
+        unplaced: Vec::new(),
+        sheets,
+        utilization,
     })
 }
 
@@ -585,7 +717,11 @@ impl TlakuServer {
         let (sol, pieces) = {
             let doc = doc.clone();
             tokio::task::spawn_blocking(move || {
-                let sol = solve(&plan, &doc, &pieces)?;
+                let sol = if plan.per_group {
+                    solve_per_group(&plan, &doc, &pieces)?
+                } else {
+                    solve(&plan, &doc, &pieces)?
+                };
                 Ok::<_, ToolError>((sol, pieces))
             })
             .await

@@ -423,6 +423,8 @@ impl<'a> Batch<'a> {
     }
 
     pub fn push(&mut self, obj: DesignObject) {
+        // Un objeto nuevo no hereda el relleno de origen de otro que tuvo el mismo id.
+        self.doc.source_fills.remove(&obj.id);
         self.doc.objects.push(obj);
     }
 }

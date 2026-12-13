@@ -39,6 +39,17 @@ pub struct ImportedPath {
     pub polyline: Polyline,
 }
 
+/// Relleno que el SVG declara para un elemento (atributo, `style` o clase CSS; todo igual).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SourceFill {
+    /// Degradado, patrón u otro pintado que no es un color: no se sabe qué cubre.
+    #[default]
+    Unknown,
+    /// Sin relleno (`fill:none` o relleno invisible): no tapa lo que hay debajo.
+    None,
+    Color(Rgb),
+}
+
 /// Un subtrayecto con sus curvas intactas (rectas, cuadráticas y cúbicas), en mm.
 pub struct ImportedCurve {
     pub color: Rgb,
@@ -49,6 +60,8 @@ pub struct ImportedCurve {
     /// Nombre del elemento: su `inkscape:label` o su `<title>` si los tiene y, si no, su `id`; si
     /// el elemento no tiene nada de eso, el del grupo más cercano que sí. `None` si no hay.
     pub name: Option<String>,
+    /// Relleno de su elemento (el del SVG, aunque el color de la capa salga del trazo).
+    pub fill: SourceFill,
 }
 
 /// Imagen raster incrustada en el SVG (`<image>` con datos `data:`), con su caja en mm.
@@ -117,6 +130,7 @@ fn import_svg_with(
         labels: scan_labels(data),
         element: 0,
         name: None,
+        fill: SourceFill::Unknown,
     };
     collect(tree.root(), tolerance_mm, None, None, &mut out, &mut stats);
     let width_mm = tree.size().width() as f64 * PX_TO_MM;
@@ -376,6 +390,7 @@ struct Out<'a> {
     /// Número y nombre del elemento que se está recorriendo (se copian a cada curva).
     element: usize,
     name: Option<String>,
+    fill: SourceFill,
 }
 
 impl Out<'_> {
@@ -510,6 +525,7 @@ fn collect(
                 out.name = out
                     .name_of(p.id())
                     .or_else(|| group_name.map(str::to_owned));
+                out.fill = source_fill(p);
                 match clip {
                     None => {
                         for polyline in flatten(&data, tolerance) {
@@ -521,6 +537,7 @@ fn collect(
                                 path,
                                 element: out.element,
                                 name: out.name.clone(),
+                                fill: out.fill,
                             });
                         }
                     }
@@ -711,6 +728,7 @@ fn push_clipped(out: &mut Out, color: Rgb, polyline: Polyline, curve: BezPath) {
         path: curve,
         element: out.element,
         name: out.name.clone(),
+        fill: out.fill,
     });
 }
 
@@ -778,6 +796,18 @@ fn has_solid_paint(p: &usvg::Path) -> bool {
         .map(|s| s.paint())
         .or_else(|| p.fill().map(|f| f.paint()));
     matches!(paint, Some(Paint::Color(_)) | None)
+}
+
+/// El relleno del elemento: ninguno, un color o algo que no se sabe (degradado, patrón).
+fn source_fill(p: &usvg::Path) -> SourceFill {
+    match p.fill() {
+        None => SourceFill::None,
+        Some(f) if f.opacity().get() <= 0.0 => SourceFill::None,
+        Some(f) => match f.paint() {
+            Paint::Color(c) => SourceFill::Color(Rgb(c.red, c.green, c.blue)),
+            _ => SourceFill::Unknown,
+        },
+    }
 }
 
 /// El color del trazo define la capa; si no hay trazo se usa el relleno.
@@ -1478,6 +1508,37 @@ mod tests {
         } else {
             assert!(!any_has(&w, "fuente"), "{w:?}");
         }
+    }
+
+    #[test]
+    fn source_fill_comes_from_css_classes_and_attributes() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="10mm" viewBox="0 0 50 10">
+            <style>.a{fill:#efeeee}.b{fill:none}.s{stroke:#c2c1c1;stroke-width:0.1}</style>
+            <rect class="a s" x="0" y="0" width="10" height="10"/>
+            <rect class="b s" x="10" y="0" width="10" height="10"/>
+            <rect fill="#00ff00" stroke="black" x="20" y="0" width="10" height="10"/>
+            <rect fill="none" stroke="black" x="30" y="0" width="10" height="10"/>
+            <rect fill="url(#g)" stroke="black" x="40" y="0" width="10" height="10"/>
+            <defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs>
+            </svg>"##;
+        let doc = import_svg_sandboxed(svg.as_bytes(), 0.05).unwrap();
+        let mut by_el: Vec<(usize, SourceFill)> = Vec::new();
+        for c in &doc.curves {
+            if !by_el.iter().any(|(e, _)| *e == c.element) {
+                by_el.push((c.element, c.fill));
+            }
+        }
+        let fills: Vec<SourceFill> = by_el.into_iter().map(|e| e.1).collect();
+        assert_eq!(
+            fills,
+            vec![
+                SourceFill::Color(Rgb(0xef, 0xee, 0xee)),
+                SourceFill::None,
+                SourceFill::Color(Rgb(0, 255, 0)),
+                SourceFill::None,
+                SourceFill::Unknown,
+            ]
+        );
     }
 
     #[test]
