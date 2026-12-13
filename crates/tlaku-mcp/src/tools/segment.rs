@@ -41,6 +41,10 @@ pub struct MaskSpec {
     pub name: String,
     /// Group ids that are the shape of this mask.
     pub clusters: Vec<u32>,
+    /// Group ids to leave OUT of this mask even when cumulative would bring them in from the masks
+    /// in front (for example the foreground, which a back layer should not carry). They are only
+    /// removed from this mask, never from the others. Default: none.
+    pub exclude_clusters: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -62,7 +66,11 @@ pub struct SegmentInput {
     /// Step 2: one B/W PNG per entry (black = shape), back to front. Omit clusters, region_px,
     /// y_weight, smooth_px and min_region_px to reuse step 1's (the reply says so).
     pub write_masks: Option<Vec<MaskSpec>>,
-    /// Mask n = groups of masks n to the last (stacked layers).
+    /// Stacked layers: mask n = the groups of masks n to the last, that is its own plus those of
+    /// every mask IN FRONT of it (later in write_masks), so each layer has no holes where the ones
+    /// above it sit. Default false: each mask holds only its own groups. To keep some groups out
+    /// of a cumulative mask give exclude_clusters in that entry; the reply lists the final groups of
+    /// every mask (clusters).
     pub cumulative: Option<bool>,
     /// Real width of the whole region in mm: masks then carry trace {image_frame_mm}.
     pub width_mm: Option<f64>,
@@ -209,7 +217,7 @@ depth, where tone levels of tlaku_trace_image are not enough. Changes no documen
 y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the \
 top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: call with the path \
 and write_masks [{name, clusters:[ids]}], back to front (omitted settings reuse the last segmentation of that image; different ones segment again), \
-and cumulative true for stacked layers (mask n = groups of masks n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get \
+and cumulative true for stacked layers (mask n = its own groups plus those of every later mask, i.e. everything in front of it; add exclude_clusters to an entry to leave groups out of that mask; the reply lists each mask's final groups). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get \
 the image_frame_mm to pass so every layer keeps the same scale and position.",
         input_schema = schema_of::<SegmentInput>(),
         output_schema = schema_of::<SegmentOutput>(),
@@ -461,6 +469,20 @@ impl TlakuServer {
                     );
                 }
             }
+            for s in specs {
+                if let Some(bad) = s
+                    .exclude_clusters
+                    .iter()
+                    .flatten()
+                    .find(|&&c| c == 0 || c as usize > groups.len())
+                {
+                    fail!(
+                        "Mask '{}': exclude_clusters has group {bad}, which does not exist; the groups are 1 to {}.",
+                        s.name,
+                        groups.len()
+                    );
+                }
+            }
             let at = input.at.unwrap_or([0.0, 0.0]);
             for i in 0..specs.len() {
                 let to = if cumulative { specs.len() } else { i + 1 };
@@ -469,6 +491,9 @@ impl TlakuServer {
                     for &c in &s.clusters {
                         black[c as usize - 1] = true;
                     }
+                }
+                for &c in specs[i].exclude_clusters.iter().flatten() {
+                    black[c as usize - 1] = false;
                 }
                 let (buf, count, bbox) = build_mask(&labels, (ww, wh), (rwu, rhu), &black);
                 let img = image::GrayImage::from_raw(rw, rh, buf)
@@ -553,8 +578,20 @@ impl TlakuServer {
         }
         if let Some(m) = &out.masks {
             text.push_str(&format!(
-                " Wrote {} mask(s) (black = shape, {rw} x {rh} px).",
-                m.len()
+                " Wrote {} mask(s) (black = shape, {rw} x {rh} px): {}.",
+                m.len(),
+                m.iter()
+                    .map(|k| format!(
+                        "{} = groups {}",
+                        k.name,
+                        k.clusters
+                            .iter()
+                            .map(u32::to_string)
+                            .collect::<Vec<_>>()
+                            .join("+")
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
             ));
         }
         if !out.warnings.is_empty() {
