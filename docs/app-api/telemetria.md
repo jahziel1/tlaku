@@ -14,7 +14,7 @@ Parte de [el contrato app-motor](README.md). Tres comandos para anotar eventos d
   imprime el motivo en la consola de Rust). La interfaz tampoco muestra nunca un error de estos comandos.
 - **No están en `design_remote::dispatch::ALLOWED`:** ni la tablet ni el MCP mandan telemetría.
 - Quien envía es Rust (`reqwest`, `User-Agent: Tlaku/<versión>`, 5 s), en una tarea de tokio aparte: al
-  arrancar (la cola de `telemetry-queue.jsonl`, que incluye el lote guardado al cerrar) y cada 4 horas de uso.
+  arrancar (la cola de `telemetry-queue.jsonl`, que incluye el lote guardado al cerrar) a los 15 minutos de abrir (así cuenta también quien la usa una sola vez) y luego cada 4 horas de uso.
   **Nunca mientras hay un trabajo en curso** (Rust lo sabe por la conexión activa: GRBL con `is_streaming`;
   Ruida, K40 y galvo por su estado `Run`/`Hold`/`Home`; la interfaz no tiene que avisar). Al cerrar la app el
   lote en curso se escribe en la cola de disco **sin esperar a la red**.

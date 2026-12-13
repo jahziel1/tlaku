@@ -64,7 +64,7 @@ Así se cuentan las instalaciones activas por día sin seguir a nadie de un día
 
 ## Cuándo se manda
 
-- **Al abrir Tlaku** (lo que quedó pendiente) y **cada 4 horas de uso**, en segundo plano.
+- **Al abrir Tlaku** (lo que quedó pendiente) **a los 15 minutos de abrirlo** (así cuenta también quien lo prueba una sola vez) y luego **cada 4 horas de uso**, en segundo plano.
 - **Nunca mientras hay un trabajo en marcha** en la máquina: se espera a que termine.
 - **Al cerrar no se espera a la red:** el lote en curso se guarda en el disco y sale en el siguiente arranque, así que cerrar Tlaku nunca se retrasa.
 - Sin internet o con el servidor caído, el lote espera en una cola en el disco (20 lotes o 512 KiB como máximo; se tiran los más viejos) y se reintenta al siguiente arranque.

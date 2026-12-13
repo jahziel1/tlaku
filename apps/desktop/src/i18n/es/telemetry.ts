@@ -23,7 +23,7 @@ export const telemetry = {
   'telemetry.never.title': 'Lo que nunca se manda',
   'telemetry.never.text': 'Diseños, vistas previas ni G-code; nombres ni rutas de archivos; textos, nombres de capas, de materiales o de perfiles; puertos, direcciones IP ni nombres de tu red; números de serie; el nombre de tu equipo o de tu usuario; tu ubicación ni la hora exacta de cada acción.',
   'telemetry.noid': 'No hay un identificador fijo de tu instalación: cada arranque lleva un número al azar y cada día otro, que se tira a medianoche. Sirve para contar instalaciones activas por día sin seguir a nadie.',
-  'telemetry.state.on': 'Esta compilación de Tlaku manda estos datos: al abrir y cada 4 horas de uso, nunca mientras hay un trabajo en marcha ni al cerrar.',
+  'telemetry.state.on': 'Esta compilación de Tlaku manda estos datos: al abrir, a los 15 minutos y luego cada 4 horas de uso, nunca mientras hay un trabajo en marcha ni al cerrar.',
   'telemetry.state.off': 'Esta compilación de Tlaku no manda nada: no trae la dirección del servidor. Abajo ves el lote de ejemplo como saldría en una compilación oficial.',
   'telemetry.batch.title': 'El próximo lote, tal cual saldría',
   'telemetry.batch.hint': 'Se arma con lo ocurrido desde el último envío y se actualiza al abrir este diálogo.',

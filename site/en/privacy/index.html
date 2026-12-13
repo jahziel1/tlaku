@@ -131,7 +131,7 @@
       <div class="wrap">
         <h2 id="h-when">When it is sent</h2>
         <ul>
-          <li><strong>When Tlaku opens</strong> (whatever was pending) and <strong>every 4 hours of use</strong>, in the background.</li>
+          <li><strong>When Tlaku opens</strong> (whatever was pending) <strong>15 minutes after it opens</strong> (so someone who tries it only once is counted too) and then <strong>every 4 hours of use</strong>, in the background.</li>
           <li><strong>Never while a job is running</strong> on the machine: it waits until it finishes. It does not run on the thread that drives the machine.</li>
           <li><strong>Closing does not wait for the network:</strong> the batch in progress is saved to a file on disk and goes out at the next launch.</li>
           <li>If there is no internet or the server fails, the batch stays in a queue on disk (20 batches or 512&nbsp;KiB at most; the oldest are dropped) and is retried at the next launch. No retry loops, and a 5-second timeout.</li>

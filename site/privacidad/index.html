@@ -131,7 +131,7 @@
       <div class="wrap">
         <h2 id="h-cuando">Cuándo se manda</h2>
         <ul>
-          <li><strong>Al abrir Tlaku</strong> (lo que quedó pendiente) y <strong>cada 4 horas de uso</strong>, en segundo plano.</li>
+          <li><strong>Al abrir Tlaku</strong> (lo que quedó pendiente) <strong>a los 15 minutos de abrirlo</strong> (así cuenta también quien lo prueba una sola vez) y luego <strong>cada 4 horas de uso</strong>, en segundo plano.</li>
           <li><strong>Nunca mientras hay un trabajo en marcha</strong> en la máquina: se espera a que termine. No corre en el hilo que maneja la máquina.</li>
           <li><strong>Al cerrar no se espera a la red:</strong> el lote en curso se guarda en un archivo del disco y sale en el siguiente arranque.</li>
           <li>Si no hay internet o el servidor falla, el lote se queda en una cola en el disco (20 lotes o 512&nbsp;KiB como máximo; se tiran los más viejos) y se reintenta al siguiente arranque. Sin reintentos en bucle y con 5 segundos de espera.</li>

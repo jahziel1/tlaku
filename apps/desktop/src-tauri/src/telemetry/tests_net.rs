@@ -158,6 +158,7 @@ fn idle() -> Busy {
 
 fn fast() -> Timing {
     Timing {
+        first: Duration::from_millis(20),
         interval: Duration::from_millis(20),
         idle_poll: Duration::from_millis(10),
     }
@@ -338,6 +339,29 @@ fn sin_configuracion_valida_no_se_manda_nada_y_la_cola_queda() {
     let wrong = format!("http://127.0.0.1:{}/otra.json", server.port);
     assert!(block_on(super::startup(&t, &wrong, &idle(), &fast())).is_none());
     assert!(server.posts().is_empty());
+}
+
+#[test]
+fn la_primera_sesion_sale_a_los_first_sin_esperar_el_intervalo() {
+    // Quien abre la app una sola vez también cuenta: lo de esta sesión sale a `first` de abrir,
+    // no a las 4 h ni en un arranque siguiente.
+    let (server, dir) = (Server::start(204, &[]), TempDir::new());
+    let t: &'static Telemetry = Box::leak(Box::new(enabled(&dir)));
+    t.record(super::Event::SessionStart);
+    let timing = Timing {
+        first: Duration::from_millis(50),
+        interval: Duration::from_secs(3600),
+        idle_poll: Duration::from_millis(10),
+    };
+    let run = super::run(t, server.config_url(), idle(), timing);
+    // `run` no termina nunca (espera el siguiente intervalo): se corta a los 2 s.
+    block_on(async {
+        let _ = tokio::time::timeout(Duration::from_secs(2), run).await;
+    });
+    let posts = server.posts();
+    assert_eq!(posts.len(), 1, "un solo envío antes del intervalo de 1 h");
+    assert!(posts[0].body.contains("session_start"));
+    assert!(t.queue().unwrap().load().is_empty());
 }
 
 #[test]

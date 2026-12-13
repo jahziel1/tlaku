@@ -23,7 +23,7 @@ export const telemetry = {
   'telemetry.never.title': 'What is never sent',
   'telemetry.never.text': 'Designs, previews or G-code; file names or paths; text, layer, material or profile names; ports, IP addresses or network names; serial numbers; your computer or user name; your location or the exact time of each action.',
   'telemetry.noid': 'There is no fixed identifier for your installation: each launch carries a random number and each day another one, discarded at midnight. It lets us count active installs per day without following anyone.',
-  'telemetry.state.on': 'This build of Tlaku sends this data: when it opens and every 4 hours of use, never while a job is running and never when closing.',
+  'telemetry.state.on': 'This build of Tlaku sends this data: when it opens, 15 minutes later and then every 4 hours of use, never while a job is running and never when closing.',
   'telemetry.state.off': 'This build of Tlaku sends nothing: it does not include the server address. Below is the sample batch as it would go out in an official build.',
   'telemetry.batch.title': 'The next batch, exactly as it would go out',
   'telemetry.batch.hint': 'It is built from what happened since the last send and refreshed each time you open this dialog.',

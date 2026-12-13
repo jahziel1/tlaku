@@ -64,7 +64,7 @@ This lets active installs be counted per day without following anyone from one d
 
 ## When it is sent
 
-- **When Tlaku opens** (whatever was pending) and **every 4 hours of use**, in the background.
+- **When Tlaku opens** (whatever was pending) **15 minutes after it opens** (so someone who tries it only once is counted too) and then **every 4 hours of use**, in the background.
 - **Never while a job is running** on the machine: it waits until it finishes.
 - **Closing does not wait for the network:** the batch in progress is saved to disk and goes out at the next launch, so closing Tlaku is never delayed.
 - Without internet, or with the server down, the batch waits in a queue on disk (20 batches or 512 KiB at most; the oldest are dropped) and is retried at the next launch.
