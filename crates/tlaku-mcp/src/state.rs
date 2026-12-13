@@ -13,7 +13,7 @@
 use crate::error::{ToolError, ToolResult};
 use crate::fail;
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tlaku_doc::Document;
 
 /// Documentos abiertos a la vez.
@@ -220,9 +220,35 @@ impl OpenDoc {
     }
 }
 
+/// Ajustes de agrupamiento de una segmentación de imagen (`tlaku_segment_image`), ya con los
+/// valores por omisión aplicados.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SegParams {
+    pub clusters: u32,
+    pub region_px: Option<[u32; 4]>,
+    pub y_weight: f64,
+    pub smooth_px: u32,
+    pub min_region_px: Option<u32>,
+}
+
+/// La última segmentación de una imagen: sirve para que el segundo paso (las máscaras) repita los
+/// mismos ajustes sin que la IA los vuelva a escribir. La segmentación es determinista, así que
+/// con los mismos ajustes salen los mismos grupos.
+#[derive(Debug, Clone)]
+pub struct SegMemo {
+    pub file: PathBuf,
+    /// Tamaño y fecha del archivo: si cambió, la imagen ya no es la misma.
+    pub stamp: Option<(u64, std::time::SystemTime)>,
+    pub params: SegParams,
+}
+
+/// Cuántas imágenes recuerda el espacio de trabajo (la más antigua se olvida).
+const MAX_SEG_MEMOS: usize = 16;
+
 #[derive(Debug, Default)]
 pub struct Workspace {
     docs: Vec<OpenDoc>,
+    segments: Vec<SegMemo>,
 }
 
 fn random_id() -> String {
@@ -239,6 +265,35 @@ fn random_id() -> String {
 }
 
 impl Workspace {
+    /// Ajustes de la última segmentación de esta imagen (`None` si no hay o el archivo cambió).
+    pub fn last_segmentation(
+        &self,
+        file: &Path,
+        stamp: Option<(u64, std::time::SystemTime)>,
+    ) -> Option<SegParams> {
+        self.segments
+            .iter()
+            .find(|m| m.file == file && m.stamp == stamp)
+            .map(|m| m.params.clone())
+    }
+
+    pub fn remember_segmentation(
+        &mut self,
+        file: &Path,
+        stamp: Option<(u64, std::time::SystemTime)>,
+        params: SegParams,
+    ) {
+        self.segments.retain(|m| m.file != file);
+        self.segments.push(SegMemo {
+            file: file.to_path_buf(),
+            stamp,
+            params,
+        });
+        if self.segments.len() > MAX_SEG_MEMOS {
+            self.segments.remove(0);
+        }
+    }
+
     pub fn insert(
         &mut self,
         doc: Document,

@@ -421,6 +421,10 @@ impl TlakuServer {
                 .clone()
                 .unwrap_or_else(|| format!("Agent: import {name}"));
             let revision = d.commit(new_doc, &label);
+            if let Some(note) = crate::svg_names::drop_shared_name(&mut named_ids, created.len())
+            {
+                warnings.push(note);
+            }
             let full = input.full_ids.unwrap_or(false);
             let created_range = id_range(&created).filter(|_| !full);
             let (created, created_more) = compact_ids(created, full);

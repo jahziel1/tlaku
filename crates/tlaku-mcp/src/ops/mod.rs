@@ -22,6 +22,8 @@
 //! | `split`     | separa un objeto en una pieza por región cerrada (con sus huecos)| `split.rs`    |
 //! | `fill_holes`| quita los huecos y deja la silueta exterior                      | `clean.rs`    |
 //! | `polar_array`| copias reales alrededor de un centro (matriz circular)         | `polar.rs`    |
+//! | `rename`    | cambia el id de objetos o el nombre de grupos (mapa viejo→nuevo)| `rename.rs`   |
+//! | `group`, `ungroup` | agrupa objetos sueltos / quita el grupo de primer nivel   | `group.rs`    |
 //!
 //! **Agregar una operación:** una variante en [`Op`] con su struct de parámetros (documentado con
 //! `///`, es lo que lee el agente), su función `fn(&mut Batch, &Struct) -> ToolResult<Effects>` en
@@ -32,9 +34,11 @@ mod bridges;
 mod clean;
 mod flatten;
 mod geom;
+mod group;
 mod modify;
 mod morph;
 mod polar;
+mod rename;
 mod shapes;
 mod split;
 pub mod stencil;
@@ -111,6 +115,13 @@ pub enum Op {
     /// Repeat objects around a center (circular array): count pieces in total over angle_deg,
     /// each one a real copy, all in one group.
     PolarArray(polar::PolarArrayOp),
+    /// Rename objects or groups without touching their geometry (`{"map": {"raw_3": "sonora"}}`).
+    Rename(rename::RenameOp),
+    /// Put loose objects in one top-level group so they move and arrange as one piece (no boolean
+    /// union needed).
+    Group(group::GroupOp),
+    /// Take objects out of their top-level group (a group id frees all its members).
+    Ungroup(group::UngroupOp),
 }
 
 impl Op {
@@ -134,6 +145,9 @@ impl Op {
             Op::Split(_) => "split",
             Op::FillHoles(_) => "fill_holes",
             Op::PolarArray(_) => "polar_array",
+            Op::Rename(_) => "rename",
+            Op::Group(_) => "group",
+            Op::Ungroup(_) => "ungroup",
         }
     }
 }
@@ -345,6 +359,9 @@ impl<'a> Batch<'a> {
                 Op::Split(p) => split::split(self, p),
                 Op::FillHoles(p) => clean::fill_holes(self, p),
                 Op::PolarArray(p) => polar::polar_array(self, p),
+                Op::Rename(p) => rename::rename(self, p),
+                Op::Group(p) => group::group(self, p),
+                Op::Ungroup(p) => group::ungroup(self, p),
             }
             .map_err(|e| fail_at(e.message().to_string()))?;
             if self.doc.objects.len() > MAX_OBJECTS {

@@ -17,6 +17,7 @@ use crate::fail;
 use crate::project::write_atomic;
 use crate::schema::schema_of;
 use crate::server::TlakuServer;
+use crate::state::SegParams;
 use algo::Rgb;
 use base64::Engine as _;
 use rmcp::ErrorData;
@@ -47,7 +48,8 @@ pub struct MaskSpec {
 pub struct SegmentInput {
     /// Image file in an allowed folder.
     pub path: String,
-    /// Number of color groups, 2 to 16. Default 6.
+    /// Number of color groups, 2 to 16. Default 6 (with write_masks: that of the last segmentation of
+    /// this image).
     pub clusters: Option<u32>,
     /// Only this part: `[x, y, w, h]` in original px, top-left origin. Masks get its size.
     pub region_px: Option<[u32; 4]>,
@@ -57,7 +59,8 @@ pub struct SegmentInput {
     pub smooth_px: Option<u32>,
     /// Smaller regions join their neighbor. Default 0.1% of the image.
     pub min_region_px: Option<u32>,
-    /// Step 2, SAME settings as step 1: one B/W PNG per entry (black = shape), back to front.
+    /// Step 2: one B/W PNG per entry (black = shape), back to front. Omit clusters, region_px,
+    /// y_weight, smooth_px and min_region_px to reuse step 1's (the reply says so).
     pub write_masks: Option<Vec<MaskSpec>>,
     /// Mask n = groups of masks n to the last (stacked layers).
     pub cumulative: Option<bool>,
@@ -122,6 +125,9 @@ pub struct SegmentOutput {
     pub preview_png_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub masks: Option<Vec<MaskOut>>,
+    /// Grouping settings taken from the previous segmentation of this image (write_masks without them).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reused_settings: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -176,6 +182,24 @@ fn build_mask(
     (buf, count, bbox)
 }
 
+/// El valor dado o, si falta, el de la segmentación anterior. Solo anota que se reusó lo que
+/// cambia el resultado: un valor igual al de fábrica sale igual sin reuso.
+fn pick<T: std::fmt::Debug + PartialEq>(
+    given: Option<T>,
+    prev: Option<T>,
+    default: Option<T>,
+    label: &str,
+    reused: &mut Vec<String>,
+) -> Option<T> {
+    if given.is_none()
+        && let Some(p) = &prev
+        && prev != default
+    {
+        reused.push(format!("{label} {p:?}"));
+    }
+    given.or(prev)
+}
+
 #[tool_router(router = segment_router, vis = "pub(crate)")]
 impl TlakuServer {
     #[tool(
@@ -183,9 +207,9 @@ impl TlakuServer {
         description = "Split an image into color regions (k-means in Lab, deterministic) for layered art such as a landscape by \
 depth, where tone levels of tlaku_trace_image are not enough. Changes no document. Step 1: give clusters (3 to 12), optionally \
 y_weight 0.3 to 0.6 (depth grows with height), region_px, smooth_px, min_region_px; the reply lists the groups numbered from the \
-top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: repeat the SAME \
-settings with write_masks [{name, clusters:[ids]}], back to front, and cumulative true for stacked layers (mask n = groups of masks \
-n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get \
+top of the image down (color, area %, box, mean height) and a preview PNG with the numbers; look at it. Step 2: call with the path \
+and write_masks [{name, clusters:[ids]}], back to front (omitted settings reuse the last segmentation of that image; different ones segment again), \
+and cumulative true for stacked layers (mask n = groups of masks n to the last). Each mask is a PNG, black = shape, the size of the region; trace each with tlaku_trace_image. Give width_mm (and at) to get \
 the image_frame_mm to pass so every layer keeps the same scale and position.",
         input_schema = schema_of::<SegmentInput>(),
         output_schema = schema_of::<SegmentOutput>(),
@@ -207,15 +231,66 @@ the image_frame_mm to pass so every layer keeps the same scale and position.",
 
 impl TlakuServer {
     fn segment_image_impl(&self, input: &SegmentInput) -> ToolResult<CallToolResult> {
-        let k = input.clusters.unwrap_or(6);
+        let file = self.shared.allowed.resolve_read(&input.path, IMPORT_EXTS)?;
+        let stamp = std::fs::metadata(&file)
+            .ok()
+            .and_then(|m| m.modified().ok().map(|t| (m.len(), t)));
+        // Con máscaras, lo que no se da se toma de la última segmentación de esta imagen.
+        let previous = if input.write_masks.is_some() {
+            self.shared
+                .workspace
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .last_segmentation(&file, stamp)
+        } else {
+            None
+        };
+        let mut reused: Vec<String> = Vec::new();
+        let prev = previous.as_ref();
+        let k_opt = pick(
+            input.clusters,
+            prev.map(|p| p.clusters),
+            Some(6),
+            "clusters",
+            &mut reused,
+        );
+        let y_opt = pick(
+            input.y_weight,
+            prev.map(|p| p.y_weight),
+            Some(0.0),
+            "y_weight",
+            &mut reused,
+        );
+        let smooth_opt = pick(
+            input.smooth_px,
+            prev.map(|p| p.smooth_px),
+            Some(2),
+            "smooth_px",
+            &mut reused,
+        );
+        let region_opt = pick(
+            input.region_px,
+            prev.and_then(|p| p.region_px),
+            None,
+            "region_px",
+            &mut reused,
+        );
+        let min_opt = pick(
+            input.min_region_px,
+            prev.and_then(|p| p.min_region_px),
+            None,
+            "min_region_px",
+            &mut reused,
+        );
+        let k = k_opt.unwrap_or(6);
         if !(2..=MAX_CLUSTERS).contains(&k) {
             fail!("clusters must be between 2 and {MAX_CLUSTERS} (got {k}).");
         }
-        let y_weight = input.y_weight.unwrap_or(0.0);
+        let y_weight = y_opt.unwrap_or(0.0);
         if !(0.0..=2.0).contains(&y_weight) {
             fail!("y_weight must be between 0 and 2 (got {y_weight}).");
         }
-        let smooth = input.smooth_px.unwrap_or(2);
+        let smooth = smooth_opt.unwrap_or(2);
         if smooth > 8 {
             fail!("smooth_px must be between 0 and 8 (got {smooth}).");
         }
@@ -246,8 +321,7 @@ impl TlakuServer {
             fail!("width_mm must be above 0.");
         }
 
-        // Archivo y decodificación con los límites de siempre.
-        let file = self.shared.allowed.resolve_read(&input.path, IMPORT_EXTS)?;
+        // Decodificación con los límites de siempre.
         let bytes =
             std::fs::read(&file).map_err(|e| ToolError::new(format!("{}: {e}", file.display())))?;
         let name = file
@@ -256,7 +330,7 @@ impl TlakuServer {
         let decoded = decode_checked(&bytes, &name)?;
         drop(bytes);
         let [ow, oh] = decoded.original_px;
-        let [rx, ry, rw, rh] = input.region_px.unwrap_or([0, 0, ow, oh]);
+        let [rx, ry, rw, rh] = region_opt.unwrap_or([0, 0, ow, oh]);
         if rw == 0
             || rh == 0
             || u64::from(rx) + u64::from(rw) > u64::from(ow)
@@ -295,9 +369,7 @@ impl TlakuServer {
         drop(rgba);
 
         let total = ww * wh;
-        let min_region = input
-            .min_region_px
-            .map_or_else(|| (total / 1000).max(8), |v| v as usize);
+        let min_region = min_opt.map_or_else(|| (total / 1000).max(8), |v| v as usize);
         let (labels, groups) = algo::segment(
             &pixels,
             ww,
@@ -334,6 +406,24 @@ impl TlakuServer {
             })
             .collect();
 
+        // Los ajustes quedan para el siguiente paso (las máscaras de esta imagen).
+        self.shared
+            .workspace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remember_segmentation(
+                &file,
+                stamp,
+                SegParams {
+                    clusters: k,
+                    region_px: region_opt,
+                    y_weight,
+                    smooth_px: smooth,
+                    min_region_px: min_opt,
+                },
+            );
+        let reused_settings = (!reused.is_empty()).then(|| reused.join(", "));
+
         let mut warnings: Vec<String> = Vec::new();
         if (groups.len() as u32) < k {
             warnings.push(format!(
@@ -365,7 +455,7 @@ impl TlakuServer {
                 {
                     fail!(
                         "Mask '{}': group {bad} does not exist; with these settings the groups are 1 to {}. \
-                         Repeat the settings of the call that gave you the numbers.",
+                         Use the numbers of the call whose settings apply (omit the settings to reuse the last ones).",
                         s.name,
                         groups.len()
                     );
@@ -443,6 +533,7 @@ impl TlakuServer {
             groups: group_out,
             preview_png_path: preview_path.as_ref().map(|p| p.display().to_string()),
             masks: (!masks_out.is_empty()).then_some(masks_out),
+            reused_settings,
             warnings,
         };
         let mut text = format!(
@@ -453,6 +544,11 @@ impl TlakuServer {
             text.push_str(&format!(
                 " {}: {} {}% height {}%;",
                 g.id, g.color, g.area_pct, g.mean_height_pct
+            ));
+        }
+        if let Some(r) = &out.reused_settings {
+            text.push_str(&format!(
+                " Settings reused from the last segmentation of this image: {r}."
             ));
         }
         if let Some(m) = &out.masks {

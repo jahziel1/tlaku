@@ -125,6 +125,9 @@
     split: op('split'),
     fillHoles: op('fill_holes'),
     polarArray: op('polar_array'),
+    rename: op('rename'),
+    group: op('group'),
+    ungroup: op('ungroup'),
     // El SVG va como texto en `svg`; `path` no se acepta (Rust lo rechaza): un script no lee archivos.
     importSvg: op('import_svg'),
   });

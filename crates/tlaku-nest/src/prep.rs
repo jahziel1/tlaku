@@ -8,7 +8,7 @@
 
 use crate::convex::convex_parts;
 use crate::geom::{Pt, Ring, bounds, clean_ring, make_ccw, signed_area, simplify_ring};
-use crate::region::{offset, weld};
+use crate::region::{inflate, offset, weld};
 use tlaku_core::Polyline;
 
 /// Tolerancia numérica (mm): las piezas pueden invadir la separación en este margen, lo que
@@ -100,7 +100,7 @@ pub fn prepare_piece(region: &[Polyline], spacing: f64, use_holes: bool) -> Opti
     let (simple, eps) = simplify_all(&rings, MAX_VERTS);
     let d = spacing / 2.0 + eps;
     let inflated = if d > 1e-9 {
-        offset_rings(&simple, d)
+        inflate(&simple, d, MITER_LIMIT)
     } else {
         simple
     };
@@ -206,4 +206,65 @@ pub fn prepare_container(
         net_area,
         origin: lo,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::poly;
+
+    /// Una astilla aguda no debe estirar la caja inflada más que la separación: antes la punta
+    /// en esquina crecía `d / sin(ángulo/2)` (decenas de mm) y la pieza no cabía en una hoja holgada.
+    #[test]
+    fn sharp_slivers_do_not_stretch_the_inflated_box() {
+        let big = poly(&[[0.0, 0.0], [190.0, 0.0], [190.0, 150.0], [0.0, 150.0]]);
+        let sliver = poly(&[[195.0, 100.0], [199.0, 100.0], [199.5, 140.0]]);
+        let sliver2 = poly(&[[10.0, 10.0], [10.5, 10.0], [10.2, 2.0]]);
+        for spacing in [1.0, 4.0, 10.0] {
+            let p = prepare_piece(
+                &[big.clone(), sliver.clone(), sliver2.clone()],
+                spacing,
+                false,
+            )
+            .unwrap();
+            let (lo, hi) = bounds(&p.parts).unwrap();
+            let d = spacing / 2.0;
+            // Caja real: x de 0 a 199.5, y de 0 a 150. Inflada d por lado (más el redondeo).
+            assert!(
+                hi[0] - lo[0] < 199.5 + 2.0 * d + 0.5,
+                "ancho {}",
+                hi[0] - lo[0]
+            );
+            assert!(
+                hi[1] - lo[1] < 150.0 + 2.0 * d + 0.5,
+                "alto {}",
+                hi[1] - lo[1]
+            );
+        }
+    }
+
+    /// Un rectángulo sigue inflándose exacto (esquinas en punta): los ajustes exactos no cambian.
+    #[test]
+    fn rectangle_inflates_exactly() {
+        let r = poly(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]]);
+        let p = prepare_piece(&[r], 4.0, false).unwrap();
+        let (lo, hi) = bounds(&p.parts).unwrap();
+        assert!((hi[0] - lo[0] - 24.0).abs() < 1e-6);
+        assert!((hi[1] - lo[1] - 14.0).abs() < 1e-6);
+    }
+
+    /// La punta de una aguja (8,5 grados) se recorta a 1,5 veces la mitad de la separación, no a 20.
+    #[test]
+    fn needle_tip_is_cut_at_one_and_a_half_times_the_half_spacing() {
+        let body = poly(&[[0.0, 0.0], [150.0, 0.0], [150.0, 150.0], [0.0, 150.0]]);
+        let needle = poly(&[[150.0, 70.0], [150.0, 76.0], [190.0, 73.0]]);
+        let p = prepare_piece(&[body, needle], 4.0, false).unwrap();
+        let (lo, hi) = bounds(&p.parts).unwrap();
+        // Real: x de 0 a 190. Inflada: 2 a la izquierda y 1,5 * 2 = 3 en la punta.
+        assert!(
+            (hi[0] - lo[0] - 195.0).abs() < 0.05,
+            "ancho {}",
+            hi[0] - lo[0]
+        );
+    }
 }
