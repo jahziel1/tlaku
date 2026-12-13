@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.12" date="2026-12-13">
+      <description>
+        <p>The AI assistant can rename pieces and group loose pieces so they move together, and remembers how it split a photo so it does not have to repeat the settings. The design check no longer reports a puzzle piece surrounded by its neighbors as a duplicate, and accepts pieces placed on an extra sheet of the row. Arranging no longer leaves out pieces with sharp tips, both in the app and in the assistant.</p>
+        <p xml:lang="es">El asistente con IA puede renombrar piezas y agrupar piezas sueltas para que se muevan juntas, y recuerda cómo separó una foto para no repetir los ajustes. La revisión del diseño ya no marca como duplicada una pieza de rompecabezas rodeada por sus vecinas, y acepta piezas puestas en una hoja más de la fila. El acomodo ya no deja fuera piezas con puntas agudas, tanto en la app como en el asistente.</p>
+      </description>
+    </release>
     <release version="0.1.11" date="2026-12-13">
       <description>
         <p>The AI assistant arranges parts on several sheets without leaving any out when the search runs out of time, and can put each layer on its own sheet with the same position so stacked layers line up. The bed and sheets are saved with the design. Imported SVG files keep the fill of each shape, so flattening a map with outline-only shapes no longer deletes the pieces.</p>
