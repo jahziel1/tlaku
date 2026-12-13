@@ -6,6 +6,12 @@
 //! la mayor área posible, así que las hojas intermedias salen llenas y la última lo que sobra.
 //! Una hoja de la lista donde no cabe ninguna pieza se salta sin gastar tiempo y no cuenta como
 //! usada.
+//!
+//! **El tiempo no deja piezas fuera.** `time_limit` reparte la búsqueda entre las hojas, pero si
+//! se acaba (o una hoja se pasa) mientras quedan piezas y hojas permitidas, las hojas que faltan
+//! se llenan con una sola pasada voraz sin tope de tiempo propio (con un tope de seguridad
+//! de [`GRACE`] por hoja). Así una pieza que cabe en una hoja vacía nunca queda fuera por falta
+//! de tiempo; solo la parada explícita (`stop`) corta de verdad.
 
 use crate::grouped::solve_grouped;
 use crate::solve::{all_genes, make_container, prepare};
@@ -14,6 +20,10 @@ use crate::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+/// Tope de seguridad de una hoja que se llena con una sola pasada voraz cuando ya se acabó el
+/// tiempo de búsqueda.
+const GRACE: Duration = Duration::from_secs(20);
 
 /// Entrada de [`nest_sheets`].
 #[derive(Debug, Clone)]
@@ -129,10 +139,21 @@ pub fn nest_sheets(
     let mut fresh = 0usize;
     let max_sheets = input.max_sheets.max(1);
 
+    // Sin tiempo de búsqueda: cada hoja que falta se llena con una sola evaluación.
+    let mut quick = false;
+    let quick_options = NestOptions {
+        max_evaluations: Some(1),
+        ..o.clone()
+    };
+
     while !remaining.is_empty() && snap.sheets.len() < max_sheets {
-        if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
+        if stop.load(Ordering::Relaxed) {
             snap.interrupted = true;
             break;
+        }
+        if !quick && Instant::now() >= deadline {
+            quick = true;
+            snap.interrupted = true;
         }
         let (index, container, area, from_list) = if next_list < input.sheets.len() {
             (next_list, &input.sheets[next_list], areas[next_list], true)
@@ -155,7 +176,12 @@ pub fn nest_sheets(
             .sum();
         let sheets_left = max_sheets - snap.sheets.len();
         let est = ((need / (area * 0.75).max(1e-9)).ceil() as usize).clamp(1, sheets_left);
-        let budget = (left / est as u32).max(left.min(Duration::from_millis(300)));
+        let budget = if quick {
+            GRACE
+        } else {
+            (left / est as u32).max(left.min(Duration::from_millis(300)))
+        };
+        let sheet_options = if quick { &quick_options } else { o };
 
         let slot = snap.sheets.len();
         let base_evals = evaluations;
@@ -185,7 +211,7 @@ pub fn nest_sheets(
                 &input.pieces,
                 &remaining,
                 container,
-                o,
+                sheet_options,
                 stop,
                 started,
                 budget,
@@ -212,7 +238,7 @@ pub fn nest_sheets(
         snap.unplaced = remaining.clone();
         snap.recompute();
         snap.revision += 1;
-        if out.interrupted && (stop.load(Ordering::Relaxed) || Instant::now() >= deadline) {
+        if out.interrupted && stop.load(Ordering::Relaxed) {
             snap.interrupted = true;
             break;
         }

@@ -600,3 +600,46 @@ fn el_sobrante_de_un_retazo_irregular_queda_dentro_del_retazo() {
         );
     }
 }
+
+#[test]
+fn sin_tiempo_de_busqueda_cada_hoja_permitida_se_llena_con_una_pasada() {
+    // El tiempo se acabó antes de empezar: antes de este arreglo no se colocaba nada (o solo las
+    // primeras hojas) y las piezas quedaban fuera aunque sobraran hojas.
+    let options = NestOptions {
+        time_limit: Duration::ZERO,
+        max_evaluations: None,
+        ..NestOptions::default()
+    };
+    let inp = sheets_input(
+        pieces_of(vec![(rect(80.0, 80.0), 5, PieceRotation::Inherit)]),
+        Vec::new(),
+        Some(NestContainer::Rect {
+            width: 100.0,
+            height: 100.0,
+        }),
+        5,
+        options,
+    );
+    let out = run_sheets(&inp);
+    assert_eq!(out.sheets.len(), 5);
+    assert_eq!(out.placed_count(), 5);
+    assert!(out.unplaced.is_empty(), "{:?}", out.unplaced);
+    assert!(out.interrupted, "se avisa que la búsqueda se cortó");
+}
+
+#[test]
+fn parar_a_mano_si_corta_el_reparto() {
+    let inp = sheets_input(
+        pieces_of(vec![(rect(80.0, 80.0), 3, PieceRotation::Inherit)]),
+        Vec::new(),
+        Some(NestContainer::Rect {
+            width: 100.0,
+            height: 100.0,
+        }),
+        3,
+        quick(),
+    );
+    let out = nest_sheets(&inp, &AtomicBool::new(true), &mut |_| {}).expect("válida");
+    assert!(out.interrupted);
+    assert_eq!(out.placed_count(), 0);
+}
