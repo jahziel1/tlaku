@@ -295,7 +295,7 @@ Lee el documento (no lo cambia) y devuelve un informe con `ok` (verdadero si no 
 - **Segmentos diminutos** y contornos que **se cruzan consigo mismos**.
 - **Capas con la salida apagada** que tienen objetos.
 
-Los avisos del mismo código y nivel se **agrupan**: con tres o más sale un solo hallazgo con `count`, los primeros ids, el total de mm para `shared_edge` y `duplicate`, un ejemplo y, si todos pedían lo mismo, un `fix_op` con todos los ids (un rompecabezas ya no da un `shared_edge` por pieza). `expand: true` los da uno por uno. Si algo es esperable (piezas que se tocan a propósito), `allow: ["shared_edge"]` lo deja de reportar y lo anota en `limitations`.
+Los avisos del mismo código y nivel se **agrupan**: con tres o más sale un solo hallazgo con `count`, los primeros ids, el total de mm para `shared_edge` y `duplicate`, un ejemplo y, si todos pedían lo mismo, un `fix_op` con todos los ids (un rompecabezas ya no da un `shared_edge` por pieza). `expand: true` los da uno por uno. Si algo es esperable (piezas que se tocan a propósito), `allow: ["shared_edge"]` lo deja de reportar y lo anota en `limitations`. Un objeto solo es `duplicate` (error, con `delete`) si **otro único objeto** lo cubre casi entero y él a su vez cubre casi entero a ese otro, es decir, una copia; una pieza rodeada por varios vecinos, o encajada en el hueco de otra, da `shared_edge` aunque todo su contorno se comparta.
 
 Una capa de más de 40 000 puntos (típico de un calco de foto) se revisa en una **copia simplificada** (tolerancia ligada al ancho mínimo; `limitations` dice cuál y con cuántos puntos) en vez de saltarse, tanto para los cuellos como para las autointersecciones; los cuellos se miden entonces con un error de unos 2× esa tolerancia.
 

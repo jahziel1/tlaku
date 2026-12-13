@@ -295,7 +295,7 @@ It reads the document (changes nothing) and returns a report with `ok` (true whe
 - **Tiny segments** and contours that **cross themselves**.
 - **Layers with output switched off** that hold objects.
 
-Issues with the same code and level are **grouped**: three or more come as a single finding with `count`, the first ids, the total mm for `shared_edge` and `duplicate`, an example and, if all asked for the same fix, one `fix_op` with every id (a puzzle no longer gives one `shared_edge` per piece). `expand: true` gives them one by one. If something is expected (pieces that touch on purpose), `allow: ["shared_edge"]` stops reporting it and notes it in `limitations`.
+Issues with the same code and level are **grouped**: three or more come as a single finding with `count`, the first ids, the total mm for `shared_edge` and `duplicate`, an example and, if all asked for the same fix, one `fix_op` with every id (a puzzle no longer gives one `shared_edge` per piece). `expand: true` gives them one by one. If something is expected (pieces that touch on purpose), `allow: ["shared_edge"]` stops reporting it and notes it in `limitations`. An object is only a `duplicate` (error, with `delete`) when **one single other object** covers almost all of it and is itself almost all covered by it, that is, a copy; a piece surrounded by several neighbours, or fitted into the hole of another, gives `shared_edge` even if its whole outline is shared.
 
 A layer of more than 40,000 points (typical of a photo trace) is checked on a **simplified copy** (tolerance tied to the minimum width; `limitations` says which and how many points) instead of being skipped, for both necks and self-crossings; necks are then measured with an error of about 2x that tolerance.
 

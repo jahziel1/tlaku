@@ -164,6 +164,81 @@ struct Piece {
     poly: Polyline,
 }
 
+/// Las piezas de una capa agrupadas por objeto, con su caja (para no comparar objetos lejanos).
+struct ObjGroups {
+    /// objeto -> (caja `[x0, y0, x1, y1]`, polilíneas)
+    by_obj: BTreeMap<usize, ([f64; 4], Vec<Polyline>)>,
+}
+
+impl ObjGroups {
+    fn new(pieces: &[Piece]) -> Self {
+        let mut by_obj: BTreeMap<usize, ([f64; 4], Vec<Polyline>)> = BTreeMap::new();
+        for pc in pieces {
+            let e = by_obj
+                .entry(pc.obj)
+                .or_insert(([f64::MAX, f64::MAX, f64::MIN, f64::MIN], Vec::new()));
+            for pt in &pc.poly.points {
+                e.0[0] = e.0[0].min(pt.x);
+                e.0[1] = e.0[1].min(pt.y);
+                e.0[2] = e.0[2].max(pt.x);
+                e.0[3] = e.0[3].max(pt.y);
+            }
+            e.1.push(pc.poly.clone());
+        }
+        Self { by_obj }
+    }
+}
+
+/// Fracción (0..1) del contorno de `target` que queda a menos de 0,01 mm del de `by` (que va
+/// primero, así que conserva sus líneas).
+fn covered_by(target: &[Polyline], by: &[Polyline]) -> f64 {
+    let mut polys: Vec<Polyline> = by.to_vec();
+    let first_target = polys.len();
+    polys.extend_from_slice(target);
+    let res = tlaku_geom::dedupe_paths(&polys, 0.01);
+    let (mut total, mut gone) = (0.0, 0.0);
+    for (i, poly) in polys.iter().enumerate().skip(first_target) {
+        let orig = length(poly);
+        let kept: f64 = res
+            .paths
+            .iter()
+            .zip(&res.origin)
+            .filter(|(_, o)| **o == i)
+            .map(|(q, _)| length(q))
+            .sum();
+        total += orig;
+        if res.changed[i] {
+            gone += (orig - kept).max(0.0);
+        }
+    }
+    if total > 0.0 { gone / total } else { 0.0 }
+}
+
+/// ¿Hay un único objeto que cubre el 90 % o más del contorno de `obj` y que, a su vez, queda
+/// cubierto en un 90 % o más por `obj`? Eso es una copia: sobra. Varios vecinos que se reparten el
+/// contorno, un vecino que solo comparte un borde o un objeto con un hueco del tamaño de `obj`
+/// (incrustación) no cumplen: son bordes compartidos.
+fn mutual_single_cover(groups: &ObjGroups, obj: usize) -> bool {
+    let Some((bb, mine)) = groups.by_obj.get(&obj) else {
+        return false;
+    };
+    let m = 0.05;
+    for (other, (ob, theirs)) in &groups.by_obj {
+        if *other == obj
+            || ob[0] > bb[2] + m
+            || ob[2] < bb[0] - m
+            || ob[1] > bb[3] + m
+            || ob[3] < bb[1] - m
+        {
+            continue;
+        }
+        if covered_by(mine, theirs) >= 0.9 && covered_by(theirs, mine) >= 0.9 {
+            return true;
+        }
+    }
+    false
+}
+
 fn length(p: &Polyline) -> f64 {
     let mut total: f64 = p.points.windows(2).map(|w| w[0].dist(w[1])).sum();
     if p.closed
@@ -822,12 +897,16 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
                     e.0 += (orig - kept).max(0.0);
                 }
             }
+            let groups = ObjGroups::new(pieces);
             for (obj, (gone, total)) in lost {
                 if gone <= 0.05 {
                     continue;
                 }
                 let o = &doc.objects[obj];
-                let whole = total > 0.0 && gone / total >= 0.9;
+                // «Duplicado» solo si sobra de verdad: un único objeto cubre casi todo su contorno
+                // (y viceversa: es una copia). Si lo perdido está repartido entre varios vecinos,
+                // o es una pieza encajada en el hueco de otra, es un borde compartido.
+                let whole = total > 0.0 && gone / total >= 0.9 && mutual_single_cover(&groups, obj);
                 let (severity, code, message, fix, fix_op) = if whole {
                     (
                         Severity::Error,
