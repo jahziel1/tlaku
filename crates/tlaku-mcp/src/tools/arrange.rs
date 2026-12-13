@@ -696,8 +696,8 @@ fn union_box(doc: &Document, ids: &[String]) -> Option<BBox> {
 }
 
 /// Aviso para la IA que quería «una capa por hoja» y dejó que `nest` las mezclara: el documento
-/// tiene al menos 2 capas con cajas de tamaño parecido (lo típico de capas apiladas) y alguna hoja
-/// recibió piezas de varias capas.
+/// tiene al menos 2 capas con cajas de tamaño parecido o una encima de otra (lo típico de capas
+/// apiladas) y alguna hoja recibió piezas de varias capas.
 fn mixed_layers_note(doc: &Document, pieces: &[Piece], sol: &Solution) -> Option<String> {
     let layer_of = |p: &Piece| doc.objects[p.members[0]].layer;
     let mut layers: Vec<(tlaku_core::Rgb, Option<tlaku_core::Bounds>)> = Vec::new();
@@ -716,12 +716,14 @@ fn mixed_layers_note(doc: &Document, pieces: &[Piece], sol: &Solution) -> Option
     if layers.len() < 2 {
         return None;
     }
+    let boxes: Vec<tlaku_core::Bounds> = layers.iter().filter_map(|(_, b)| *b).collect();
     let (mut w_lo, mut w_hi, mut h_lo, mut h_hi) = (f64::MAX, 0.0f64, f64::MAX, 0.0f64);
-    for b in layers.iter().filter_map(|(_, b)| b.as_ref()) {
+    for b in &boxes {
         let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
         (w_lo, w_hi, h_lo, h_hi) = (w_lo.min(w), w_hi.max(w), h_lo.min(h), h_hi.max(h));
     }
-    if w_hi <= 0.0 || h_hi <= 0.0 || w_lo / w_hi < 0.6 || h_lo / h_hi < 0.6 {
+    let similar = w_hi > 0.0 && h_hi > 0.0 && w_lo / w_hi >= 0.6 && h_lo / h_hi >= 0.6;
+    if !similar && !stacked(&boxes) {
         return None;
     }
     // ¿Alguna hoja con piezas de dos capas distintas?
@@ -744,11 +746,26 @@ fn mixed_layers_note(doc: &Document, pieces: &[Piece], sol: &Solution) -> Option
         .map(|(l, _)| crate::describe::layer_name(doc, *l))
         .collect();
     Some(format!(
-        "The document has {} layers ({}{}) whose pieces have similar size, and {mixed} sheet(s) got pieces of more than one layer. If these are stacked layers that must be cut one per sheet (kept in register), run it again with per_sheet \"layer\" (one sheet per document layer) or per_sheet \"group\" (one sheet per top-level group or object).",
+        "The document has {} layers ({}{}) that look stacked (similar size or one over another), and {mixed} sheet(s) got pieces of more than one layer. If these are stacked layers that must be cut one per sheet (kept in register), run it again with per_sheet \"layer\" (one sheet per document layer) or per_sheet \"group\" (one sheet per top-level group or object).",
         layers.len(),
         names.join(", "),
         if layers.len() > 6 { ", ..." } else { "" }
     ))
+}
+
+/// ¿Hay dos capas una encima de otra? Sus cajas originales se solapan en al menos la mitad del área
+/// de la menor (por ejemplo, el primer plano de un paisaje dentro del marco del cielo), aunque sus
+/// tamaños sean muy distintos.
+fn stacked(boxes: &[tlaku_core::Bounds]) -> bool {
+    let area = |b: &tlaku_core::Bounds| (b.max.x - b.min.x).max(0.0) * (b.max.y - b.min.y).max(0.0);
+    boxes.iter().enumerate().any(|(i, a)| {
+        boxes[i + 1..].iter().any(|b| {
+            let w = a.max.x.min(b.max.x) - a.min.x.max(b.min.x);
+            let h = a.max.y.min(b.max.y) - a.min.y.max(b.min.y);
+            let small = area(a).min(area(b));
+            w > 0.0 && h > 0.0 && small > 0.0 && w * h >= 0.5 * small
+        })
+    })
 }
 
 fn list(v: &[String]) -> String {

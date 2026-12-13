@@ -351,3 +351,32 @@ async fn import_design_fit_to_sizes_by_the_content_not_the_sea() {
     near(land[2] - land[0], 50.0, "tierra");
     near(land[0], 10.0, "la caja de la tierra va en at");
 }
+
+#[tokio::test]
+async fn arrange_suggests_per_sheet_for_stacked_layers_of_different_size() {
+    // Como el paisaje: el cielo es el marco entero y el primer plano, mucho más bajo, va dentro.
+    let mut c = Client::start(&[]).await;
+    let d = c
+        .ok("tlaku_open_document", json!({"bed_mm": [300, 300]}))
+        .await["doc_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ops = json!([
+        {"op": "add_shape", "id": "sky", "shape": "path", "d": r(0.0, 0.0, 200.0, 150.0)},
+        {"op": "set_layer", "ids": ["sky"], "layer": "Cielo"},
+        {"op": "add_shape", "id": "fore", "shape": "path", "d": r(0.0, 0.0, 200.0, 70.0)},
+        {"op": "set_layer", "ids": ["fore"], "layer": "Primer plano"},
+    ]);
+    c.ok("tlaku_apply_ops", json!({"doc_id": d, "ops": ops}))
+        .await;
+    let rep = c
+        .ok(
+            "tlaku_arrange",
+            json!({"doc_id": d, "sheet_mm": [300, 300], "max_sheets": 2, "dry_run": true, "time_limit_s": 2}),
+        )
+        .await;
+    assert_eq!(rep["sheets_used"], json!(1), "{rep}");
+    let w = rep["warnings"].to_string();
+    assert!(w.contains("per_sheet") && w.contains("Cielo"), "{w}");
+}
