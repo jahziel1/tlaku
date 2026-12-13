@@ -42,7 +42,9 @@ pub struct ImportDesignInput {
     /// Bottom-left corner `[x, y]` in mm of the box of everything imported. Default `[0, 0]`.
     pub at: Option<[f64; 2]>,
     /// Scale everything proportionally so its box is this wide (mm). Give this or height_mm, or
-    /// neither to keep the real size of the file.
+    /// neither to keep the real size of the file. The box is that of everything imported (a sea or
+    /// background element included): to size by the real content use fit_to (SVG) or leave the
+    /// background out with skip.
     pub width_mm: Option<f64>,
     /// Scale everything proportionally so its box is this tall (mm).
     pub height_mm: Option<f64>,
@@ -61,6 +63,11 @@ pub struct ImportDesignInput {
     pub only: Option<Vec<String>>,
     /// SVG only: leave out elements with these names (same rules as only): labels, sea...
     pub skip: Option<Vec<String>>,
+    /// SVG only: size and place by the box of these elements only (same names as only; `abc*` is a
+    /// prefix). width_mm/height_mm and `at` refer to that box and everything else imported is
+    /// scaled by the same factor, so a sea or frame element does not distort the scale. Implies
+    /// one_object_per_element.
+    pub fit_to: Option<Vec<String>>,
     /// List every created id and name (default: the first 20 ids, 100 names).
     pub full_ids: Option<bool>,
     /// Revision you based the call on; if the document moved on, the call fails with a conflict.
@@ -116,7 +123,8 @@ impl TlakuServer {
         name = "tlaku_import_design",
         description = "Put a vector design file (SVG, DXF, PDF, AI, LBRN) into an open document as ONE undoable step; works \
 on app-linked documents too. Give the file (path, inside an allowed folder), where its bottom-left corner goes (at, mm) and \
-optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file). Without layer, objects go to one \
+optionally width_mm OR height_mm to scale it proportionally (default: the real size of the file; the box includes a sea or background element: \
+leave it out with skip, or size by the real content with fit_to). Without layer, objects go to one \
 layer per color of the file; with layer, all of them to that layer. SVG: only/skip import just some named elements. \
 The reply counts loose pieces and holes. Returns the ids, group, layers and box in mm. For a bitmap \
 use tlaku_import_image (to engrave) or tlaku_trace_image (to get outlines).",
@@ -235,7 +243,9 @@ impl TlakuServer {
             d.check_base(input.base_revision)?;
             let filtered = input.only.as_ref().is_some_and(|v| !v.is_empty())
                 || input.skip.as_ref().is_some_and(|v| !v.is_empty());
-            let per_element = input.one_object_per_element.unwrap_or(false) || filtered;
+            let fit_to = input.fit_to.as_deref().filter(|v| !v.is_empty());
+            let per_element =
+                input.one_object_per_element.unwrap_or(false) || filtered || fit_to.is_some();
             let (imported, mut names) = crate::project::import_untrusted_named(&file, per_element)?;
             let mut warnings = imported.warnings;
             let mut objects = imported.objects;
@@ -252,12 +262,16 @@ impl TlakuServer {
             if objects.is_empty() {
                 fail!("The file has nothing to import.");
             }
-            let Some(src_box) = objects
+            let Some(all_box) = objects
                 .iter()
                 .filter_map(|o| o.bounds())
                 .reduce(tlaku_doc::union)
             else {
                 fail!("The file has no shapes that draw anything.");
+            };
+            let src_box = match fit_to {
+                Some(f) => crate::ops::fit_box(&objects, &names, f)?,
+                None => all_box,
             };
             let (src_w, src_h) = (src_box.max.x - src_box.min.x, src_box.max.y - src_box.min.y);
             let k = match wanted {

@@ -64,8 +64,12 @@ pub enum RotationArg {
 pub enum PerSheetArg {
     /// Nest freely (default).
     Nest,
-    /// Each top-level group (or loose object) on its own sheet.
+    /// One sheet per top-level group (or loose object): one layer per sheet for stacked layers.
     Group,
+    /// One sheet per document layer (colour layer): every piece of a layer goes on the same sheet,
+    /// one sheet per layer, all moved as one block (stacked layers kept in register). A group that
+    /// spans several layers goes with the layer of its first object.
+    Layer,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -85,9 +89,12 @@ pub struct ArrangeInput {
     /// Rotations the pieces may use: none, quarter (default), grain, step or free. Quarter may turn
     /// any piece; use none to keep every piece's orientation (stacked layers).
     pub allow_rotation: Option<RotationArg>,
-    /// `group`: one sheet per top-level group (or loose object) for stacked layers. The whole set moves
-    /// as ONE block, so every group keeps the same position and rotation on its sheet (registration).
-    /// Sheets used = groups; copies, spacing and time_limit_s do not apply. Default `nest`.
+    /// One layer per sheet, for stacked layers (a landscape cut in layers, laminated or registered
+    /// sheets). `group`: one sheet per top-level group (or loose object); `layer`: one sheet per
+    /// document layer (colour layer). The whole set moves as ONE block, so every layer keeps the
+    /// same position and rotation on its sheet (registration). Sheets used = groups or layers;
+    /// copies, spacing and time_limit_s do not apply. Default `nest` (free nesting: layers can end
+    /// up together on one sheet).
     pub per_sheet: Option<PerSheetArg>,
     /// Angle step in degrees (1 to 180) for allow_rotation `step`. Default 15.
     pub rotation_step_deg: Option<f64>,
@@ -333,7 +340,7 @@ struct Plan {
     copies: u32,
     max_sheets: u32,
     time: Duration,
-    per_group: bool,
+    per_sheet: PerSheetArg,
     /// `max_sheets` lo pidió el agente (no es el valor por omisión).
     max_sheets_given: bool,
     /// Giros que puede probar el bloque entero con `per_sheet: group` (grados).
@@ -377,10 +384,10 @@ fn plan_of(input: &ArrangeInput, bed: [f64; 2]) -> ToolResult<Plan> {
         RotationArg::Step => (Rotations::Step(step), false),
         RotationArg::Free => (Rotations::Free, false),
     };
-    let per_group = input.per_sheet == Some(PerSheetArg::Group);
-    if per_group && copies != 1 {
+    let per_sheet = input.per_sheet.unwrap_or(PerSheetArg::Nest);
+    if per_sheet != PerSheetArg::Nest && copies != 1 {
         fail!(
-            "copies does not apply with per_sheet group (each group already gets its own sheet)."
+            "copies does not apply with per_sheet group or layer (each group or layer already gets its own sheet)."
         );
     }
     let block_angles: &'static [f64] = match mode {
@@ -397,7 +404,7 @@ fn plan_of(input: &ArrangeInput, bed: [f64; 2]) -> ToolResult<Plan> {
         copies,
         max_sheets,
         time: Duration::from_secs_f64(time_s),
-        per_group,
+        per_sheet,
         max_sheets_given: input.max_sheets.is_some(),
         block_angles,
     })
@@ -405,6 +412,8 @@ fn plan_of(input: &ArrangeInput, bed: [f64; 2]) -> ToolResult<Plan> {
 
 /// Una colocación lista para aplicar: pieza, copia y la afín (con el traslado de su hoja).
 struct Spot {
+    /// Hoja (0 = la primera) en la que cae.
+    sheet: usize,
     piece: usize,
     copy: u32,
     transform: Transform,
@@ -473,6 +482,7 @@ fn solve(plan: &Plan, doc: &Document, pieces: &[Piece]) -> ToolResult<Solution> 
             let mut t = p.transform;
             t[4] += dx;
             spots.push(Spot {
+                sheet: k,
                 piece: p.piece,
                 copy: p.copy,
                 transform: t,
@@ -487,20 +497,48 @@ fn solve(plan: &Plan, doc: &Document, pieces: &[Piece]) -> ToolResult<Solution> 
     })
 }
 
-/// `per_sheet: group`: una hoja por pieza, con todo el conjunto movido como UN bloque. La caja de
-/// todas las piezas juntas se lleva a la esquina (margen, margen) de cada hoja con el mismo giro, así
-/// cada pieza queda en la misma posición relativa de su hoja y las hojas cortadas coinciden al apilarse.
+/// `per_sheet: group` o `layer`: una hoja por grupo (pieza) o por capa del documento, con todo el
+/// conjunto movido como UN bloque. La caja de todas las piezas juntas se lleva a la esquina (margen,
+/// margen) de cada hoja con el mismo giro, así cada pieza queda en la misma posición relativa de su
+/// hoja y las hojas cortadas coinciden al apilarse.
 fn solve_per_group(plan: &Plan, doc: &Document, pieces: &[Piece]) -> ToolResult<Solution> {
-    let n = pieces.len();
+    // Hoja de cada pieza: la suya (grupo) o la de la capa de su primer objeto, en el orden en que
+    // aparecen las capas.
+    let mut layers: Vec<tlaku_core::Rgb> = Vec::new();
+    let sheet_of: Vec<usize> = if plan.per_sheet == PerSheetArg::Layer {
+        pieces
+            .iter()
+            .map(|p| {
+                let l = doc.objects[p.members[0]].layer;
+                layers.iter().position(|x| *x == l).unwrap_or_else(|| {
+                    layers.push(l);
+                    layers.len() - 1
+                })
+            })
+            .collect()
+    } else {
+        (0..pieces.len()).collect()
+    };
+    let n = sheet_of.iter().copied().max().map_or(0, |m| m + 1);
+    let unit = if plan.per_sheet == PerSheetArg::Layer {
+        "layer"
+    } else {
+        "group or object"
+    };
     if plan.max_sheets_given && n > plan.max_sheets as usize {
         fail!(
-            "per_sheet group needs {n} sheets (one per group or object) but max_sheets is {}. Raise max_sheets or arrange fewer groups with ids.",
+            "per_sheet {} needs {n} sheets (one per {unit}) but max_sheets is {}. Raise max_sheets or arrange fewer groups with ids.",
+            if plan.per_sheet == PerSheetArg::Layer {
+                "layer"
+            } else {
+                "group"
+            },
             plan.max_sheets
         );
     }
     if n > MAX_SHEETS as usize {
         fail!(
-            "per_sheet group needs {n} sheets, the most is {MAX_SHEETS}. Arrange fewer groups with ids."
+            "per_sheet needs {n} sheets (one per {unit}), the most is {MAX_SHEETS}. Arrange fewer groups with ids."
         );
     }
     let mut lo = [f64::INFINITY; 2];
@@ -557,21 +595,24 @@ fn solve_per_group(plan: &Plan, doc: &Document, pieces: &[Piece]) -> ToolResult<
             }
         );
     };
-    let mut spots = Vec::with_capacity(n);
+    let mut spots = Vec::with_capacity(pieces.len());
     let mut sheets = Vec::with_capacity(n);
-    for k in 0..n {
-        let dx = k as f64 * (w + SHEET_GAP_MM);
+    for (piece, &k) in sheet_of.iter().enumerate() {
         let mut t = base;
-        t[4] += dx;
+        t[4] += k as f64 * (w + SHEET_GAP_MM);
         spots.push(Spot {
-            piece: k,
+            sheet: k,
+            piece,
             copy: 0,
             transform: t,
         });
+    }
+    for k in 0..n {
+        let dx = k as f64 * (w + SHEET_GAP_MM);
         sheets.push(SheetOut {
             index: k,
             bbox_mm: [r3(dx), 0.0, r3(dx + w), r3(h)],
-            placed: 1,
+            placed: sheet_of.iter().filter(|&&s| s == k).count(),
             // Del recuadro del bloque, no del área real de la pieza.
             utilization_pct: r3(size[0] * size[1] / (w * h) * 100.0),
         });
@@ -654,6 +695,62 @@ fn union_box(doc: &Document, ids: &[String]) -> Option<BBox> {
         .map(|b| bbox_of(&b))
 }
 
+/// Aviso para la IA que quería «una capa por hoja» y dejó que `nest` las mezclara: el documento
+/// tiene al menos 2 capas con cajas de tamaño parecido (lo típico de capas apiladas) y alguna hoja
+/// recibió piezas de varias capas.
+fn mixed_layers_note(doc: &Document, pieces: &[Piece], sol: &Solution) -> Option<String> {
+    let layer_of = |p: &Piece| doc.objects[p.members[0]].layer;
+    let mut layers: Vec<(tlaku_core::Rgb, Option<tlaku_core::Bounds>)> = Vec::new();
+    for p in pieces {
+        let l = layer_of(p);
+        let b = p
+            .members
+            .iter()
+            .filter_map(|&j| doc.objects[j].bounds())
+            .reduce(tlaku_doc::union);
+        match layers.iter_mut().find(|(x, _)| *x == l) {
+            Some((_, acc)) => *acc = [*acc, b].into_iter().flatten().reduce(tlaku_doc::union),
+            None => layers.push((l, b)),
+        }
+    }
+    if layers.len() < 2 {
+        return None;
+    }
+    let (mut w_lo, mut w_hi, mut h_lo, mut h_hi) = (f64::MAX, 0.0f64, f64::MAX, 0.0f64);
+    for b in layers.iter().filter_map(|(_, b)| b.as_ref()) {
+        let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
+        (w_lo, w_hi, h_lo, h_hi) = (w_lo.min(w), w_hi.max(w), h_lo.min(h), h_hi.max(h));
+    }
+    if w_hi <= 0.0 || h_hi <= 0.0 || w_lo / w_hi < 0.6 || h_lo / h_hi < 0.6 {
+        return None;
+    }
+    // ¿Alguna hoja con piezas de dos capas distintas?
+    let mut per_sheet: Vec<Vec<tlaku_core::Rgb>> = vec![Vec::new(); sol.sheets.len()];
+    for sp in &sol.spots {
+        let l = layer_of(&pieces[sp.piece]);
+        if let Some(v) = per_sheet.get_mut(sp.sheet)
+            && !v.contains(&l)
+        {
+            v.push(l);
+        }
+    }
+    let mixed = per_sheet.iter().filter(|v| v.len() > 1).count();
+    if mixed == 0 {
+        return None;
+    }
+    let names: Vec<String> = layers
+        .iter()
+        .take(6)
+        .map(|(l, _)| crate::describe::layer_name(doc, *l))
+        .collect();
+    Some(format!(
+        "The document has {} layers ({}{}) whose pieces have similar size, and {mixed} sheet(s) got pieces of more than one layer. If these are stacked layers that must be cut one per sheet (kept in register), run it again with per_sheet \"layer\" (one sheet per document layer) or per_sheet \"group\" (one sheet per top-level group or object).",
+        layers.len(),
+        names.join(", "),
+        if layers.len() > 6 { ", ..." } else { "" }
+    ))
+}
+
 fn list(v: &[String]) -> String {
     if v.is_empty() {
         "-".to_string()
@@ -673,7 +770,8 @@ Each object, or each whole group, is one piece; it may be rotated (allow_rotatio
 spacing_mm apart from the others. Closed shapes only. Pieces that do not fit stay where they were and are listed in unplaced_ids: \
 raise max_sheets, enlarge sheet_mm or shrink them. copies places N copies of every piece (new objects). Other objects of the \
 document are not avoided, so pass ids or arrange everything. The reply gives how many fit, sheets used, utilization in percent \
-and the new box in mm. ONE undo step (tlaku_undo); pass base_revision to detect concurrent changes and dry_run to preview. \
+and the new box in mm. For STACKED LAYERS (one layer per sheet, kept in register) pass per_sheet \"layer\" (one sheet per document \
+layer) or \"group\" (one sheet per top-level group or object); the default \"nest\" mixes layers on the same sheet. ONE undo step (tlaku_undo); pass base_revision to detect concurrent changes and dry_run to preview. \
 Units mm, origin bottom-left, Y up.",
         input_schema = schema_of::<ArrangeInput>(),
         output_schema = schema_of::<ArrangeOutput>(),
@@ -714,10 +812,11 @@ impl TlakuServer {
         // 2. Cálculo (CPU) en un hilo aparte.
         let multi_sheet = plan.max_sheets > 1;
         let sheet_size = plan.sheet;
+        let (per_sheet, copies) = (plan.per_sheet, plan.copies);
         let (sol, pieces) = {
             let doc = doc.clone();
             tokio::task::spawn_blocking(move || {
-                let sol = if plan.per_group {
+                let sol = if plan.per_sheet != PerSheetArg::Nest {
                     solve_per_group(&plan, &doc, &pieces)?
                 } else {
                     solve(&plan, &doc, &pieces)?
@@ -761,6 +860,9 @@ impl TlakuServer {
                 ));
             }
             warnings.push(w);
+        }
+        if per_sheet == PerSheetArg::Nest && copies == 1 {
+            warnings.extend(mixed_layers_note(&doc, &pieces, &sol));
         }
         if !skipped.is_empty() {
             let ids: Vec<String> = skipped.iter().map(|s| s.id.clone()).collect();

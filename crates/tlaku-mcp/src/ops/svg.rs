@@ -46,9 +46,16 @@ pub struct ImportSvg {
     /// Leave out elements with these names (same rules as only).
     pub skip: Option<Vec<String>>,
     /// Scale proportionally so the box is this wide (mm), e.g. an SVG in px. Not with height_mm.
+    /// The box is that of everything imported (a background or sea element included): to size by
+    /// the real content use fit_to, or leave the background out with skip.
     pub width_mm: Option<f64>,
     /// Scale proportionally so the box is this tall (mm).
     pub height_mm: Option<f64>,
+    /// Size and place by the box of these elements only (same names as only; `abc*` is a prefix):
+    /// width_mm/height_mm and `at` refer to that box, and everything else imported is scaled by
+    /// the same factor (a sea or frame element does not distort the scale). Implies
+    /// one_object_per_element.
+    pub fit_to: Option<Vec<String>>,
 }
 
 /// Una pieza de `only`/`skip`: el nombre exacto o, si acaba en `*`, un prefijo.
@@ -57,6 +64,39 @@ fn name_matches(patterns: &[String], name: &str) -> bool {
         Some(prefix) => name.starts_with(prefix),
         None => p == name,
     })
+}
+
+/// Caja de los objetos cuyo nombre pide `fit_to` (en el sistema del SVG, antes de escalar). Falla,
+/// con una muestra de los nombres, si ninguno coincide.
+pub fn fit_box(
+    objects: &[DesignObject],
+    names: &[ElInfo],
+    fit_to: &[String],
+) -> ToolResult<tlaku_core::Bounds> {
+    let hit = objects
+        .iter()
+        .zip(names)
+        .filter(|(_, n)| n.name.as_deref().is_some_and(|n| name_matches(fit_to, n)))
+        .filter_map(|(o, _)| o.bounds())
+        .reduce(tlaku_doc::union);
+    match hit {
+        Some(b) => Ok(b),
+        None => {
+            let sample: Vec<&str> = names
+                .iter()
+                .filter_map(|n| n.name.as_deref())
+                .take(12)
+                .collect();
+            fail!(
+                "No imported element matches fit_to. {}",
+                if sample.is_empty() {
+                    "The SVG has no element names (id, inkscape:label, title).".to_string()
+                } else {
+                    format!("Names in the file (first 12): {}.", sample.join(", "))
+                }
+            )
+        }
+    }
 }
 
 /// Deja solo los objetos que piden `only` y `skip` (por el nombre de su elemento SVG). Falla, con
@@ -190,7 +230,8 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     check_id(base)?;
     let filtered = p.only.as_ref().is_some_and(|v| !v.is_empty())
         || p.skip.as_ref().is_some_and(|v| !v.is_empty());
-    let per_element = p.one_object_per_element.unwrap_or(false) || filtered;
+    let fit_to = p.fit_to.as_deref().filter(|v| !v.is_empty());
+    let per_element = p.one_object_per_element.unwrap_or(false) || filtered || fit_to.is_some();
     let (result, names) = match (&p.svg, &p.path) {
         (Some(text), None) => {
             if text.len() > MAX_SVG_BYTES {
@@ -258,10 +299,13 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
     {
         fail!("at must be two finite numbers [x, y] in mm.");
     }
-    let bounds = objects
-        .iter()
-        .filter_map(|o| o.bounds())
-        .reduce(tlaku_doc::union);
+    let bounds = match fit_to {
+        Some(f) => Some(fit_box(&objects, &names, f)?),
+        None => objects
+            .iter()
+            .filter_map(|o| o.bounds())
+            .reduce(tlaku_doc::union),
+    };
     let mut scaled_note = None;
     if let Some(bb) = bounds
         && (p.at.is_some() || wanted.is_some())
@@ -288,8 +332,13 @@ pub fn import_svg(b: &mut Batch, p: &ImportSvg) -> ToolResult<Effects> {
         }
         if wanted.is_some() {
             scaled_note = Some(format!(
-                "Scaled by {:.4} (file box {:.2} x {:.2} mm -> {:.2} x {:.2} mm).",
+                "Scaled by {:.4} ({} {:.2} x {:.2} mm -> {:.2} x {:.2} mm).",
                 k,
+                if fit_to.is_some() {
+                    "fit_to box"
+                } else {
+                    "file box"
+                },
                 w,
                 h,
                 w * k,
