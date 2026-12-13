@@ -53,7 +53,8 @@ jobs:
       - name: Instalar Xvfb y el gestor de ventanas
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb openbox wmctrl
+          # El AppImage no trae las bibliotecas de gráficos del sistema (EGL, GL, GBM).
+          sudo apt-get install -y -q xvfb openbox wmctrl libegl1 libgl1 libgles2 libgbm1
 
       - name: Abrir la app dos veces detrás del proxy
         run: |
@@ -81,6 +82,10 @@ jobs:
             "$RUNNER_TEMP/app/squashfs-root/AppRun" > "$RUNNER_TEMP/app$n.log" 2>&1 &
             local pid=$!
             sleep "$wait_s"
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::corrida $n: la app no arrancó o se cayó sola"; tail -n 20 "$RUNNER_TEMP/app$n.log"
+              return 1
+            fi
             wmctrl -l | tee "$RUNNER_TEMP/ventanas$n.txt"
             wmctrl -c "Tlaku" || true
             for _ in $(seq 1 30); do
