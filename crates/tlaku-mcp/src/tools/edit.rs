@@ -199,7 +199,7 @@ impl TlakuServer {
 leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape \
 (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an \
 allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), \
-offset, morph, close, delete, duplicate, set_layer. Ids are readable names you choose or the server generates; later \
+offset, morph, close, delete, duplicate, set_layer, rename. Ids are readable names you choose or the server generates; later \
 operations in the same batch can use them, a group id (or `prefix_*`) selects many objects. Pass base_revision to detect \
 concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids \
 created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",

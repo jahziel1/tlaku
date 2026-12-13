@@ -587,3 +587,16 @@ fn import_svg_in_a_script_matches_the_mcp_op_by_hand() {
     .unwrap();
     assert_eq!(json_of(&r.document), json_of(&batch.doc));
 }
+
+#[test]
+fn rename_is_available_to_scripts_and_the_new_id_chains() {
+    let src = script(
+        "const a = tlaku.ops.addShape({ shape: 'rect', w_mm: 10, h_mm: 10, at: [0, 0] });\n\
+         tlaku.ops.rename({ map: { [a]: 'sonora' } });\n\
+         tlaku.ops.transform({ ids: 'sonora', move_mm: [5, 0] });",
+    );
+    let r = run_on(&src, &Document::default(), &[], &Limits::default())
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(r.document.objects.len(), 1);
+    assert_eq!(r.document.objects[0].id, "sonora");
+}

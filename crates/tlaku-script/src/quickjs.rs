@@ -169,6 +169,15 @@ impl State {
             "add_shape" | "add_text" | "import_svg" => own(obj, "id", self),
             "boolean" | "offset" => own(obj, "result", self),
             "duplicate" => self.assign_duplicate(obj),
+            // Los ids nuevos quedan reservados para que `fresh` no los repita.
+            "rename" => {
+                if let Some(Json::Object(map)) = obj.get("map") {
+                    for s in map.values().filter_map(Json::as_str) {
+                        self.used.insert(s.to_string());
+                    }
+                }
+                Json::Null
+            }
             _ => Json::Null,
         }
     }
