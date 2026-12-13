@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.11" date="2026-12-13">
+      <description>
+        <p>The AI assistant arranges parts on several sheets without leaving any out when the search runs out of time, and can put each layer on its own sheet with the same position so stacked layers line up. The bed and sheets are saved with the design. Imported SVG files keep the fill of each shape, so flattening a map with outline-only shapes no longer deletes the pieces.</p>
+        <p xml:lang="es">El asistente con IA acomoda piezas en varias hojas sin dejar ninguna fuera cuando se acaba el tiempo de búsqueda, y puede poner cada capa en su propia hoja en la misma posición para que las capas apiladas coincidan. La cama y las hojas se guardan con el diseño. Los SVG importados conservan el relleno de cada forma, así que aplanar un mapa con formas de solo contorno ya no borra las piezas.</p>
+      </description>
+    </release>
     <release version="0.1.10" date="2026-12-12">
       <description>
         <p>The AI assistant can split a photo into regions by color and depth (for example sky, mountains and ground) and trace each one into its own layer, aligned with the original image. Its comparison with the reference image is more honest, its design check groups repeated warnings and handles heavy designs and several sheets, and its previews can show chosen layers and the dithering. Imported images get an image layer, imports can include or skip layers, and the new flatten operation trims stacked shapes so each one keeps only its visible part.</p>
