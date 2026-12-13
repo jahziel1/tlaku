@@ -600,3 +600,25 @@ fn rename_is_available_to_scripts_and_the_new_id_chains() {
     assert_eq!(r.document.objects.len(), 1);
     assert_eq!(r.document.objects[0].id, "sonora");
 }
+
+#[test]
+fn group_and_ungroup_are_available_to_scripts() {
+    let src = script(
+        "const a = tlaku.ops.addShape({ shape: 'rect', w_mm: 10, h_mm: 10, at: [0, 0] });\n\
+         const b = tlaku.ops.addShape({ shape: 'rect', w_mm: 10, h_mm: 10, at: [20, 0] });\n\
+         tlaku.ops.group({ ids: [a, b], name: 'par' });\n\
+         tlaku.ops.transform({ ids: 'par', move_mm: [5, 0] });\n\
+         tlaku.ops.ungroup({ ids: [b] });",
+    );
+    let r = run_on(&src, &Document::default(), &[], &Limits::default())
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let o = &r.document.objects;
+    assert_eq!(o.len(), 2);
+    assert_eq!(o[0].group.as_deref(), Some("par"));
+    assert_eq!(o[1].group, None);
+    assert!(
+        (o[1].transform[4] - 5.0).abs() < 1e-9,
+        "{:?}",
+        o[1].transform
+    );
+}

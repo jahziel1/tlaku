@@ -79,7 +79,7 @@
       "readOnlyHint": false,
       "title": "Apply a batch of edits"
     },
-    "description": "Edit a document with an ATOMIC batch of operations: all are applied or none (an invalid one leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), offset, morph, close, delete, duplicate, set_layer, rename. Ids are readable names you choose or the server generates; later operations in the same batch can use them, a group id (or `prefix_*`) selects many objects. Pass base_revision to detect concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
+    "description": "Edit a document with an ATOMIC batch of operations: all are applied or none (an invalid one leaves the document untouched and the error names the failing op by index). Operations (field `op`): add_shape (rect, rounded_rect, circle, ellipse, polygon, path from SVG path data), add_text, import_svg (SVG markup or an allowed file), transform (move, scale, rotate, mirror, fit_into), boolean (union, difference, intersection, xor), offset, morph, close, delete, duplicate, set_layer, rename, group, ungroup. Ids are readable names you choose or the server generates; later operations in the same batch can use them, a group id (or `prefix_*`) selects many objects. Pass base_revision to detect concurrent changes, dry_run to preview, label to name the batch for undo. The reply gives the new revision, ids created/changed and their bounding boxes in mm. Units mm, origin bottom-left, Y up, rotation counter-clockwise.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1245,6 +1245,67 @@
                 "required": [
                   "op",
                   "map"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Put loose objects in one top-level group so they move and arrange as one piece (no boolean\nunion needed).",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids to put in one group (`prefix_*` works). They then move, scale and\narrange as one piece. A new name must not be an object id nor an existing group with other\nmembers (include that group in ids to merge it)."
+                  },
+                  "name": {
+                    "description": "Name of the top-level group (one id, no `/`). Replaces any top-level group they had.",
+                    "type": "string"
+                  },
+                  "op": {
+                    "const": "group",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids",
+                  "name"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Take objects out of their top-level group (a group id frees all its members).",
+                "properties": {
+                  "ids": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "description": "Object or group ids to take out of their top-level group (a group id frees all its\nmembers). `a/b` becomes `b`."
+                  },
+                  "op": {
+                    "const": "ungroup",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "op",
+                  "ids"
                 ],
                 "type": "object"
               }

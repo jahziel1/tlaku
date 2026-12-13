@@ -7,6 +7,7 @@
 //! `one_object_per_element` cada elemento del SVG pasa a ser un objeto; el nombre va a la
 //! respuesta como mapa `id del objeto -> nombre`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use tlaku_core::Rgb;
 use tlaku_doc::{DesignObject, ObjectKind, VectorObject};
@@ -190,6 +191,27 @@ pub fn name_objects_bytes(data: &[u8], objects: Vec<DesignObject>, per_element: 
         names: out_names,
         notes,
     }
+}
+
+/// Un nombre que comparten casi todos los objetos (al menos 3 y 4 de cada 5) no distingue nada: es
+/// el del `<g>` padre que heredó cada elemento sin nombre propio. Se quita de `named` y se devuelve
+/// una línea que lo dice; los nombres propios (otros valores) se quedan.
+pub fn drop_shared_name(named: &mut BTreeMap<String, String>, total: usize) -> Option<String> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for n in named.values() {
+        *counts.entry(n.as_str()).or_default() += 1;
+    }
+    let (shared, count) = counts
+        .into_iter()
+        .max_by_key(|&(_, c)| c)
+        .map(|(n, c)| (n.to_string(), c))?;
+    if count < 3 || count * 5 < total * 4 {
+        return None;
+    }
+    named.retain(|_, n| *n != shared);
+    Some(format!(
+        "{count} of {total} objects share the name '{shared}' (their group, not their own): left out of names."
+    ))
 }
 
 /// Nota de texto `names (id=name): a=Jalisco; b=Colima ...` (recortada a [`MAX_NAMES_LISTED`]).

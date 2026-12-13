@@ -15,7 +15,7 @@
 use crate::describe::{bbox_of, layer_name, r3};
 use schemars::JsonSchema;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use tlaku_core::bezpath::PathSeg;
 use tlaku_core::{Point, Polyline};
 use tlaku_doc::{DesignObject, Document, LayerMode, ObjectKind};
@@ -673,6 +673,7 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             r3(p.bed_mm[1])
         ));
     }
+    let mut extra_sheets: BTreeSet<usize> = BTreeSet::new();
     for &i in &live {
         let o = &doc.objects[i];
         if doc.layer(o.layer).is_some_and(|l| !l.output) {
@@ -694,10 +695,14 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
             Some(s) => {
                 let step = s.size_mm[0] + SHEET_GAP_MM;
                 let center = (min.x + max.x) / 2.0;
-                let last = s.count.map_or(usize::MAX, |c| c.saturating_sub(1));
-                let k = ((center / step).floor().max(0.0) as usize).min(last);
+                // Sin tope: una pieza que cae entera en la hoja `k` de la fila, aunque pase de las
+                // que dejó el acomodo, está en una hoja más, no fuera de la cama.
+                let k = (center / step).floor().max(0.0) as usize;
                 let ox = k as f64 * step;
                 if inside(ox, s.size_mm[0], s.size_mm[1]) {
+                    if s.count.is_some_and(|c| k >= c) {
+                        extra_sheets.insert(k + 1);
+                    }
                     continue;
                 }
                 (ox, s.size_mm[0], s.size_mm[1], Some(k + 1))
@@ -771,6 +776,15 @@ pub fn check(doc: &Document, p: &CheckParams) -> Report {
  count: None,
  total_mm: None,
         });
+    }
+
+    if let (Some(s), false) = (&p.sheets, extra_sheets.is_empty()) {
+        let list: Vec<String> = extra_sheets.iter().map(ToString::to_string).collect();
+        limitations.push(format!(
+            "Objects lie on sheet {} of the row, past the {} sheet(s) tlaku_arrange left: they count as inside (one more sheet each).",
+            list.join(", "),
+            s.count.unwrap_or(0)
+        ));
     }
 
     let mut neck_skipped = false;

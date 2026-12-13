@@ -102,3 +102,37 @@ pub fn offset(rings: &[Ring], d: f64, miter_limit: f64) -> Vec<Ring> {
         OutlineStyle::new(d).line_join(LineJoin::Miter(2.0 * (1.0 / limit).asin().clamp(1e-3, PI)));
     to_rings(region.outline(&style))
 }
+
+/// Hasta qué distancia (en múltiplos de `d`) deja crecer una punta aguda al inflar: 1,5 > √2, así
+/// que las esquinas de 90 grados o más abiertas no se tocan y un rectángulo se infla exacto.
+const INFLATE_TIP_LIMIT: f64 = 1.5;
+/// Paso máximo del arco, en radianes (`L / R`). Con radio `1,5·d` la cuerda queda a
+/// `1,5·d·(1 - cos(paso/2))` del arco, mucho menos que el `0,5·d` que sobra sobre el radio `d`.
+const INFLATE_ARC_STEP: f64 = 0.1;
+
+/// Infla la región `d > 0` mm para fijar la separación entre piezas. Las esquinas van en punta
+/// (límite 20, como [`offset`]), pero una punta aguda se recorta con el círculo de radio
+/// `INFLATE_TIP_LIMIT · d` alrededor de la pieza: sigue conteniendo el disco de radio `d`, que es la
+/// separación real. Sin recorte una astilla de un milímetro estiraba la caja de la pieza decenas
+/// de milímetros (`d / sin(ángulo/2)`, hasta 20 veces `d`) y la pieza «no cabía» en una hoja holgada.
+pub fn inflate(rings: &[Ring], d: f64, miter_limit: f64) -> Vec<Ring> {
+    let region = weld_shapes(rings);
+    if region.is_empty() || !d.is_finite() || d <= 1e-9 {
+        return to_rings(region);
+    }
+    let limit = miter_limit.max(1.0);
+    let miter = to_rings(
+        region.outline(
+            &OutlineStyle::new(d)
+                .line_join(LineJoin::Miter(2.0 * (1.0 / limit).asin().clamp(1e-3, PI))),
+        ),
+    );
+    let round = to_rings(region.outline(
+        &OutlineStyle::new(d * INFLATE_TIP_LIMIT).line_join(LineJoin::Round(INFLATE_ARC_STEP)),
+    ));
+    // Los exteriores van antihorarios y los huecos horarios: por no-cero se intersecan.
+    to_rings(
+        FloatOverlay::<[f64; 2]>::with_subj_and_clip(&miter, &round)
+            .overlay(OverlayRule::Intersect, FillRule::NonZero),
+    )
+}
