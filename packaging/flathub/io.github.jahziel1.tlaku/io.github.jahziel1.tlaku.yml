@@ -1,5 +1,5 @@
-# Manifiesto para el PR a Flathub (estrategia A: reempaqueta los .deb de la Release v0.1.12).
-# Lo genera `node scripts/release-version.mjs after v0.1.12` desde packaging/flatpak/io.github.jahziel1.tlaku.yml,
+# Manifiesto para el PR a Flathub (estrategia A: reempaqueta los .deb de la Release v0.1.13).
+# Lo genera `node scripts/release-version.mjs after v0.1.13` desde packaging/flatpak/io.github.jahziel1.tlaku.yml,
 # con las fuentes locales cambiadas por URL + sha256. No lo edites a mano: cambia el de packaging/flatpak.
 # Pasos del envío y riesgos (Flathub pide compilar desde fuentes): docs/publicar.md#flathub-linux.
 #
@@ -51,13 +51,13 @@ modules:
       # El .deb que genera release.yml (Tauri). Aquí van archivos locales para la CI; para Flathub se
       # sustituye `path` por `url` + `sha256` del .deb publicado (docs/publicar.md).
       - type: file
-        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.12/Tlaku_0.1.12_amd64.deb
-        sha256: 012fcc5d828d70d05975b0ae0262d99c7aff1e1d4e1c98d3a23472cec24c27cd
+        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.13/Tlaku_0.1.13_amd64.deb
+        sha256: 213293c9e8542ea0c65fe746f83217162d52a11f2a2a2d1fc4d10cbac6574a1f
         dest-filename: tlaku.deb
         only-arches: [x86_64]
       - type: file
-        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.12/Tlaku_0.1.12_arm64.deb
-        sha256: 1af143088847df6f1d7ea3b5128b35ae727d9a00dccbcf9058013c94dd09d7c5
+        url: https://github.com/jahziel1/tlaku/releases/download/v0.1.13/Tlaku_0.1.13_arm64.deb
+        sha256: e781360ad64998b8196b5253983889ab487113af894e6034930b4631fb11439b
         dest-filename: tlaku.deb
         only-arches: [aarch64]
       - type: file
