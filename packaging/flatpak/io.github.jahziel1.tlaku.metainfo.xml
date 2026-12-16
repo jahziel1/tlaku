@@ -110,6 +110,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.14" date="2026-12-16">
+      <description>
+        <p>Maintenance release: the libraries for SVG, PDF, text shaping and the interface are up to date. Importing an SVG without text no longer loads the system fonts, so it starts faster, and the app now carries a single text shaping engine instead of two.</p>
+        <p xml:lang="es">Versión de mantenimiento: las librerías de SVG, PDF, forma del texto e interfaz están al día. Importar un SVG sin texto ya no carga las fuentes del sistema, así que empieza más rápido, y la app ahora lleva un solo motor de forma del texto en lugar de dos.</p>
+      </description>
+    </release>
     <release version="0.1.13" date="2026-12-13">
       <description>
         <p>The first anonymous usage report is now sent 15 minutes after opening the app, then every 4 hours, so a short first try is also counted (Help &gt; What data Tlaku sends shows exactly what goes out). The AI assistant can put each layer on its own sheet, flatten shapes without fill, fit an imported SVG by its real content, number pieces without names in the view so it can rename them, and smooth puzzle pieces without opening gaps between neighbours.</p>
