@@ -37,6 +37,11 @@ updates:
       # regla cuando typescript-eslint lo admita (PR #6, cerrado el 2026-11-12).
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # jsdom 31.3 rompe las pruebas de la tablet en vitest 5.1 («Vitest cannot read the bytes of a
+      # jsdom Blob»: TabletUi y camera). Quitar esta regla cuando vitest lo arregle (PR #109,
+      # cerrado el 2026-12-16).
+      - dependency-name: "jsdom"
+        versions: [">= 31.3"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
