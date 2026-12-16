@@ -1078,7 +1078,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2183,18 +2183,6 @@ dependencies = [
  "cfg-if",
  "crunchy",
  "zerocopy",
-]
-
-[[package]]
-name = "harfrust"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
-dependencies = [
- "bitflags 2.13.2",
- "bytemuck",
- "read-fonts 0.41.0",
- "smallvec",
 ]
 
 [[package]]
@@ -6343,7 +6331,7 @@ name = "tlaku-text"
 version = "0.1.13"
 dependencies = [
  "fontdb",
- "harfrust 0.12.0",
+ "harfrust",
  "serde",
  "serde_json",
  "skrifa 0.44.0",
@@ -6778,7 +6766,7 @@ dependencies = [
  "filtra_types",
  "flate2",
  "fontdb",
- "harfrust 0.16.2",
+ "harfrust",
  "imagesize",
  "kurbo",
  "log",
