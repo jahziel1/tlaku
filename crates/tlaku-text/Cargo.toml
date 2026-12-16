@@ -6,9 +6,9 @@ license.workspace = true
 
 [dependencies]
 fontdb = "0.24"
-harfrust = "0.12"
+harfrust = "0.16"
 serde = { version = "1.0.229", features = ["derive"] }
-skrifa = "0.44"
+skrifa = "0.50"
 tlaku-core = { version = "0.1.0", path = "../tlaku-core" }
 tlaku-geom = { version = "0.1.0", path = "../tlaku-geom" }
 tlaku-i18n = { version = "0.1.0", path = "../tlaku-i18n" }

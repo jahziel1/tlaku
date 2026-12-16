@@ -2,9 +2,8 @@
 //! contornos (`skrifa`) con una sola posición de ejes, para que las medidas y los contornos
 //! salgan siempre de la misma instancia.
 
-use harfrust::{Direction, UnicodeBuffer, Variation};
-use harfrust::{Feature, FontRef, GlyphBuffer, ShapeOptions, ShaperData, ShaperInstance};
-use skrifa::MetadataProvider;
+use harfrust::font::Variation;
+use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShaperFont};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::pen::PathStyle;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -12,6 +11,7 @@ use skrifa::raw::TableProvider;
 use skrifa::raw::tables::layout::FeatureParams;
 use skrifa::raw::tables::name::NameRecord;
 use skrifa::raw::types::{GlyphId, NameId, Tag};
+use skrifa::{FontRef, MetadataProvider};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Idioma preferido para los nombres de la fuente: inglés de Estados Unidos (ID de Windows).
@@ -19,9 +19,11 @@ const LANG_EN_US: u16 = 0x409;
 
 /// Cara cargada de un archivo de fuente (TTF, OTF o colección).
 pub(crate) struct Face<'a> {
+    /// Tablas, métricas y contornos.
     font: FontRef<'a>,
-    data: ShaperData,
-    instance: ShaperInstance,
+    /// La misma fuente para `harfrust`, en la posición de ejes elegida; sus coordenadas
+    /// normalizadas son también las de las métricas y los contornos.
+    shaping: harfrust::Font,
 }
 
 /// Eje de una fuente variable, tal como lo declara `fvar`.
@@ -48,12 +50,9 @@ impl<'a> Face<'a> {
         if font.head().ok()?.units_per_em() == 0 {
             return None;
         }
-        let shaper_data = ShaperData::new(&font);
-        Some(Self {
-            font,
-            data: shaper_data,
-            instance: ShaperInstance::default(),
-        })
+        // `harfrust` pide los bytes en propiedad: se copian una vez por cara.
+        let shaping = harfrust::Font::new(data.to_vec(), index)?;
+        Some(Self { font, shaping })
     }
 
     pub(crate) fn units_per_em(&self) -> u16 {
@@ -66,13 +65,16 @@ impl<'a> Face<'a> {
 
     /// Fija la posición de los ejes (los ejes que la fuente no tiene se ignoran).
     pub(crate) fn set_variations(&mut self, variations: &[Variation]) {
-        self.instance
-            .set_variations(&self.font, variations.iter().copied());
+        self.shaping = self
+            .shaping
+            .instance_builder()
+            .variations(variations)
+            .build();
     }
 
     /// Altura de la mayúscula en unidades de la fuente, si la declara (`OS/2`).
     pub(crate) fn capital_height(&self) -> Option<f32> {
-        let location = LocationRef::new(self.instance.coords());
+        let location = LocationRef::new(self.shaping.normalized_coords());
         self.font
             .metrics(Size::unscaled(), location)
             .cap_height
@@ -82,8 +84,9 @@ impl<'a> Face<'a> {
     /// Da forma a un tramo de texto de una sola dirección (`rtl` = de derecha a izquierda).
     /// Los glifos salen en orden visual, de izquierda a derecha. La escritura (árabe, hebreo,
     /// latín...) se deduce del texto.
-    pub(crate) fn shape(&self, text: &str, features: &[Feature], rtl: bool) -> GlyphBuffer {
-        let mut buffer = UnicodeBuffer::new();
+    /// Si `harfrust` no puede dar forma al tramo, sale vacío.
+    pub(crate) fn shape(&self, text: &str, features: &[Feature], rtl: bool) -> Buffer {
+        let mut buffer = Buffer::new();
         buffer.push_str(text);
         buffer.set_direction(if rtl {
             Direction::RightToLeft
@@ -91,18 +94,17 @@ impl<'a> Face<'a> {
             Direction::LeftToRight
         });
         buffer.guess_segment_properties();
-        let shaper = self
-            .data
-            .shaper(&self.font)
-            .instance(Some(&self.instance))
-            .build();
-        shaper.shape(buffer, ShapeOptions::new().features(features))
+        let shaper = ShaperFont::new(&self.shaping);
+        if harfrust::shape(&shaper, &mut buffer, ShapeOptions::new().features(features)).is_err() {
+            return Buffer::new();
+        }
+        buffer
     }
 
     /// Dibuja el contorno del glifo en unidades de la fuente. `false` si no tiene contorno
     /// (un espacio, por ejemplo).
     pub(crate) fn outline(&self, glyph: u16, pen: &mut impl OutlinePen) -> bool {
-        let location = LocationRef::new(self.instance.coords());
+        let location = LocationRef::new(self.shaping.normalized_coords());
         let Some(g) = self
             .font
             .outline_glyphs()
