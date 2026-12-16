@@ -892,7 +892,7 @@ mod tests {
     }
 
     fn op(name: &str, args: &[f64]) -> Operation {
-        Operation::new(name, args.iter().map(|v| Object::Real(*v as f32)).collect())
+        Operation::new(name, args.iter().map(|v| Object::Real(*v)).collect())
     }
 
     fn run(data: &[u8]) -> Result<ImportResult, String> {

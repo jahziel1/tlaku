@@ -112,15 +112,20 @@ fn import_svg_with(
     tolerance_mm: f64,
     read_linked_files: bool,
 ) -> Result<SvgDocument, usvg::Error> {
-    let mut opt = usvg::Options::default();
+    let opt = usvg::Options::default();
+    // Las fuentes del sistema se cargan solo si el SVG trae texto (usvg las pide al primer uso).
+    let fonts = usvg::FontdbResolver::system();
+    let mut resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..usvg::Resolvers::default()
+    };
     if !read_linked_files {
-        opt.image_href_resolver = usvg::ImageHrefResolver {
+        resolvers.image_href = usvg::ImageHrefResolver {
             resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
-            resolve_string: Box::new(|_href, _opts| None),
+            resolve_string: Box::new(|_href, _opts, _resolvers| None),
         };
     }
-    opt.fontdb_mut().load_system_fonts();
-    let tree = usvg::Tree::from_data(data, &opt)?;
+    let tree = usvg::Tree::from_data(data, &opt, &resolvers)?;
     let mut paths = Vec::new();
     let mut curves = Vec::new();
     let mut stats = Stats::default();
