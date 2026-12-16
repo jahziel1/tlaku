@@ -1078,7 +1078,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5076,16 +5076,6 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skrifa"
-version = "0.44.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
-dependencies = [
- "bytemuck",
- "read-fonts 0.41.0",
-]
-
-[[package]]
-name = "skrifa"
 version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
@@ -6346,7 +6336,7 @@ dependencies = [
  "harfrust 0.12.0",
  "serde",
  "serde_json",
- "skrifa 0.44.0",
+ "skrifa",
  "tlaku-core",
  "tlaku-geom",
  "tlaku-i18n",
@@ -6786,7 +6776,7 @@ dependencies = [
  "roxmltree 0.21.3",
  "simplecss",
  "siphasher",
- "skrifa 0.50.0",
+ "skrifa",
  "strict-num",
  "svgtypes",
  "tiny-skia-path",
