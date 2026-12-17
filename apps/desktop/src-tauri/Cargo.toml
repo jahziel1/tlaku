@@ -69,7 +69,7 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 # Telemetría (`src/telemetry/`): fecha local del `did` diario. Ya está en el árbol (la trae `dxf`); MIT o Apache-2.0.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-if-addrs = "0.15"
+if-addrs = "0.16"
 # Puente local con el servidor MCP (`src/mcp_bridge/`): socket Unix / tubería con nombre de Windows
 # (0BSD o Apache-2.0). Sin la función `tokio`: el puente usa hilos y es sincrónico.
 interprocess = "2"
