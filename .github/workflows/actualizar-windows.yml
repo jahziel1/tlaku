@@ -1,0 +1,92 @@
+# Prueba en Windows el paso de una versión vieja a la nueva, con los instaladores publicados: el
+# instalador que lanza el actualizador, la app colgada, el .exe abierto a mano y el .msi encima de
+# una instalación hecha con el .exe. Lógica en `scripts/ci/actualizar-windows.ps1`.
+#
+# El servidor de telemetría se bloquea en `hosts`: la versión nueva puede abrirse sola al terminar
+# de instalarse y no debe mandar nada real.
+name: Actualizar en Windows
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: Versión vieja, sin la v
+        required: false
+        default: 0.1.0
+      hasta:
+        description: Etiqueta de la versión nueva (vacío = la última publicada)
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/actualizar-windows.yml
+      - scripts/ci/actualizar-windows.ps1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actualizar-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  caso:
+    name: ${{ matrix.caso }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        caso: [actualizador, app-colgada, exe-a-mano, msi-sobre-exe]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DESDE: ${{ inputs.desde || '0.1.0' }}
+      HASTA: ${{ github.event.release.tag_name || inputs.hasta }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci
+
+      - name: Bloquear el servidor de telemetría
+        shell: pwsh
+        run: |
+          Add-Content -Path "$env:WINDIR\System32\drivers\etc\hosts" -Value "`n0.0.0.0 tlaku-telemetria.xolotlworks.com"
+          ipconfig /flushdns | Out-Null
+
+      - name: Bajar los instaladores
+        shell: pwsh
+        run: |
+          $hasta = $env:HASTA
+          if (-not $hasta) { $hasta = gh release view -R $env:GITHUB_REPOSITORY --json tagName -q .tagName }
+          $new = $hasta.TrimStart('v')
+          "NUEVA=$new" | Out-File -Append -FilePath $env:GITHUB_ENV
+          $dir = Join-Path $env:RUNNER_TEMP 'instaladores'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          gh release download "v$env:DESDE" -R $env:GITHUB_REPOSITORY -D $dir -p "Tlaku_$($env:DESDE)_x64-setup.exe"
+          gh release download $hasta -R $env:GITHUB_REPOSITORY -D $dir -p "Tlaku_${new}_x64-setup.exe" -p "Tlaku_${new}_x64_es-ES.msi"
+          Get-ChildItem $dir | Format-Table Name, Length
+
+      - name: Correr el caso
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'instaladores'
+          $out = Join-Path $env:RUNNER_TEMP 'resultado'
+          & ./scripts/ci/actualizar-windows.ps1 -Case '${{ matrix.caso }}' `
+            -OldSetup (Join-Path $dir "Tlaku_$($env:DESDE)_x64-setup.exe") `
+            -NewSetup (Join-Path $dir "Tlaku_$($env:NUEVA)_x64-setup.exe") `
+            -NewMsi (Join-Path $dir "Tlaku_$($env:NUEVA)_x64_es-ES.msi") `
+            -OutDir $out
+          $code = $LASTEXITCODE
+          "## $($env:DESDE) → $($env:NUEVA)" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          $md = Join-Path $out 'resumen.md'
+          if (Test-Path $md) { Get-Content $md | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY }
+          exit $code
+
+      - name: Guardar capturas y registros
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: actualizar-windows-${{ matrix.caso }}
+          path: ${{ runner.temp }}/resultado
+          if-no-files-found: ignore
