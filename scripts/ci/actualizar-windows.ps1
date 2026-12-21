@@ -7,11 +7,13 @@
 #   app-colgada     Igual, pero la app vieja sigue abierta (lo que pasa si se quedó colgada).
 #   exe-a-mano      Con la app vieja abierta, abre el .exe nuevo sin argumentos (doble clic).
 #   msi-sobre-exe   Con la app vieja (instalada con el .exe) abierta, instala el .msi nuevo.
+#   limpieza        Tras el .msi sobre el .exe: qué pasa al desinstalar solo la entrada vieja y
+#                   cómo dejar una sola instalación sin perder los ajustes.
 #
 # Deja capturas, el registro del msi y un resumen en Markdown en $OutDir.
 
 param(
-    [Parameter(Mandatory)] [ValidateSet('actualizador', 'app-colgada', 'exe-a-mano', 'msi-sobre-exe')] [string] $Case,
+    [Parameter(Mandatory)] [ValidateSet('actualizador', 'app-colgada', 'exe-a-mano', 'msi-sobre-exe', 'limpieza')] [string] $Case,
     [Parameter(Mandatory)] [string] $OldSetup,
     [Parameter(Mandatory)] [string] $NewSetup,
     [Parameter(Mandatory)] [string] $NewMsi,
@@ -52,6 +54,8 @@ function Get-Installs {
                     Version  = $_.DisplayVersion
                     Location = $_.InstallLocation
                     Icon     = $_.DisplayIcon
+                    Key      = $_.PSChildName
+                    Uninst   = $_.UninstallString
                 }
             }
     }
@@ -122,6 +126,42 @@ switch ($Case) {
         $notes.Add('Ver la captura `2-exe-a-mano-45s.png` para saber qué está esperando.')
         Stop-Process -Id $inst.Id -Force -ErrorAction SilentlyContinue
         Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $NewSetup } | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+    'limpieza' {
+        # Un ajuste de prueba en la carpeta de datos, para ver si sobrevive.
+        $data = Join-Path $env:APPDATA 'io.github.jahziel1.tlaku'
+        New-Item -ItemType Directory -Force -Path $data | Out-Null
+        Set-Content -Path (Join-Path $data 'marca-de-prueba.txt') -Value 'sigue aquí'
+        $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$NewMsi`"", '/qn', '/norestart' -PassThru; $p.WaitForExit()
+        $exe = ($oldExe)
+        $two = @(Get-Installs)
+        $notes.Add("Tras el .msi: $($two.Count) entradas ($(($two | ForEach-Object { "$($_.Scope) $($_.Version)" }) -join ', '))")
+        # a) Desinstalar solo la entrada vieja (la del .exe), en silencio.
+        $nsis = $two | Where-Object Scope -eq 'usuario' | Select-Object -First 1
+        $un = ($nsis.Uninst -replace '"', '')
+        $p = Start-Process -FilePath $un -ArgumentList '/S' -PassThru; $p.WaitForExit(); Start-Sleep -Seconds 5
+        $left = @(Get-Installs)
+        $exeOk = Test-Path $exe
+        $notes.Add("a) Tras desinstalar solo la entrada del .exe: quedan $($left.Count) entradas ($(($left | ForEach-Object { "$($_.Scope) $($_.Version)" }) -join ', ')); el programa $(if ($exeOk) { 'sigue en su carpeta' } else { '**ya no está en su carpeta** (la entrada del .msi quedó rota)' })")
+        # b) Quitar lo que quede y reinstalar solo con el .exe nuevo.
+        foreach ($e in $left) {
+            if ($e.Key -match '^\{') { $p = Start-Process msiexec.exe -ArgumentList '/x', $e.Key, '/qn', '/norestart' -PassThru }
+            else { $p = Start-Process -FilePath ($e.Uninst -replace '"', '') -ArgumentList '/S' -PassThru }
+            $p.WaitForExit()
+        }
+        Start-Sleep -Seconds 5
+        $none = @(Get-Installs)
+        $p = Start-Process -FilePath $NewSetup -ArgumentList '/S' -PassThru; $p.WaitForExit()
+        $final = @(Get-Installs)
+        $marker = Test-Path (Join-Path $data 'marca-de-prueba.txt')
+        $notes.Add("b) Desinstalar todo y reinstalar con el .exe: antes de reinstalar quedaban $($none.Count) entradas; al final $($final.Count) ($(($final | ForEach-Object { "$($_.Scope) $($_.Version)" }) -join ', ')); ajustes $(if ($marker) { 'conservados' } else { '**perdidos**' })")
+        if ($final.Count -ne 1) { $problems.Add("tras la limpieza quedaron $($final.Count) entradas") }
+        if (-not $marker) { $problems.Add('la limpieza borró la carpeta de ajustes') }
+        $finalExe = ($final[0].Icon -replace '"', '' -split ',')[0]
+        $app2 = Start-Process -FilePath $finalExe -PassThru
+        Start-Sleep -Seconds 20
+        Save-Screen '2-tras-la-limpieza'
+        if ($app2.HasExited) { $problems.Add('la app reinstalada no abre') }
     }
     'msi-sobre-exe' {
         $log = Join-Path $OutDir 'msi.log'

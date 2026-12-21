@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        caso: [actualizador, app-colgada, exe-a-mano, msi-sobre-exe]
+        caso: [actualizador, app-colgada, exe-a-mano, msi-sobre-exe, limpieza]
     env:
       GH_TOKEN: ${{ github.token }}
       DESDE: ${{ inputs.desde || '0.1.0' }}
