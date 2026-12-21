@@ -9,8 +9,11 @@
 #   exe-a-mano       Abre el .exe nuevo sin argumentos (doble clic) con la app vieja abierta.
 #   msi-sobre-exe    Instala el .msi nuevo: no debe dejar una segunda instalación.
 #   exe-sobre-msi    En un equipo limpio instala el .msi nuevo y luego el .exe nuevo: tampoco.
-#   doble-actualiza  Arma el estado doble (.exe viejo + .msi «doble») y comprueba que las dos
-#                    actualizaciones (.msi y .exe /UPDATE) siguen funcionando.
+#   doble-actualiza  Arma el estado doble (.exe viejo + .msi «doble») y comprueba que la app se
+#                    sigue actualizando: el programa de la carpeta es el del .msi, así que el
+#                    actualizador usa el .msi. (El .exe con /UPDATE no aplica aquí: Tauri intenta
+#                    migrar desinstalando el .msi con `msiexec /x` sin modo silencioso, que pide
+#                    confirmación.)
 #   limpieza         En el estado doble: qué pasa al desinstalar solo la entrada vieja y cómo
 #                    dejar una sola instalación sin perder los ajustes.
 #
@@ -101,7 +104,12 @@ function Invoke-Msi([string] $msi, [string] $logName, [string[]] $extra = @('/qn
     Invoke-Installer 'msiexec.exe' (@('/i', "`"$msi`"") + $extra + @('/l*v', "`"$log`""))
 }
 
-function Get-Exe($entry) { ($entry.Icon -replace '"', '' -split ',')[0] }
+# Programa de una entrada: el .exe lo anota en DisplayIcon; el .msi no, se busca en su carpeta.
+function Get-Exe($entry) {
+    if ($entry.Icon) { return ($entry.Icon -replace '"', '' -split ',')[0] }
+    Get-ChildItem ($entry.Location -replace '"', '') -Filter '*.exe' -ErrorAction SilentlyContinue |
+        Where-Object Name -notlike 'uninstall*' | Select-Object -First 1 -ExpandProperty FullName
+}
 
 function Install-Old {
     $r = Invoke-Installer $OldSetup @('/S')
@@ -184,20 +192,13 @@ switch ($Case) {
     'doble-actualiza' {
         Install-Old
         Install-Double
-        # La app instalada con el .msi se actualiza con el .msi nuevo.
-        $r = Invoke-Msi $NewMsi 'msi-actualiza'
+        # La app instalada con el .msi se actualiza con el .msi nuevo, como lo lanza el actualizador.
+        $r = Invoke-Msi $NewMsi 'msi-actualiza' @('/passive', '/norestart')
         $mid = @(Get-Installs)
         $notes.Add("Actualizar con el .msi nuevo: código $($r.Code) en $($r.Seconds) s; entradas: $(Describe $mid)")
         if ($r.Code -notin 0, 3010) { $problems.Add("el .msi nuevo no actualizó el estado doble (código $($r.Code))") }
         $machine = $mid | Where-Object Scope -eq 'equipo' | Select-Object -First 1
         if (-not $machine -or $machine.Version -ne $newVersion) { $problems.Add("la entrada del .msi no quedó en $newVersion") }
-        # Y la instalación del .exe, con el .exe nuevo como lo lanza el actualizador.
-        $r = Invoke-Installer $NewSetup @('/P', '/UPDATE')
-        $end = @(Get-Installs)
-        $notes.Add("Actualizar con el .exe nuevo (/P /UPDATE): código $($r.Code) en $($r.Seconds) s; entradas: $(Describe $end)")
-        if ($r.Code -ne 0) { $problems.Add("el .exe nuevo no actualizó el estado doble (código $($r.Code))") }
-        $user = $end | Where-Object Scope -eq 'usuario' | Select-Object -First 1
-        if (-not $user -or $user.Version -ne $newVersion) { $problems.Add("la entrada del .exe no quedó en $newVersion") }
         Save-Screen '2-doble-actualizado'
     }
     'limpieza' {
