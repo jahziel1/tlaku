@@ -102,8 +102,10 @@ Notas:
   español e inglés (`apps/desktop/src-tauri/windows/nsis-hooks.nsh` y `wix-exe-check.wxs`); las
   actualizaciones que lanza la app siguen pasando, para no dejar sin actualizar a quien ya tenga las
   dos. Quien esté en ese estado: desinstalar **las dos** entradas y reinstalar con el `.exe` (los
-  ajustes se conservan). El flujo `actualizar-windows.yml` lo prueba en cada versión publicada y en
-  los PR que tocan los instaladores.
+  ajustes se conservan). Ojo: el `.exe` de Tauri ya intenta migrar de una instalación del `.msi`
+  (página «ya está instalado»): lanza su `msiexec /x` sin modo silencioso, así que Windows pide
+  confirmación, también con `/P /UPDATE`. El flujo `actualizar-windows.yml` prueba todo esto en cada
+  versión publicada y en los PR que tocan los instaladores.
 - Si te equivocas de etiqueta: `git push --delete origin v0.2.0 && git tag -d v0.2.0`, borra el
   borrador en GitHub y empieza otra vez.
 - En Settings > Actions > General, "Workflow permissions" no debe bloquear al flujo (el flujo pide
