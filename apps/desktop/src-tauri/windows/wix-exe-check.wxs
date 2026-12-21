@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fragmento del instalador .msi (WiX). Lo usan `bundle.windows.wix.fragmentPaths` y
+  `componentGroupRefs` (TlakuExeCheck) en tauri.conf.json.
+
+  El .msi no se instala encima de una instalación hecha con el .exe (NSIS, por usuario): el .msi
+  de Tauri reutilizaría su carpeta y quedarían dos entradas sobre los mismos archivos. La regla
+  simétrica del .exe está en `nsis-hooks.nsh`.
+
+  Las actualizaciones y reparaciones del propio .msi siguen (WIX_UPGRADE_DETECTED, Installed):
+  quien ya tenga las dos instalaciones no se queda sin actualizar.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Property Id="TLAKU_EXE_INSTALL">
+      <RegistrySearch Id="TlakuExeUninstall" Root="HKCU"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Tlaku"
+                      Name="UninstallString" Type="raw" />
+    </Property>
+
+    <Condition Message="Tlaku ya está instalado en este equipo con el instalador .exe. Para no dejar dos instalaciones, desinstálalo primero en Configuración &gt; Aplicaciones (tus ajustes se conservan) o actualiza con el .exe.&#13;&#10;&#13;&#10;Tlaku is already installed on this computer from the .exe installer. To avoid two installations, remove it first in Settings &gt; Apps (your settings are kept), or update it with the .exe.">
+      <![CDATA[Installed OR WIX_UPGRADE_DETECTED OR NOT TLAKU_EXE_INSTALL]]>
+    </Condition>
+
+    <ComponentGroup Id="TlakuExeCheck">
+      <!-- Deja anotado con qué se instaló; también da al grupo un componente que lo ancle. -->
+      <Component Id="TlakuInstallerKind" Directory="INSTALLDIR" Guid="4D1A033B-0C3B-4A20-866D-144AFB311C29">
+        <RegistryValue Root="HKMU" Key="Software\tlaku contributors\Tlaku" Name="Installer" Type="string" Value="msi" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

@@ -98,12 +98,19 @@
           "Spanish",
           "English"
         ],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerHooks": "windows/nsis-hooks.nsh"
       },
       "wix": {
         "language": [
           "es-ES",
           "en-US"
+        ],
+        "fragmentPaths": [
+          "windows/wix-exe-check.wxs"
+        ],
+        "componentGroupRefs": [
+          "TlakuExeCheck"
         ]
       }
     },

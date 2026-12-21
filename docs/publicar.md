@@ -95,6 +95,15 @@ Notas:
   deja los instaladores como artefactos del flujo.
 - El instalador `.msi` (WiX) solo admite pre-lanzamientos numéricos (`0.2.0-1`, no `0.2.0-beta.1`).
   Con una etiqueta tipo `-beta.1` el trabajo de Windows fallará; usa un sufijo numérico.
+- **`.exe` y `.msi` no se mezclan.** El `.exe` instala por usuario y el `.msi` por equipo, pero el
+  `.msi` de Tauri reutiliza la carpeta del `.exe`: hasta la 0.1.14, instalar uno encima del otro
+  dejaba dos entradas en «Aplicaciones instaladas» sobre los mismos archivos, y desinstalar la vieja
+  rompía la nueva. Desde la 0.1.15 cada uno se niega a instalarse encima del otro, con un mensaje en
+  español e inglés (`apps/desktop/src-tauri/windows/nsis-hooks.nsh` y `wix-exe-check.wxs`); las
+  actualizaciones que lanza la app siguen pasando, para no dejar sin actualizar a quien ya tenga las
+  dos. Quien esté en ese estado: desinstalar **las dos** entradas y reinstalar con el `.exe` (los
+  ajustes se conservan). El flujo `actualizar-windows.yml` lo prueba en cada versión publicada y en
+  los PR que tocan los instaladores.
 - Si te equivocas de etiqueta: `git push --delete origin v0.2.0 && git tag -d v0.2.0`, borra el
   borrador en GitHub y empieza otra vez.
 - En Settings > Actions > General, "Workflow permissions" no debe bloquear al flujo (el flujo pide
